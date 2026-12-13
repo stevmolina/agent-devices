@@ -27,7 +27,7 @@ async function main() {
   const [name, body, ...extra] = process.argv.slice(2);
   if (!name || name === "--help") {
     console.log(
-      "devices view <bindings-JSON>\ndevices studio WORD RUN_KEY [--allow-charges [--try]]\ndevices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
+      "devices google connect|check\ndevices view <bindings-JSON>\ndevices studio WORD RUN_KEY [--allow-charges [--try]]\ndevices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
         Object.keys(schemas).join("\n") +
         "\n\nOptional model for device_plan, device_acquire, and task_resume.destination:\n" +
         "iOS simulator: iphone (default), ipad, watch\n" +
@@ -45,7 +45,10 @@ async function main() {
               (name === "studio" &&
                 extra.length === 3 &&
                 extra[2] === "--try")))
-        : (name === "view" || Object.hasOwn(schemas, name)) && !extra.length),
+        : ((name === "google" && (body === "connect" || body === "check")) ||
+            name === "view" ||
+            Object.hasOwn(schemas, name)) &&
+          !extra.length),
     "Invalid arguments. See --help.",
   );
   const base = new URL(process.env.DEVICES_URL ?? "http://127.0.0.1:8787");
@@ -58,6 +61,39 @@ async function main() {
     process.env.DEVICES_TOKEN ??
     (await (await import("./login.js")).login(new URL("/mcp", base)));
   requireThat(token, "Missing DEVICES_TOKEN");
+  if (name === "google") {
+    const response = await fetch(new URL("/api/v1/google/" + body, base), {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json",
+      },
+      body: "{}",
+      signal: AbortSignal.timeout(20000),
+    });
+    requireThat(response.ok, "Google connection unavailable");
+    const result = await response.json();
+    if (body === "check") {
+      requireThat(
+        result.verified === true,
+        "Google access unverified. Run devices google connect.",
+      );
+      console.log("Google verified via WorkOS Pipes");
+    } else {
+      const { consentURL } = await import("./google.js");
+      const { execFile } = await import("node:child_process");
+      const { promisify } = await import("node:util");
+      await promisify(execFile)(
+        process.platform === "darwin" ? "/usr/bin/open" : "xdg-open",
+        [consentURL(result.url)],
+      );
+      console.log(
+        "Confirm your account in the browser, then run devices google check.",
+      );
+    }
+    return;
+  }
   async function call(operation: Command, args: object) {
     const input = schemas[operation].parse(args);
     const res = await fetch(new URL("/api/v1/" + operation, base), {

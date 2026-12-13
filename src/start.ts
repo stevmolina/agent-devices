@@ -1,4 +1,5 @@
 import { privateFleet } from "./private.js";
+import { googlePipes } from "./google.js";
 import { z } from "zod";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -112,6 +113,10 @@ async function main() {
   );
   const app = http(ops, {
     fleet,
+    google:
+      live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY
+        ? googlePipes(env.WORKOS_API_KEY)
+        : undefined,
     budget,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),
