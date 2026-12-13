@@ -1,0 +1,344 @@
+const get = (id) => document.getElementById(id);
+const paths = {
+  help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4 2.83Q12 12.3 12 14M12 17h.01",
+  moon: "M21 13A9 9 0 0 1 11 3a9.1 9.1 0 1 0 10 10Z",
+  globe:
+    "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2Q4 12 12 22Q20 12 12 2",
+  devices: "M10 18H3V4h17v4M6 21h4M14 10h8v11h-8z",
+  desktop: "M2 4h20v13H2zM12 17v4M7 21h10",
+  phone: "M7 2h10q1 0 1 2v16q0 2-1 2H7q-1 0-1-2V4q0-2 1-2M11 19h2",
+  tablet: "M5 2h14q1 0 1 2v16q0 2-1 2H5q-1 0-1-2V4q0-2 1-2M11 19h2",
+  arrow: "M4 12h16m-7-7 7 7-7 7",
+  reload: "M20 10a8.5 8.5 0 1 0 0 5M20 4v6h-6",
+  minus: "M5 12h14",
+  plus: "M5 12h14M12 5v14",
+  expand: "M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6",
+  focus: "M4 20 20 4M11 4h9v9M4 11v9h9",
+  close: "M5 5l14 14M5 19 19 5",
+  bag: "M4 8h16l1 13H3zM8 10V7a4 4 0 1 1 8 0v3",
+  mountains: "M1 19 9 4l8 15zM12 10l3-5 8 14h-3",
+};
+function icon(name) {
+  return (
+    '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+    paths[name] +
+    '"/></svg>'
+  );
+}
+document.querySelectorAll("[data-icon]").forEach((el) => {
+  el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon));
+  if (el.title) el.setAttribute("aria-label", el.title);
+});
+const devices = [
+  ["Desktop", 1280, 800, "desktop"],
+  ["iPad Air", 820, 1180, "tablet"],
+  ["iPhone 15", 393, 852, "phone"],
+  ["Laptop", 1440, 900, "desktop"],
+  ["Galaxy Tab", 800, 1280, "tablet"],
+  ["Pixel 8", 412, 915, "phone"],
+  ["Galaxy S23", 360, 780, "phone"],
+  ["iPhone SE", 375, 667, "phone"],
+].map(([name, width, height, type], index) => ({
+  name,
+  width,
+  height,
+  type,
+  index,
+  selected: index < 3,
+}));
+const prints = [
+  ["Dolomites", "lake3.jpg"],
+  ["Alaska", "mount.jpg"],
+  ["Braies", "lake.jpg"],
+];
+let current = 0;
+let quantities = [0, 0, 0];
+let cartOpen = false;
+let site = "";
+let focused = null;
+let zoom = 1;
+
+function renderShop() {
+  const [title, file] = prints[current];
+  const total = quantities.reduce((sum, value) => sum + value, 0);
+  const rows = quantities
+    .map((qty, index) =>
+      qty
+        ? '<div class="row"><button data-remove="' +
+          index +
+          '" title="Remove one ' +
+          prints[index][0] +
+          ' print">' +
+          icon("minus") +
+          "</button>" +
+          prints[index][0] +
+          " × " +
+          qty +
+          '<button data-add="' +
+          index +
+          '" title="Add one ' +
+          prints[index][0] +
+          ' print">' +
+          icon("plus") +
+          "</button></div>"
+        : "",
+    )
+    .join("");
+  for (const shop of document.querySelectorAll(".shop")) {
+    shop.style.backgroundImage =
+      "linear-gradient(#101b3455,transparent 27%,#061a2544 55%,#060f1b88),url(assets/" +
+      file +
+      ")";
+    shop.innerHTML = `
+      <div class="shop-top">
+        <b>${icon("mountains")} Vista</b>
+        <button class="collection" data-action="next">Collection</button>
+        <button class="bag" data-action="cart" title="Shopping bag">${icon("bag")} ${total}</button>
+      </div>
+      <article>
+        <h2>${title}</h2>
+        <button class="buy" data-action="buy">Add print · $12.50 ${icon("plus")}</button>
+      </article>
+      <div class="shop-bottom">
+        <span>0${current + 1} / 03</span>
+        <button data-action="back" title="Previous print">${icon("arrow")}</button>
+        <button data-action="next" title="Next print">${icon("arrow")}</button>
+      </div>
+      <div class="cart" ${cartOpen ? "" : "hidden"}>
+        <div class="row">Shopping bag<button data-action="cart" title="Close bag">${icon("close")}</button></div>
+        ${rows || "Your bag is empty."}
+        <div class="row">Total <strong>$${(total * 12.5).toFixed(2)}</strong></div>
+      </div>`;
+  }
+}
+get("screens").onclick = (event) => {
+  const button = event.target.closest(".shop button");
+  if (!button) return;
+  const { action, add, remove } = button.dataset;
+  if (action === "cart") cartOpen = !cartOpen;
+  if (action === "buy") {
+    quantities[current]++;
+    cartOpen = true;
+  }
+  if (action === "next" || action === "back")
+    current =
+      (current + (action === "next" ? 1 : -1) + prints.length) % prints.length;
+  if (add !== undefined) quantities[add]++;
+  if (remove !== undefined) quantities[remove]--;
+  renderShop();
+};
+function loadView(device) {
+  const view = device.card.querySelector(".view");
+  if (!site) {
+    view.innerHTML = '<div class="shop"></div>';
+    return;
+  }
+  const frame = document.createElement("iframe");
+  frame.title = device.name + " preview";
+  frame.width = device.width;
+  frame.height = device.height;
+  frame.sandbox = "allow-forms allow-scripts allow-same-origin";
+  frame.referrerPolicy = "no-referrer";
+  frame.src = site;
+  view.replaceChildren(frame);
+}
+function makeCard(device) {
+  const card = document.createElement("section");
+  card.className = "device glass";
+  card.innerHTML = `<div class="device-head">
+    <div class="identity">${icon(device.type)} ${device.name} <small>${device.width} × ${device.height}</small></div>
+    <button title="Focus ${device.name}">${icon("focus")}</button></div>
+    <div class="view"></div>`;
+  card.querySelector("button").onclick = () => {
+    focused = focused === device ? null : device;
+    zoom = 1;
+    layout();
+  };
+  device.card = card;
+  loadView(device);
+}
+function layout() {
+  const shown = devices.filter(
+    (d) => d.selected && (!focused || focused === d),
+  );
+  const full = get("stage").classList.contains("active");
+  const mobile = innerWidth <= 700;
+  const available = innerWidth * 0.93 - (shown.length - 1) * (mobile ? 12 : 20);
+  const ratio = shown.reduce((sum, d) => sum + d.width / d.height, 0);
+  const fit = (available - 22 * shown.length) / ratio;
+  const heightLimit = Math.max(
+    310,
+    innerHeight -
+      get("scroller").getBoundingClientRect().top -
+      window.scrollY -
+      (site ? 217 : 178),
+  );
+  const baseHeight = Math.min(
+    full || focused ? 1000 : 560,
+    Math.max(mobile ? 320 : 345, fit),
+    heightLimit,
+  );
+  const heights = shown.map((d) =>
+    Math.round(
+      zoom *
+        (mobile
+          ? Math.min(
+              heightLimit,
+              ((innerWidth * 0.93 - 22) * d.height) / d.width,
+            )
+          : baseHeight),
+    ),
+  );
+  const widest = Math.max(
+    ...shown.map((d, i) => Math.round((heights[i] * d.width) / d.height) + 22),
+  );
+  get("screens").style.width = Math.max(innerWidth * 0.93, widest) + "px";
+  for (const d of devices) {
+    if (!d.card) continue;
+    d.card.hidden = !shown.includes(d);
+    if (d.card.hidden) continue;
+    d.card.style.order = mobile
+      ? ["phone", "tablet", "desktop"].indexOf(d.type)
+      : 0;
+    const h = heights[shown.indexOf(d)];
+    const width = Math.round((h * d.width) / d.height);
+    d.card.classList.toggle("narrow", width < 226);
+    const button = d.card.querySelector("button");
+    button.title = focused === d ? "Show selected devices" : "Focus " + d.name;
+    button.innerHTML = icon(focused === d ? "close" : "focus");
+    const view = d.card.querySelector(".view");
+    view.style.width = width + "px";
+    view.style.height = h + "px";
+    const frame = view.querySelector("iframe");
+    if (frame)
+      frame.style.transform =
+        "scale(" + width / d.width + "," + h / d.height + ")";
+  }
+  get("zoom").textContent = Math.round(zoom * 100) + "%";
+  get("less").disabled = zoom <= 0.5;
+  get("more").disabled = zoom >= 2;
+}
+function updateDevices() {
+  focused = null;
+  zoom = 1;
+  const selected = devices.filter((d) => d.selected).length;
+  get("count").textContent = selected;
+  get("all").textContent =
+    selected === devices.length ? "Reset selection" : "Select all";
+  for (const d of devices) {
+    d.check.checked = d.selected;
+    d.check.disabled = d.selected && selected === 1;
+    if (!d.selected) {
+      d.card?.remove();
+      d.card = null;
+    } else if (!d.card) {
+      makeCard(d);
+      const next = devices.find((other) => other.index > d.index && other.card);
+      get("screens").insertBefore(d.card, next?.card ?? null);
+    }
+  }
+  renderShop();
+  layout();
+}
+for (const d of devices) {
+  const label = document.createElement("label");
+  label.innerHTML = `<input type="checkbox">${icon(d.type)} ${d.name}<small>${d.width} × ${d.height}</small>`;
+  d.check = label.querySelector("input");
+  d.check.onchange = () => {
+    d.selected = d.check.checked;
+    updateDevices();
+  };
+  get("list").append(label);
+}
+get("all").onclick = () => {
+  const reset = devices.every((d) => d.selected);
+  devices.forEach((d) => (d.selected = !reset || d.index < 3));
+  updateDevices();
+};
+function placePicker() {
+  const rect = get("choose").getBoundingClientRect();
+  const picker = get("picker");
+  picker.style.left = Math.max(8, rect.right - picker.offsetWidth) + "px";
+  picker.style.top =
+    Math.max(
+      8,
+      Math.min(rect.bottom + 10, innerHeight - picker.offsetHeight - 8),
+    ) + "px";
+}
+get("picker").ontoggle = placePicker;
+function reload() {
+  for (const d of devices) if (d.card) loadView(d);
+  renderShop();
+  layout();
+}
+const address = get("address");
+address.oninput = () => address.setCustomValidity("");
+get("bar").onsubmit = (event) => {
+  event.preventDefault();
+  const value = address.value.trim();
+  if (!value) {
+    address.focus();
+    return;
+  }
+  try {
+    const url = new URL(value.includes("://") ? value : "https://" + value);
+    if (
+      !["https:", "http:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.href.split("#")[0] === location.href.split("#")[0]
+    )
+      throw Error();
+    site = url.href;
+  } catch {
+    address.setCustomValidity("Enter a valid HTTP or HTTPS website address.");
+    address.reportValidity();
+    return;
+  }
+  get("external").href = site;
+  get("notice").hidden = false;
+  reload();
+};
+get("reset").onclick = () => {
+  site = "";
+  address.value = "";
+  address.setCustomValidity("");
+  get("notice").hidden = true;
+  reload();
+};
+get("reload").onclick = reload;
+function scale(factor) {
+  zoom = factor;
+  layout();
+}
+get("less").onclick = () => scale(zoom - 0.25);
+get("more").onclick = () => scale(zoom + 0.25);
+get("zoom").onclick = () => scale(1);
+get("guide").onclick = () => get("help").showModal();
+get("help").querySelector("button").onclick = () => get("help").close();
+get("theme").onclick = () => document.body.classList.toggle("dark");
+get("expand").onclick = () => {
+  const active = document.body.classList.toggle("focus");
+  get("stage").classList.toggle("active", active);
+  get("expand").innerHTML = icon(active ? "close" : "expand");
+  get("expand").title = active ? "Exit focus mode" : "Focus workspace";
+  get("expand").setAttribute("aria-label", get("expand").title);
+  scale(1);
+};
+window.onkeydown = (event) => {
+  if (
+    event.key !== "Escape" ||
+    get("help").open ||
+    get("picker").matches(":popover-open")
+  )
+    return;
+  if (focused) {
+    focused = null;
+    scale(1);
+  } else if (document.body.classList.contains("focus")) get("expand").click();
+};
+window.onresize = () => {
+  layout();
+  placePicker();
+};
+updateDevices();

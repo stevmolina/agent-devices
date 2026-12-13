@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Devices · Responsive preview</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>Agent Devices
+      </div>
+      <nav>
+        <button id="guide" data-icon="help" title="Quick guide">
+          Quick guide
+        </button>
+        <i></i>
+        <button id="theme" data-icon="moon" title="Switch theme"></button>
+      </nav>
+    </header>
+    <main>
+      <h1>Test your site on <em>every screen.</em></h1>
+      <form class="glass" id="bar">
+        <label data-icon="globe">
+          <input
+            type="text"
+            id="address"
+            aria-label="Website URL"
+            placeholder="Enter a website URL"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
+        <i></i>
+        <button
+          type="button"
+          id="choose"
+          data-icon="devices"
+          popovertarget="picker"
+        >
+          Devices <span id="count"></span>
+        </button>
+        <button class="primary" type="submit">
+          Preview <span data-icon="arrow"></span>
+        </button>
+      </form>
+      <section id="picker" popover class="glass">
+        <div class="row">
+          <strong>Devices</strong><button id="all">Select all</button>
+        </div>
+        <div id="list"></div>
+      </section>
+      <div id="stage">
+        <div id="scroller">
+          <section id="screens" aria-label="Device previews"></section>
+        </div>
+        <div class="toolbar glass">
+          <button
+            id="reload"
+            data-icon="reload"
+            title="Reload all previews"
+          ></button>
+          <i></i>
+          <button id="less" data-icon="minus" title="Zoom out"></button>
+          <button id="zoom" title="Fit previews"></button>
+          <button id="more" data-icon="plus" title="Zoom in"></button>
+          <i></i>
+          <button
+            id="expand"
+            data-icon="expand"
+            title="Focus workspace"
+          ></button>
+        </div>
+        <div id="notice" role="status" hidden>
+          Some sites block embedded previews.
+          <a id="external" target="_blank" rel="noopener noreferrer"
+            >Open site</a
+          >
+          <button id="reset">Restore demo</button>
+        </div>
+      </div>
+    </main>
+    <dialog id="help" class="glass">
+      <div class="row">
+        <strong>Quick guide</strong
+        ><button data-icon="close" title="Close"></button>
+      </div>
+      <p>
+        Pick your screen sizes in Devices. The sample print shop mirrors
+        interactions across previews. Add two prints and reload to check the
+        total.
+      </p>
+      <p>
+        Enter a web address and press Preview to open independent, interactive
+        views. Some sites restrict embedding or sign-in.
+      </p>
+      <p>
+        These are browser viewports on this computer. They use your current
+        browser engine and do not book cloud devices.
+      </p>
+      <p>
+        Click the zoom percentage to fit the screens. Press Esc to leave focus
+        mode.
+      </p>
+    </dialog>
+  </body>
+</html>
