@@ -131,7 +131,7 @@ export class Budget {
     };
   }
 
-  reserve(allocation: string, cents: number): void {
+  reserve(allocation: string, cents: number, denyOnly = false): void {
     requireThat(Number.isSafeInteger(cents) && cents > 0, "UNKNOWN_PRICE");
     requireThat(allocation?.trim(), "INVALID_ALLOCATION");
     const allowed = this.write(() => {
@@ -144,6 +144,7 @@ export class Budget {
       const { daily, monthly } = this.status();
       const allow =
         cents <= daily.remainingCents && cents <= monthly.remainingCents;
+      if (allow && denyOnly) return true;
       if (allow) {
         this.db
           .prepare(
