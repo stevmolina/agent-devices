@@ -1,8 +1,8 @@
-# Agent Devices product specification
+# Shiply product specification
 
 13 December 2026 · Product direction and proposed first release
 
-Give an agent one task across computers and phones. The agent can change machines, keep its work, and use only the accounts the owner still allows.
+Shiply helps teams spot where the same test behaves differently across screens. Your agent can carry the work to another machine while you decide which accounts it can still use.
 
 The first customer is a developer or QA engineer checking a change before release. Today they provision each environment, install dependencies, sign in again, and piece together what failed. They should be able to ask their existing agent once, watch the tests, and open a recording of any failure.
 

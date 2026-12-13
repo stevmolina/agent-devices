@@ -146,7 +146,7 @@ function auth(create = false) {
   document.body.className = "locked";
   $("qa").hidden = true;
   section.hidden = false;
-  section.innerHTML = `<form id="auth" class="stack"><a class="brand" href="/"><span class="mark"></span>Agent Devices</a><h1>${create ? "Create profile" : "Sign in"}</h1><p>Local workspace · This profile and its encrypted data stay in this browser. ${create ? "Use a unique password. There is no recovery if you lose it." : ""}</p>
+  section.innerHTML = `<form id="auth" class="stack"><a class="brand" href="/"><span class="mark"></span>Shiply</a><h1>${create ? "Create profile" : "Sign in"}</h1><p>Local workspace · This profile and its encrypted data stay in this browser. ${create ? "Use a unique password. There is no recovery if you lose it." : ""}</p>
  ${field("Email", "email", "", "email", 'autocomplete="username"')}
  ${field("Password", "pass", "", "password", `minlength="10" autocomplete="${create ? "new" : "current"}-password" placeholder="At least 10 characters"`)}
  ${create ? field("Confirm password", "confirm", "", "password", 'autocomplete="new-password"') : ""}
@@ -227,7 +227,7 @@ function jump() {
 }
 function shell() {
   const brand =
-    '<a href="/" class="brand"><span class="mark"></span>Agent Devices</a>';
+    '<a href="/" class="brand"><span class="mark"></span>Shiply</a>';
   $("top").innerHTML =
     `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
  <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
@@ -316,7 +316,7 @@ function draw() {
   document.body.classList.remove("locked");
   active = account?.projects[account.current];
   if (loaded !== active?.id) forgetViewer();
-  document.title = pages[route][0] + " · Agent Devices";
+  document.title = pages[route][0] + " · Shiply";
   shell();
   if (loaded !== active?.id || !run) {
     loaded = active?.id;
