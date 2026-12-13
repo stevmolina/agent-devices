@@ -11,7 +11,7 @@
     "devices": "dist/src/cli.js"
   },
   "scripts": {
-    "build": "tsc && mkdir -p dist/studio && cp studio/Offset.swift dist/studio/",
+    "build": "tsc && mkdir -p dist/studio && cp studio/Offset.swift dist/studio/ && cp -R studio/preview dist/studio/",
     "test": "tsx --test test/*.test.ts examples/*.test.mjs",
     "start": "tsx src/start.ts",
     "devices": "tsx src/cli.ts",

@@ -1,0 +1,175 @@
+import { readFile } from "node:fs/promises";
+import express from "express";
+import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { schemas, type Command } from "./schema.js";
+import { requireThat } from "./provider.js";
+
+const slots = {
+  mac: ["macos", "vm"],
+  dell: ["windows", "vm"],
+  thinkpad: ["linux", "vm"],
+  iphone: ["ios", "simulator", "iphone"],
+  se: ["ios", "simulator", "iphone"],
+  ipad: ["ios", "simulator", "ipad"],
+  galaxy: ["android", "emulator", "phone"],
+  pixel: ["android", "emulator", "phone"],
+  tab: ["android", "emulator", "tablet"],
+} as const;
+const dimension = z.int().positive().max(16000);
+const binding = z.strictObject({
+  task: z.uuid(),
+  lease: z.uuid(),
+  touch: z.tuple([dimension, dimension]).optional(),
+});
+const bindings = z.partialRecord(
+  z.enum(Object.keys(slots) as (keyof typeof slots)[]),
+  binding,
+);
+const request = z.strictObject({
+  slot: z.string(),
+  tap: z.tuple([z.number().min(0).lt(1), z.number().min(0).lt(1)]).optional(),
+});
+type Call = (op: Command, args: object) => Promise<unknown>;
+const status = z.object({
+  task: z.uuid(),
+  leases: z.array(
+    z.object({
+      lease: z.uuid(),
+      state: z.string(),
+      until: z.number(),
+      target: schemas.device_plan,
+    }),
+  ),
+});
+
+export function linkedScreens(raw: unknown, call: Call) {
+  const links = bindings.parse(raw);
+  const tasks = Object.values(links).map((l) => l!.task);
+  requireThat(
+    tasks.length > 0 && new Set(tasks).size === tasks.length,
+    "INVALID_BINDINGS",
+  );
+  return async (input: unknown) => {
+    const { slot, tap } = request.parse(input);
+    requireThat(Object.hasOwn(links, slot), "NOT_LINKED");
+    const key = slot as keyof typeof slots;
+    const { task, lease, touch } = links[key]!;
+    const info = status.parse(await call("task_status", { task }));
+    const current = info.leases.at(-1);
+    requireThat(info.task === task && current?.lease === lease, "STALE_LEASE");
+    requireThat(
+      current.state === "ready" && current.until > Date.now(),
+      "LEASE_NOT_READY",
+    );
+    const { os, kind, model, capabilities } = current.target;
+    const [system, mode, profile] = slots[key];
+    requireThat(
+      os === system &&
+        kind === mode &&
+        (model ??
+          (os === "ios"
+            ? "iphone"
+            : os === "android"
+              ? "phone"
+              : undefined)) === profile,
+      "WRONG_TARGET",
+    );
+    requireThat(capabilities.includes("screen"), "NO_SCREEN");
+    const control = !!touch && capabilities.includes("tap");
+    if (tap) {
+      requireThat(control && touch, "READ_ONLY");
+      await call("device_act", {
+        task,
+        lease,
+        action: {
+          type: "tap",
+          x: Math.floor(tap[0] * touch[0]),
+          y: Math.floor(tap[1] * touch[1]),
+        },
+      });
+      return { ok: true };
+    }
+    const { base64 } = z
+      .object({ base64: z.string().max(24000000) })
+      .parse(
+        await call("device_act", { task, lease, action: { type: "screen" } }),
+      );
+    const frame = Buffer.from(base64, "base64");
+    const mime =
+      frame.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+        ? "image/png"
+        : frame.subarray(0, 3).toString("hex") === "ffd8ff"
+          ? "image/jpeg"
+          : null;
+    requireThat(mime, "INVALID_FRAME");
+    return {
+      image: "data:" + mime + ";base64," + frame.toString("base64"),
+      control,
+      until: current.until,
+      label: [os, model, kind].filter(Boolean).join(" "),
+    };
+  };
+}
+export async function serveViewer(raw: unknown, call: Call) {
+  const read = linkedScreens(raw, call);
+  const app = express();
+  const key = randomBytes(32).toString("hex");
+  let origin = "";
+  app.use((req, res, next) => {
+    res.set({
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy":
+        "default-src 'self'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'",
+      "X-Content-Type-Options": "nosniff",
+    });
+    if ("http://" + req.headers.host !== origin)
+      return void res.sendStatus(403);
+    next();
+  });
+  const root = fileURLToPath(new URL("../studio/preview/", import.meta.url));
+  const page = await readFile(root + "index.html", "utf8");
+  const names = Object.keys(bindings.parse(raw)).join(",");
+  app.get("/live", (_, res) =>
+    res.send(
+      page.replace(
+        "<head>",
+        '<head><meta name="slots" content="' + names + '">',
+      ),
+    ),
+  );
+  app.post("/frame", express.json({ limit: "1kb" }), async (req, res) => {
+    if (req.headers.origin !== origin || req.get("x-view-key") !== key)
+      return void res.sendStatus(403);
+    try {
+      res.json(await read(req.body));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      res.status(409).json({
+        error: [
+          "NOT_LINKED",
+          "STALE_LEASE",
+          "LEASE_NOT_READY",
+          "WRONG_TARGET",
+          "NO_SCREEN",
+          "READ_ONLY",
+          "INVALID_FRAME",
+        ].includes(message)
+          ? message
+          : "UNAVAILABLE",
+      });
+    }
+  });
+  app.use(express.static(root, { index: false, redirect: false }));
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw Error();
+  origin = "http://127.0.0.1:" + addr.port;
+  return { server, origin, key };
+}
