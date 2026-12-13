@@ -1112,6 +1112,7 @@ function hooks() {
     "No webhook endpoints configured.",
   );
 }
+let huerta;
 const views = {
   live() {
     heading("", "New sandbox", () => launch());
@@ -1124,7 +1125,9 @@ const views = {
       previewFrame,
     });
     const leave = cloud ? sessions($("body"), ask, esc, toast) : undefined;
+    const stopFeed = huerta?.();
     stopMonitors = () => {
+      stopFeed?.();
       stop?.();
       leave?.();
     };
@@ -1213,6 +1216,18 @@ async function boot() {
     try {
       const result = await connect();
       if (!result) return location.replace("/studio-api/login");
+      if (result.huerta) {
+        const { showHuerta } = await import("./huerta.js");
+        const style = document.createElement("link");
+        style.rel = "stylesheet";
+        style.href = "/huerta.css";
+        document.head.append(style);
+        huerta = () => {
+          const panel = document.createElement("div");
+          $("body").before(panel);
+          return showHuerta(panel, "/studio-api/huerta", result.binding);
+        };
+      }
       account = {
         ...(result.state ?? {
           workspace: "Personal workspace",

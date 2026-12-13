@@ -23,6 +23,14 @@ const api = studioApi(
         .filter(Boolean),
     ),
   }),
+  undefined,
+  process.env.STUDIO_HUERTA_QA && DEVICES_OWNER
+    ? {
+        root: process.env.STUDIO_HUERTA_QA,
+        subject: DEVICES_OWNER,
+        org: process.env.STUDIO_HUERTA_ORG ?? "",
+      }
+    : undefined,
 );
 app.use((req, res, next) => {
   if (req.headers.host !== "127.0.0.1:8080") return res.sendStatus(403);
