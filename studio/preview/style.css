@@ -88,41 +88,6 @@ header {
   padding: 17px 3.5vw;
   border-bottom: 1px solid var(--line);
 }
-.brand {
-  font-size: 17px;
-  font-weight: 680;
-  letter-spacing: -0.95px;
-  gap: 13px;
-}
-.mark,
-.mark:after,
-.mark:before {
-  width: 24px;
-  height: 19px;
-  border-radius: 5px;
-  transform: skewY(-23deg);
-  background: #375af6;
-  display: block;
-}
-.mark {
-  position: relative;
-  margin: 0 3px 5px 0;
-}
-.mark:before,
-.mark:after {
-  content: "";
-  position: absolute;
-  transform: none;
-  border: 1px solid #f0f6ffbd;
-  left: 4px;
-  top: 5px;
-  background: #628affd9;
-}
-.mark:after {
-  left: 8px;
-  top: 11px;
-  background: #92baffc9;
-}
 nav {
   gap: 13px;
   color: var(--muted);
@@ -300,6 +265,12 @@ small {
   .device-head small {
     display: none;
   }
+}
+#scroller.moving .default-site {
+  pointer-events: none;
+}
+#scroller.moving .device:not(.side) .view:has(.default-site) {
+  cursor: zoom-in;
 }
 iframe {
   border: none;

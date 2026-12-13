@@ -15,20 +15,20 @@ flowchart LR
 
 ## Quick start
 
-From the repository root with Node 24.14+ and pnpm 12, start Studio locally. The sample shop needs no account or cloud booking.
+From the repository root with Node 24.14+ and pnpm 12, start Studio locally. The preview needs internet access and no account or cloud booking.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open [Studio](http://localhost:3000). Add a print and watch the other previews update. Open [QA](http://localhost:3000/qa) to explore the **example report**. Its staged recordings illustrate a failure independently of your clicks.
+Open [Studio](http://localhost:3000). Compare Huerta Coworking across screen sizes. Open [QA](http://localhost:3000/qa) to explore the **example report**. Its staged recordings illustrate a failure independently of your clicks.
 
 ## 30-second demo
 
 | Time | Show | Say |
 | --- | --- | --- |
-| 0–10s | Add a print in Studio. | “We changed checkout. Can someone on a phone still buy two prints? These screens mirror one shop in my browser.” |
+| 0–10s | Show Huerta in Studio. | “Here’s the same site at phone and laptop sizes. How would we catch a bug that only shows up after checkout changes?” |
 | 10–20s | Open QA report and choose **Needs review**. | “Here’s a sample run. We expected two prints and $25 after a reload. Let’s find the screen where that changed.” |
 | 20–30s | Open the failed **Reload cart** result and play the clip. | “On the iPhone profile, one print disappeared. The developer can replay that exact step.” |
 
@@ -55,7 +55,7 @@ Run `DEVICES_URL=https://devices.mcpbox.dev pnpm devices view "$DEVICES_VIEW_LIN
 
 For a compiled local build, run `pnpm build` followed by `pnpm studio`. Both servers bind to loopback. Studio uses native browser modules and requires an HTTP server.
 
-Choose among seven browser profiles. Your selection and theme stay in this browser. The demo shop mirrors actions between screens. Embedded sites run independently and may restrict framing. The QA dashboard accepts local JSON and video files. Studio does not book devices or expose the private session endpoints.
+Choose among seven browser profiles. Your selection and theme stay in this browser. Embedded sites run independently and may restrict framing. The QA dashboard accepts local JSON and video files. Studio does not book devices or expose the private session endpoints.
 
 ## Studio workspace
 

@@ -143,10 +143,11 @@ const field = (label, name, value = "", type = "text", attrs = "") =>
 const choice = (label, name, list, value) =>
   `<label>${label}<select name="${name}">${list.map(([key, title]) => `<option value="${esc(key)}" ${key === value ? "selected" : ""}>${esc(title)}</option>`).join("")}</select></label>`;
 function auth(create = false) {
+  document.title = (create ? "Create profile" : "Sign in") + " · Shiply";
   document.body.className = "locked";
   $("qa").hidden = true;
   section.hidden = false;
-  section.innerHTML = `<form id="auth" class="stack"><a class="brand" href="/"><span class="mark"></span>Shiply</a><h1>${create ? "Create profile" : "Sign in"}</h1><p>Local workspace · This profile and its encrypted data stay in this browser. ${create ? "Use a unique password. There is no recovery if you lose it." : ""}</p>
+  section.innerHTML = `<form id="auth" class="stack"><a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Shiply</a><h1>${create ? "Create profile" : "Sign in"}</h1><p>Local workspace · This profile and its encrypted data stay in this browser. ${create ? "Use a unique password. There is no recovery if you lose it." : ""}</p>
  ${field("Email", "email", "", "email", 'autocomplete="username"')}
  ${field("Password", "pass", "", "password", `minlength="10" autocomplete="${create ? "new" : "current"}-password" placeholder="At least 10 characters"`)}
  ${create ? field("Confirm password", "confirm", "", "password", 'autocomplete="new-password"') : ""}
@@ -227,7 +228,7 @@ function jump() {
 }
 function shell() {
   const brand =
-    '<a href="/" class="brand"><span class="mark"></span>Shiply</a>';
+    '<a href="/" class="brand"><span class="mark" aria-hidden="true"></span>Shiply</a>';
   $("top").innerHTML =
     `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
  <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
@@ -943,7 +944,7 @@ function keys() {
     },
   );
   $("body").innerHTML =
-    '<div class="panel"><h2>Browser API</h2><p>Read project totals in this tab from a same-origin integration. The API only returns counts.</p><code>await window.agentDevices.usage(key)</code></div>';
+    '<div class="panel"><h2>Browser API</h2><p>Read project totals in this tab from a same-origin integration. The API only returns counts.</p><code>await window.shiply.usage(key)</code></div>';
   table(
     ["Name", "Key", "Created", ""],
     active.keys,
@@ -962,7 +963,7 @@ function keys() {
         async ({ key }) => {
           if ((await hash(key)) !== r.digest)
             throw Error("Key does not match.");
-          const data = await window.agentDevices.usage(key);
+          const data = await window.shiply.usage(key);
           ask(
             "Usage response",
             '<code class="mono">' +
@@ -975,7 +976,7 @@ function keys() {
     "No local API keys created.",
   );
 }
-window.agentDevices = Object.freeze({
+window.shiply = Object.freeze({
   async usage(key) {
     const digest = await hash(key);
     if (!account || !active?.keys.some((k) => k.digest === digest))
@@ -987,6 +988,8 @@ window.agentDevices = Object.freeze({
     };
   },
 });
+// Preserve the existing API for integrations created before the rename.
+window.agentDevices = window.shiply;
 function hooks() {
   heading(
     "Send a test or a QA summary manually. The receiving HTTPS endpoint must allow browser requests from this origin.",
