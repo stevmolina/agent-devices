@@ -31,6 +31,12 @@ export async function fixture(
       id: "fixture",
       targets: [
         {
+          os: "ios",
+          kind: "simulator",
+          model: "iphone",
+          capabilities: ["screen", "tap", "input", "record"],
+        },
+        {
           os: "android",
           kind: "emulator",
           model: "phone",

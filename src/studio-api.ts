@@ -1,5 +1,5 @@
 import { huertaFeed } from "./huerta.js";
-import { studioLive, saveRecording } from "./studio-live.js";
+import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
 import type { Store } from "./store.js";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
@@ -241,12 +241,7 @@ export function studioApi(
           !access.execute ||
           !store
             .get(access.subject, task)
-            .leases.some(
-              (l) =>
-                l.id === lease &&
-                l.target.kind === "emulator" &&
-                l.target.os === "android",
-            )
+            .leases.some((l) => l.id === lease && studioDevice(l.target))
         )
           return res.sendStatus(403);
       }

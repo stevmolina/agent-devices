@@ -7,10 +7,12 @@ import { requireThat } from "./provider.js";
 import type { Command } from "./schema.js";
 
 const pair = { task: z.uuid(), lease: z.uuid() };
+const os = z.enum(["android", "ios"]).default("android");
 const request = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("quote") }),
+  z.strictObject({ op: z.literal("quote"), os }),
   z.strictObject({
     op: z.literal("launch"),
+    os,
     confirmed: z.literal(true),
     quoteId: z.string().regex(/^[a-f0-9]{64}$/),
     maxCents: z.int().nonnegative(),
@@ -38,13 +40,15 @@ type Access = {
   execute: boolean;
   run: (name: Command, args: unknown) => Promise<any>;
 };
-const target = {
-  os: "android",
-  kind: "emulator",
-  model: "phone",
-  capabilities: ["screen", "tap"],
-  minutes: 5,
+const targets = {
+  android: { os: "android", kind: "emulator", model: "phone" },
+  ios: { os: "ios", kind: "simulator", model: "iphone" },
 };
+export function studioDevice(target: { os: string; kind: string }) {
+  return Object.values(targets).some(
+    (t) => t.os === target.os && t.kind === target.kind,
+  );
+}
 const MB = 1024 * 1024;
 export function studioLive(
   store: Store,
@@ -113,6 +117,11 @@ export function studioLive(
     if (!execute) return res.sendStatus(403);
     if (a.op === "quote" || a.op === "launch") {
       if (!book) return res.sendStatus(403);
+      const target = {
+        ...targets[a.os],
+        capabilities: ["screen", "tap"],
+        minutes: 5,
+      };
       const { selected } = await run("device_plan", target);
       if (!selected || selected.reservationCents == null)
         return res.sendStatus(409);
@@ -122,7 +131,8 @@ export function studioLive(
       if (a.quoteId !== quoteId || a.maxCents !== reservationCents)
         return res.sendStatus(409);
       const { task } = await run("task_create", {
-        goal: "Android Studio session",
+        goal:
+          a.os === "ios" ? "iPhone Studio session" : "Android Studio session",
         key: "studio-" + a.key,
       });
       if (!valid(token)) return res.sendStatus(401);
@@ -142,8 +152,7 @@ export function studioLive(
       const { state } = await run("device_release", { task, lease });
       return res.json({ state });
     }
-    if (current.target.os !== "android" || current.target.kind !== "emulator")
-      return res.sendStatus(409);
+    if (!studioDevice(current.target)) return res.sendStatus(409);
     const action =
       a.op === "tap"
         ? { type: "tap", x: a.x, y: a.y }

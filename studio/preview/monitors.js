@@ -123,8 +123,8 @@ export function showMonitors({
   const buttons = document.createElement("div");
   buttons.className = "inline";
   const connect = document.createElement("button");
-  connect.className = "action " + (viewer ? "outline" : "primary");
-  connect.textContent = viewer ? "Disconnect viewer" : "Connect viewer";
+  connect.className = "action outline";
+  connect.textContent = viewer ? "Disconnect viewer" : "Connect local viewer";
   buttons.append(connect);
   document.getElementById("create").before(buttons);
   buttons.append(document.getElementById("create"));
@@ -233,14 +233,14 @@ export function showMonitors({
       forgetViewer();
       body.querySelector(".monitor-group").remove();
       if (!expanded?.root.isConnected) expanded = null;
-      connect.className = "action primary";
-      connect.textContent = "Connect viewer";
+      connect.className = "action outline";
+      connect.textContent = "Connect local viewer";
       update();
       empty();
       return;
     }
     ask(
-      "Connect viewer",
+      "Connect local viewer",
       '<p>Start the CLI on this computer with your existing device sessions.</p><code class="mono">DEVICES_URL=https://devices.mcpbox.dev pnpm devices view "$DEVICES_VIEW_LINKS"</code><label>Read-only dashboard code<input type="password" name="code" required autocomplete="off" placeholder="Paste the code from your terminal"></label><p>Allow local network access if prompted. Screens refresh every three seconds while this view is visible. No new reservations.</p>',
       "Connect",
       async ({ code }) => {

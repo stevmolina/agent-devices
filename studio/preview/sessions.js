@@ -1,5 +1,28 @@
 import { liveRequest, saveCapture } from "./sync.js";
 
+const phones = { android: "Android emulator", ios: "iPhone simulator" };
+function picker(enabled) {
+  return `<div class="phonePicker">${Object.entries(phones)
+    .map(
+      ([os, name]) => `
+ <div class="panel phoneOption">
+ <span aria-hidden="true" class="phoneArt ${os}"></span>
+ <div><strong>${name}</strong><p>5 minutes · Review cost before launch</p></div>
+ <button class="primary" data-launch="${os}" aria-label="Launch ${name}" ${enabled ? "" : "disabled"}>Launch</button>
+ </div>`,
+    )
+    .join(
+      "",
+    )}</div>${enabled ? "" : "<p>Booking unavailable for this account.</p>"}`;
+}
+function ready(d) {
+  return (
+    ((d.os === "android" && d.kind === "emulator") ||
+      (d.os === "ios" && d.kind === "simulator")) &&
+    d.state === "ready" &&
+    d.until > Date.now()
+  );
+}
 export function sessions(body, ask, esc, toast) {
   const root = document.createElement("div");
   root.className = "studioSessions stack";
@@ -10,6 +33,7 @@ export function sessions(body, ask, esc, toast) {
     timer,
     refresh,
     previous,
+    pendingLease,
     working = false;
   function disconnect() {
     clearTimeout(timer);
@@ -172,47 +196,57 @@ export function sessions(body, ask, esc, toast) {
       const pane =
         root.querySelector(".deviceView") || document.createElement("div");
       pane.className = "deviceView";
-      root.innerHTML = `${data.fixture ? "<p><strong>Local test · No charges</strong> · Sample frames and replay. Taps switch frames. No emulator is running.</p>" : ""}<div class="row"><h2>My devices · ${devices.length}</h2>${book ? '<button class="primary" data-launch>Launch Android emulator</button>' : "<span>Booking unavailable</span>"}</div>
+      root.innerHTML = `${data.fixture ? "<p><strong>Local test · No charges</strong> · Sample frames and replay. Taps switch frames. No emulator is running.</p>" : ""}${picker(book && execute)}<h2>My devices · ${devices.length}</h2>
      ${
        devices
          .map((d, i) => {
-           const android =
-             d.os === "android" &&
-             d.kind === "emulator" &&
-             d.state === "ready" &&
-             d.until > Date.now();
+           const active = ready(d);
            return `<div class="panel row"><div><strong>${esc(d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os)} ${esc(d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)} · until ${new Date(d.until).toLocaleTimeString()}</p></div><div class="inline" data-index="${i}">
-       ${execute && android && d.capabilities.includes("screen") ? '<button class="outline" data-action="watch">Watch</button>' : ""}
-       ${execute && android && d.capabilities.includes("record") ? `<button class="outline" data-action="record">${d.recording ? "Save recording" : "Record"}</button>` : ""}
+       ${execute && active && d.capabilities.includes("screen") ? '<button class="outline" data-action="watch">Watch</button>' : ""}
+       ${execute && active && d.capabilities.includes("record") ? `<button class="outline" data-action="record">${d.recording ? "Save recording" : "Record"}</button>` : ""}
        ${execute ? '<button class="outline danger" data-action="stop">Stop and release</button>' : ""}</div></div>`;
          })
-         .join("") ||
-       "<p>No active devices. Browser previews run separately.</p>"
+         .join("") || "<p>Launch a device above to see its screen here.</p>"
      }
      <div class="deviceSlot"></div><h2>Private recordings · ${clips.length}</h2>
      ${clips.map((c, i) => `<div class="row"><span>${esc(tasks.find((t) => t.task === c.task)?.goal || "Recording")} · ${new Date(c.created).toLocaleString()}</span><button class="outline" data-clip="${i}">Replay</button></div>`).join("")}
      <h2>My tasks · ${tasks.length}</h2>
      ${tasks.map((t) => `<div class="row"><span>${esc(t.goal)}</span><span>${t.leases.length ? "Active" : t.next === "done" ? "Complete" : "No active device"} · Revision ${t.revision}</span></div>`).join("") || "<p>Your tasks will appear here.</p>"}`;
       root.querySelector(".deviceSlot").replaceWith(pane);
+      const launched = devices.find((d) => d.lease === pendingLease);
+      if (
+        execute &&
+        launched &&
+        ready(launched) &&
+        launched.capabilities.includes("screen")
+      ) {
+        pendingLease = undefined;
+        watch({ task: launched.task, lease: launched.lease }, launched);
+        pane.scrollIntoView({ block: "nearest" });
+      }
       root.onclick = (e) => {
         const btn = e.target.closest("button");
         if (!btn || working) return;
         if (btn.hasAttribute("data-launch"))
           return perform(async () => {
-            const quote = await liveRequest({ op: "quote" });
+            const os = btn.dataset.launch;
+            const quote = await liveRequest({ op: "quote", os });
             const key = crypto.randomUUID();
             ask(
-              "Launch Android emulator?",
+              `Launch ${phones[os]}?`,
               `<p>5 minutes · Up to $${(quote.maxCents / 100).toFixed(2)} USD reserved. Stop and release when finished.</p>`,
               "Confirm launch",
               async () => {
                 try {
-                  await liveRequest({
+                  const result = await liveRequest({
                     op: "launch",
+                    os,
                     confirmed: true,
                     key,
                     ...quote,
                   });
+                  pendingLease = result.lease;
+                  previous = undefined;
                 } finally {
                   await load();
                 }

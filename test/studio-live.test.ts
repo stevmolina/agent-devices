@@ -52,6 +52,8 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
   assert.equal((await alice({ ...launch, confirmed: false })).status, 400);
   assert.equal((await alice({ ...launch, maxCents: 50 })).status, 409);
   assert.equal((await bob(launch)).status, 403);
+  assert.equal((await alice({ ...launch, os: "ios" })).status, 409);
+  assert.equal((await alice({ op: "quote", os: "linux" })).status, 400);
   assert.equal(stats.acquired, 0);
   const { task, lease } = await (await alice(launch)).json();
   assert.ok(task && lease);
@@ -152,7 +154,7 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await page.getByText("Launch Android emulator?").waitFor();
   assert.equal(stats.acquired, 0);
   await click("Confirm launch");
-  await click("Watch");
+
   await page.getByText("Click the screen to tap.").waitFor();
   await click("Record");
   await page.getByText("Save recording").waitFor();
@@ -162,5 +164,36 @@ test("Dashboard launches only on confirmation and saves replay before release", 
     () => document.querySelector("video")!.readyState >= 2,
   );
   assert.equal(stats.acquired, 1);
+  assert.equal(stats.released, 1);
+});
+
+test("Studio opens the confirmed iPhone screen automatically", async (t) => {
+  const { base, stats, close } = await fixture();
+  t.after(close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL: base });
+  page.setDefaultTimeout(8000);
+  const start = await page.request.get("/studio-api/login", {
+    maxRedirects: 0,
+  });
+  const state = new URL(start.headers().location).searchParams.get("state");
+  await page.request.get("/studio-api/callback?code=alice&state=" + state);
+  await page.goto("/dashboard#live");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Launch iPhone simulator");
+  await page.getByText("Launch iPhone simulator?").waitFor();
+  assert.equal(stats.acquired, 0);
+  await click("Confirm launch");
+
+  await page.getByText("Click the screen to tap.").waitFor();
+
+  await page
+    .getByText("iPhone Studio session", { exact: false })
+    .first()
+    .waitFor();
+  await click("Stop and release");
+  await page.getByText("My devices · 0").waitFor();
   assert.equal(stats.released, 1);
 });
