@@ -54,7 +54,7 @@ Use a sandbox store with a fixed catalog and disposable accounts. Let a judge pi
 
 **Cross-platform proof.** Repeat on a different operating system, ideally the iOS simulator, with the locale held constant. Two Linux locales prove a regional difference only. Show exactly which targets ran live.
 
-**Full demo target.** Five cases across five environments produce 25 independently inspectable results. The following cases and targets are candidates pending team selection.
+**Required QA coverage.** Five cases across five environments produce 25 independently inspectable results. The following cases and targets are candidates pending team selection.
 
 | Case | Pass condition |
 | --- | --- |
@@ -80,13 +80,37 @@ The agent requests capabilities such as building with Xcode, inspecting a screen
 
 Approved teammates can plan devices and manage private tasks. Only the provider account owner can book devices. Bookings default to off. Planning checks configuration. It does not enforce a dollar limit. The existing [Offset proof](offset.md) demonstrates a cloud handoff. The [offline inbox test](service.md) demonstrates revocation with synthetic data. Neither establishes a working store test grid, automatic app login, or a shared live viewer.
 
-## Release checks
+## Required features and proof
 
-- A teammate starts the same test through either client without receiving a provider key. A second owner cannot open the first owner's replay.
-- A reviewer watches a live run, selects a failed cell, reproduces the mismatch, and compares it with a passing rerun. The original evidence remains available after release.
-- Stop the first worker after a checkpoint. A second worker restores the chosen change under the same task ID. Revoke test access between workers and verify the denied and retained controls.
-- Interrupt a sandbox order after acceptance but before acknowledgment. Resume and verify one order in the independent store. Retry the run request and verify no duplicate booking.
-- Request unavailable hardware and interrupt a running session. Verify an explicit blocked result for the former and a release receipt or visible cleanup warning for the latter.
+All 13 checks are required for the QA release. The smaller stage demo covers a subset.
+
+- **Pending** means part of the requirement is missing or unconfirmed.
+- **Implemented** means the capability exists and still needs the listed proof.
+- **Verified** means a reviewer can reproduce the check using the linked evidence in the stated environment. Recheck it when the relevant code or environment changes.
+
+| ID | Feature | Status | Pass condition and required evidence |
+| --- | --- | --- | --- |
+| R01 | MCP and CLI | Verified | Start a task over MCP and read it through the CLI with the same identity and artifacts. Run the [HTTP integration test](../test/http.test.ts) with simulated workers. |
+| R02 | Cross-platform execution | Verified | Show one task running across distinct operating systems. The [Offset cloud run](offset.md) covers Linux, macOS build, and iOS simulator only. |
+| R03 | Environment portability | Pending | Destroy the source worker. On a clean replacement, match the revision, file hashes, dependency versions, and next step. Attach both manifests and the release receipt. |
+| R04 | Automated app login | Pending | Open a clean session and sign in to a sandbox account without manual password entry. Show the expected identity and a redacted access log. Record any human challenge. |
+| R05 | Multidevice QA | Pending | Run five cases on five named environments. Attach 25 verdicts with actual device classes. Missing, blocked, or skipped cases leave coverage incomplete. |
+| R06 | Live viewer | Pending | Have a reviewer choose an input during the run and observe it on the live screen before completion. Link the timestamped session recording. |
+| R07 | Reports and replay | Pending | Open every case after device release. Show the full recording, steps, expected and actual values, and first error when present. |
+| R08 | Regression testing | Pending | Reproduce the seeded failure, then rerun on the fix with identical inputs and targets. Link both revisions and replays. |
+| R09 | User isolation | Pending | With two test owners, verify only the owner can read or control the session, files, and replay. Attach successful owner checks and denied cross-owner checks. |
+| R10 | Permission revocation | Pending | Revoke access mid-session. The next private action must fail immediately with zero new upstream calls. Show a retained-access control that succeeds and public work that continues. |
+| R11 | Secret protection | Pending | Use a unique synthetic credential. Inspect logs, recordings, checkpoints, reports, and exports. Attach a redacted scan summary and visual review showing zero disclosures. |
+| R12 | Recovery | Pending | Interrupt after a sandbox order is accepted but before acknowledgment. Resume and retry the same key. Show one order in the store and one booking per requested lease in provider records. |
+| R13 | Cost control and shutdown | Pending | Deny an over-budget plan before booking. Exercise completion, cancellation, timeout, and disconnect. Reconcile charges and release receipts against provider inventory. No worker may remain active. |
+
+### Quality and security release gates
+
+Run the fixed build **10 consecutive times** with the same five cases and five targets. Keep all attempts in order. A successful run has 25 passing checks, complete evidence, and confirmed cleanup. A failure breaks the streak. Run deliberate failure tests separately.
+
+Require **zero exposed credentials** and **zero orphaned devices** across all attempts, including interrupted ones. Pending cleanup or missing provider records block sign-off. For every app failure, preserve the inputs and reproduce the same mismatch on the original build before verifying the fix.
+
+For each check, record the reviewer, date, revision, environment, expected and actual result, and private evidence link. Keep raw recordings and credentials out of Git. Run `pnpm check` for local coverage. It cannot certify the live matrix or the release gates.
 
 ## Decisions still open
 
