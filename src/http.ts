@@ -57,7 +57,9 @@ export function http(
   const app = express();
   const root = new URL(config.resource);
   async function authenticate(token: string): Promise<Caller> {
-    const identity = await config.verify(token);
+    return resolveCaller(await config.verify(token), token);
+  }
+  async function resolveCaller(identity: string | {subject:string;org?:string}, token:string, verified?:string):Promise<Caller>{
     const { subject: sub, org } =
       typeof identity === "string"
         ? { subject: identity, org: undefined }
@@ -83,7 +85,7 @@ export function http(
     )
       return { subject, account: sub, role: "owner" };
     requireThat(shared && config.allowedOwner.trim(), "UNAUTHORIZED");
-    const email = await verifiedEmail(config.issuer, token, sub);
+    const email = verified ?? await verifiedEmail(config.issuer, token, sub);
     if (config.adminEmails?.has(email))
       return { subject, account: sub, role: "admin" };
     if (config.executorEmails?.has(email) && org === config.executorOrg)
@@ -185,6 +187,17 @@ export function http(
       "/studio-api",
       (req, res, next) => {
         if (req.headers.host !== root.host) return res.sendStatus(403);
+        res.locals.studioAccess = async (identity: import("./studio-auth.js").Identity, member: import("./studio-auth.js").Member) => {
+          requireThat(config.allowedOwner, "UNAUTHORIZED");
+          const caller = await resolveCaller({ subject: identity.subject, org: identity.org || undefined }, "", member.email);
+          if (member.role === "viewer" || (member.role === "member" && privileged(caller))) caller.role = "team";
+          return {
+            subject: caller.subject,
+            execute: permitted(caller, "device_act"),
+            book: permitted(caller, "device_acquire") && !bookingsDisabled("device_acquire"),
+            run: (name: Command,args:unknown) => call(caller,name,args)
+          };
+        };
         next();
       },
       config.studio,

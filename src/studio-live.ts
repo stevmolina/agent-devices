@@ -1,0 +1,89 @@
+import express from "express";
+import type { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { closed, type Store } from "./store.js";
+import { requireThat } from "./provider.js";
+import type { Command } from "./schema.js";
+
+const pair = {task:z.uuid(),lease:z.uuid()};
+const request=z.discriminatedUnion("op",[
+ z.strictObject({op:z.literal("quote")}),
+ z.strictObject({op:z.literal("launch"),confirmed:z.literal(true),quoteId:z.string().regex(/^[a-f0-9]{64}$/),maxCents:z.int().nonnegative(),key:z.uuid()}),
+ z.strictObject({...pair,op:z.enum(["screen","stop","startRecording","saveRecording"])}),
+ z.strictObject({...pair,op:z.literal("tap"),x:z.int().nonnegative(),y:z.int().nonnegative()}),
+ z.strictObject({...pair,op:z.literal("type"),text:z.string().min(1).max(256)})
+]);
+type Access={subject:string;book:boolean;execute:boolean;run:(name:Command,args:unknown)=>Promise<any>};
+const target={os:"android",kind:"emulator",model:"phone",capabilities:["screen","tap"],minutes:5};
+const MB=1024*1024;
+export function studioLive(store:Store,db:DatabaseSync,valid:(token:string)=>boolean){
+ const router=express.Router();
+ db.exec("CREATE TABLE IF NOT EXISTS replays(scope TEXT,id TEXT PRIMARY KEY,task TEXT,lease TEXT)");
+ router.use(express.json({limit:"2kb"}),async(req,res,next)=>{
+   const l=res.locals;
+   if(!l.studioAccess || !valid(l.token))return res.sendStatus(403);
+   l.access=await l.studioAccess(l.identity,l.member);
+   next();
+ });
+ router.get("/",(_req,res)=>{
+   const {subject,book,execute}=res.locals.access as Access;
+   const tasks=store.owned(subject).map(t=>({task:t.id,goal:t.goal,revision:t.revision,next:t.next,
+     leases:t.leases.filter(l=>!closed(l)).map(l=>({lease:l.id,os:l.target.os,kind:l.target.kind,state:l.state,until:l.until,recording:!!l.recording,capabilities:l.target.capabilities.filter(c=>["tap","input","record","screen"].includes(c))}))}));
+   const clips=db.prepare("SELECT r.task,r.lease,r.id,c.created FROM replays r JOIN clips c ON c.scope=r.scope AND c.id=r.id WHERE r.scope=? ORDER BY c.created DESC").all(res.locals.scope);
+   res.json({tasks,clips,book,execute,fixture:res.locals.fixture===true});
+ });
+ router.post("/",async(req,res)=>{
+   const parsed=request.safeParse(req.body);
+   if(!parsed.success)return res.sendStatus(400);
+   const a=parsed.data;
+   const {subject,book,execute,run}=res.locals.access as Access;
+   const {scope,token}=res.locals;
+   if(!execute)return res.sendStatus(403);
+   if(a.op==="quote" || a.op==="launch"){
+     if(!book)return res.sendStatus(403);
+     const {selected}=await run("device_plan",target);
+     if(!selected || selected.reservationCents==null)return res.sendStatus(409);
+     const {quoteId,reservationCents}=selected;
+     if(a.op==="quote")return res.json({quoteId,maxCents:reservationCents});
+     if(a.quoteId!==quoteId || a.maxCents!==reservationCents)return res.sendStatus(409);
+     const {task}=await run("task_create",{goal:"Android Studio session",key:"studio-"+a.key});
+     if(!valid(token))return res.sendStatus(401);
+     const {lease,state}=await run("device_acquire",{...target,task,key:a.key,quoteId,maxCents:a.maxCents});
+     return res.json({task,lease,state});
+   }
+   const {task,lease}=a;
+   const current=store.get(subject,task).leases.at(-1);
+   if(!current || current.id!==lease)return res.sendStatus(404);
+   if(a.op==="stop"){
+     const {state}=await run("device_release",{task,lease});
+     return res.json({state});
+   }
+   if(current.target.os!=="android" || current.target.kind!=="emulator")return res.sendStatus(409);
+   const action=a.op==="tap"?{type:"tap",x:a.x,y:a.y}:a.op==="type"?{type:"type",text:a.text}:a.op==="screen"?{type:"screen"}:{type:"record",state:a.op==="startRecording"?"start":"stop"};
+   if(action.type==="record" && !!current.recording===(action.state==="start"))return res.sendStatus(409);
+   const {base64}=await run("device_act",{task,lease,action});
+   if(a.op==="saveRecording"){
+     const bytes=Buffer.from(base64,"base64");
+     requireThat(bytes.length<=64*MB && bytes.toString("ascii",4,8)==="ftyp","INVALID_VIDEO");
+     const usage=db.prepare("SELECT sum(length(body)) AS total,sum(CASE WHEN scope=? THEN length(body) ELSE 0 END) AS personal FROM clips").get(scope)!;
+     if(Number(usage.personal)+bytes.length>256*MB || Number(usage.total)+bytes.length>4096*MB)return res.sendStatus(413);
+     const id=randomUUID();
+     db.exec("BEGIN IMMEDIATE");
+     try{
+       db.prepare("INSERT INTO clips VALUES(?,?,?,?,?)").run(scope,id,"video/mp4",Date.now(),bytes);
+       db.prepare("INSERT INTO replays VALUES(?,?,?,?)").run(scope,id,task,lease);
+       db.exec("COMMIT");
+     }catch(e){db.exec("ROLLBACK");throw e}
+     return res.json({id});
+   }
+   if(!valid(token))return res.sendStatus(401);
+   if(a.op==="screen"){
+     const bytes=Buffer.from(base64,"base64");
+     requireThat(bytes.length<=12*MB && (base64.startsWith("iVBORw0KGgo")||base64.startsWith("/9j/")),"INVALID_FRAME");
+     return res.type(base64.startsWith("/9j/")?"image/jpeg":"image/png").end(bytes);
+   }
+   res.json({ok:true});
+ });
+ return router;
+}

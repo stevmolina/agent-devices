@@ -103,6 +103,9 @@ export class Store {
     requireThat(row, "NOT_FOUND");
     return JSON.parse(String(row.body));
   }
+  owned(owner:string) {
+    return this.db.prepare("SELECT body FROM tasks WHERE owner=? ORDER BY rowid DESC").all(owner).map(row=> JSON.parse(String(row.body)) as Task);
+  }
   active() {
     return this.db
       .prepare("SELECT body FROM tasks")

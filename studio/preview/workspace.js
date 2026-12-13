@@ -1,3 +1,4 @@
+import {sessions} from "./sessions.js";
 import {
   connect,
   checkSession,
@@ -1109,13 +1110,15 @@ function hooks() {
 const views = {
   live() {
     heading("", "New sandbox", () => launch());
-    stopMonitors = showMonitors({
+    const stop = showMonitors({
       project: active,
       body: $("body"),
       ask,
       glyph,
       previewFrame,
     });
+    const leave = cloud ? sessions($("body"),ask,esc,toast) : undefined;
+    stopMonitors=()=>{stop?.();leave?.()};
   },
   templates,
   sandboxes,

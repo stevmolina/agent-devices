@@ -1,3 +1,5 @@
+import { studioLive } from "./studio-live.js";
+import type {Store} from "./store.js";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
@@ -14,12 +16,12 @@ const cookie = (req: express.Request, key: string) =>
     ?.slice(key.length + 1) ?? "";
 const MB = 1024 * 1024;
 
-export function studioApi(origin: string, file: string, auth: AuthKit) {
+export function studioApi(origin: string, file: string, auth: AuthKit, store?:Store) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
   if (url.origin !== origin || (!secure && url.hostname !== "127.0.0.1"))
     throw Error("Invalid Studio origin");
-  const prefix = secure ? "__Host-ad-" : "ad-";
+  const prefix = secure ? "__Host-ad-" : "ad-"+url.port+"-";
   const options = {
     secure,
     httpOnly: true,
@@ -114,6 +116,7 @@ export function studioApi(origin: string, file: string, auth: AuthKit) {
     res.locals.scope = hash(
       JSON.stringify([auth.client, identity.org, identity.subject]),
     );
+    res.locals.fixture = auth.client === "fixture"; res.locals.identity = identity;
     res.locals.member = member;
     res.locals.binding = hash("tab:" + token);
     if (
@@ -124,6 +127,7 @@ export function studioApi(origin: string, file: string, auth: AuthKit) {
     res.locals.token = token;
     next();
   });
+  if(store) router.use("/live",studioLive(store,db,token=>!!find(token)));
   router.get("/devices", (_req, res) => {
     const { scope, binding, member } = res.locals;
     const row = db
