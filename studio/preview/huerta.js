@@ -104,7 +104,7 @@ export function showHuerta(root, endpoint, binding) {
     card.innerHTML = `<div class="h-title"><h2></h2><b></b></div><p></p>
       ${frame('<span class="h-placeholder"></span><img hidden>')}
       <progress></progress><div class="h-title"><strong></strong><time></time></div>
-      <code></code><div class="h-title"><small></small><button class="primary">Replay</button></div>`;
+      <code></code><div class="h-title"><small></small><button>Replay</button></div>`;
     const img = card.querySelector("img");
     const status = card.querySelector("b");
     status.textContent = stale(row) ? "No recent update" : row.status;
@@ -121,6 +121,7 @@ export function showHuerta(root, endpoint, binding) {
     const progress = card.querySelector("progress");
     progress.max = row.total;
     progress.value = row.done;
+    progress.hidden = !isActive(row);
     progress.setAttribute("aria-label", "Steps completed");
     card.querySelector("strong").textContent =
       row.done + " / " + row.total + " · " + (row.title || "Starting");
