@@ -1,6 +1,18 @@
 import { liveRequest, savedFrame, saveCapture } from "./sync.js";
 
 const phones = { android: "Android emulator", ios: "iPhone simulator" };
+// Saved Hoy screens from huerta-demo/proof. These never request a lease.
+const humboldt = [
+  ["ios", "iPhone"],
+  ["android", "Android"],
+  ["web", "Desktop"],
+];
+function gallery() {
+  return `<section class="humboldt" aria-label="Huerta demo">
+  <h2>Huerta · Humboldt</h2>
+  <p>Saved screens · Tap to enlarge</p>
+  <div>${humboldt.map(([key, label]) => `<button type="button" data-humboldt="${key}" aria-label="Enlarge ${label} screenshot"><img src="assets/humboldt-${key}.png" alt="Hoy en Humboldt"><span>${label}</span></button>`).join("")}</div></section>`;
+}
 function picker(enabled) {
   return `<div class="phonePicker">${Object.entries(phones)
     .map(
@@ -217,7 +229,7 @@ export function sessions(body, ask, esc, toast) {
       );
       for (const id of watching.keys())
         if (!live.some((d) => d.lease === id)) disconnect(id);
-      root.innerHTML = `${data.fixture ? "<p><strong>Local test · No charges</strong> · Sample frames and replay. Taps switch frames. No emulator is running.</p>" : ""}${picker(book && execute)}<h2>My devices · ${devices.length}</h2>
+      root.innerHTML = `${data.fixture ? "<p><strong>Local test · No charges</strong> · Sample frames and replay. Taps switch frames. No emulator is running.</p>" : ""}${live.length ? "" : gallery()}${picker(book && execute)}<h2>My devices · ${devices.length}</h2>
      ${
        devices
          .map((d, i) => {
@@ -228,7 +240,7 @@ export function sessions(body, ask, esc, toast) {
          })
          .join("") || "<p>Launch a device above to see its screen here.</p>"
      }
-     <div class="deviceSlot"></div><h2>Private recordings · ${clips.length}</h2>
+     <div class="deviceSlot"></div>${live.length ? gallery() : ""}<h2>Private recordings · ${clips.length}</h2>
      ${clips.map((c, i) => `<div class="row"><span>${esc(tasks.find((t) => t.task === c.task)?.goal || "Recording")} · ${new Date(c.created).toLocaleString()}</span><button class="outline" data-clip="${i}">Replay</button></div>`).join("")}
      <h2>My tasks · ${tasks.length}</h2>
      ${tasks.map((t) => `<div class="row"><span>${esc(t.goal)}</span><span>${t.leases.length ? "Active" : t.next === "done" ? "Complete" : "No active device"} · Revision ${t.revision}</span></div>`).join("") || "<p>Your tasks will appear here.</p>"}`;
@@ -277,6 +289,15 @@ export function sessions(body, ask, esc, toast) {
       root.onclick = (e) => {
         const btn = e.target.closest("button");
         if (!btn || working) return;
+        if (btn.dataset.humboldt) {
+          const [key, label] = humboldt.find(
+            ([id]) => id === btn.dataset.humboldt,
+          );
+          return ask(
+            "Humboldt · " + label,
+            `<img class="humboldtZoom" src="assets/humboldt-${key}.png" alt="Hoy en Humboldt">`,
+          );
+        }
         if (btn.hasAttribute("data-launch"))
           return perform(async () => {
             const os = btn.dataset.launch;
