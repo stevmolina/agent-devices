@@ -1,9 +1,10 @@
 import express from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { verifyTeamMember } from "./auth.js";
+import { verifiedEmail } from "./auth.js";
 import { Fault, requireThat } from "./provider.js";
 import { schemas, type Command } from "./schema.js";
+import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 const descriptions: Record<Command, string> = {
   device_plan:
@@ -35,28 +36,81 @@ export function http(
     verify: (token: string) => Promise<string>;
     allowedOwner?: string;
     teamEmails?: ReadonlySet<string>;
+    adminEmails?: ReadonlySet<string>;
+    publicAccess?: boolean;
+    restrictedOps?: Operations;
+    checkFreeTask?: (subject: string, key: string) => void;
     allowBookings?: boolean;
+    budget?: Pick<Budget, "status">;
     revision?: string;
   },
 ) {
   const app = express();
   const root = new URL(config.resource);
-  const needsTeamAccess = (subject: string) =>
-    config.allowedOwner !== undefined && subject !== config.allowedOwner;
+  type Caller = { subject: string; role: "owner" | "admin" | "team" };
+  async function authenticate(token: string): Promise<Caller> {
+    const subject = await config.verify(token);
+    const shared =
+      config.teamEmails?.size ||
+      config.adminEmails?.size ||
+      config.publicAccess;
+    if (config.allowedOwner === undefined) {
+      requireThat(!shared, "UNAUTHORIZED");
+      return { subject, role: "owner" };
+    }
+    // In public mode the verified list is authoritative, including for the
+    // provider owner. Removing an address must revoke admin on the next call.
+    if (
+      subject === config.allowedOwner &&
+      !config.publicAccess &&
+      !config.adminEmails?.size
+    )
+      return { subject, role: "owner" };
+    requireThat(shared && config.allowedOwner.trim(), "UNAUTHORIZED");
+    const email = await verifiedEmail(config.issuer, token, subject);
+    if (config.adminEmails?.has(email)) return { subject, role: "admin" };
+    requireThat(
+      config.publicAccess || config.teamEmails?.has(email),
+      "UNAUTHORIZED",
+    );
+    return { subject, role: "team" };
+  }
   const teamCommands = new Set<Command>([
     "device_plan",
     "task_create",
     "task_status",
   ]);
-  const permitted = (subject: string, name: Command) =>
-    !needsTeamAccess(subject) || teamCommands.has(name);
-  const call = (owner: string, name: Command, args: unknown) => {
-    requireThat(permitted(owner, name), "TEAM_ACCESS_RESTRICTED");
-    requireThat(
-      config.allowBookings !== false || !booksDevice(name),
-      "BOOKINGS_DISABLED",
-    );
-    return ops.call(owner, name, args);
+  const permitted = (caller: Caller, name: Command) =>
+    caller.role !== "team" || teamCommands.has(name);
+  const bookingsDisabled = (name: Command) =>
+    booksDevice(name) &&
+    (config.publicAccess || config.adminEmails?.size
+      ? config.allowBookings !== true || !config.budget
+      : config.allowBookings === false);
+  const spending = (caller: Caller) => {
+    if (!caller || caller.role === "team" || !config.budget) return;
+    try {
+      return { spending: config.budget.status() };
+    } catch {
+      // A reporting failure must never turn a completed booking into a retry.
+      return { spending: null };
+    }
+  };
+  const call = async (caller: Caller, name: Command, args: unknown) => {
+    requireThat(permitted(caller, name), "TEAM_ACCESS_RESTRICTED");
+    requireThat(!bookingsDisabled(name), "BOOKINGS_DISABLED");
+    if (
+      caller.role === "team" &&
+      name === "task_create" &&
+      config.checkFreeTask
+    ) {
+      const input = schemas.task_create.safeParse(args);
+      if (input.success) config.checkFreeTask(caller.subject, input.data.key);
+    }
+    const service =
+      caller.role === "team" ? (config.restrictedOps ?? ops) : ops;
+    const result = await service.call(caller.subject, name, args);
+    return { ...result, ...spending(caller) };
   };
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -88,17 +142,7 @@ export function http(
         req.headers.authorization ?? "",
       )?.[1];
       if (!token) throw Error();
-      const subject = await config.verify(token);
-      if (needsTeamAccess(subject)) {
-        requireThat(config.teamEmails?.size, "UNAUTHORIZED");
-        await verifyTeamMember(
-          config.issuer,
-          token,
-          subject,
-          config.teamEmails,
-        );
-      }
-      res.locals.owner = subject;
+      res.locals.caller = await authenticate(token);
     } catch {
       res
         .set(
@@ -115,26 +159,31 @@ export function http(
   app.post("/api/v1/:operation", async (req, res) => {
     try {
       res.json(
-        await call(res.locals.owner, req.params.operation as Command, req.body),
+        await call(
+          res.locals.caller,
+          req.params.operation as Command,
+          req.body,
+        ),
       );
     } catch (e) {
-      res.status(e instanceof Fault ? 400 : 502).json({ error: safe(e) });
+      res
+        .status(e instanceof Fault ? 400 : 502)
+        .json({ error: safe(e), ...spending(res.locals.caller) });
     }
   });
   app.post("/mcp", async (req, res) => {
     const server = new McpServer({ name: "agent-devices", version: "0.1.0" });
     for (const name of Object.keys(schemas) as Command[]) {
-      if (!permitted(res.locals.owner, name)) continue;
-      const description =
-        config.allowBookings === false && booksDevice(name)
-          ? descriptions[name] + " Bookings are disabled on this server."
-          : descriptions[name];
+      if (!permitted(res.locals.caller, name)) continue;
+      const description = bookingsDisabled(name)
+        ? descriptions[name] + " Bookings are disabled on this server."
+        : descriptions[name];
       server.registerTool(
         name,
         { description, inputSchema: schemas[name] },
         async (args: unknown) => {
           try {
-            const result = await call(res.locals.owner, name, args);
+            const result = await call(res.locals.caller, name, args);
             return {
               content: [
                 { type: "text" as const, text: JSON.stringify(result) },
@@ -142,10 +191,11 @@ export function http(
               structuredContent: { ...result },
             };
           } catch (e) {
-            return {
-              isError: true,
-              content: [{ type: "text" as const, text: safe(e) }],
-            };
+            const content = [{ type: "text" as const, text: safe(e) }];
+            const report = spending(res.locals.caller);
+            if (report)
+              content.push({ type: "text", text: JSON.stringify(report) });
+            return { isError: true, content };
           }
         },
       );
@@ -164,7 +214,10 @@ export function http(
     res.sendStatus(405);
   });
   app.use(((err, req, res, next) => {
-    if (!res.headersSent) res.status(400).json({ error: "BAD_REQUEST" });
+    if (!res.headersSent)
+      res
+        .status(400)
+        .json({ error: "BAD_REQUEST", ...spending(res.locals.caller) });
   }) as express.ErrorRequestHandler);
   return app;
 }

@@ -52,19 +52,33 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     );
   }
 
-  const teamEmails = new Set<string>();
-  const team = env.DEVICES_TEAM_EMAILS?.trim();
-  if (team) {
-    requireThat(owner, "DEVICES_TEAM_EMAILS requires a live owner");
-    for (const entry of team.split(",")) {
+  function emailList(key: "DEVICES_TEAM_EMAILS" | "DEVICES_ADMIN_EMAILS") {
+    const emails = new Set<string>();
+    const list = env[key]?.trim();
+    if (!list) return emails;
+    requireThat(owner, key + " requires a live owner");
+    for (const entry of list.split(",")) {
       const email = entry.trim().toLowerCase();
       requireThat(
         !email.includes("*") && z.email().safeParse(email).success,
-        "Invalid email in DEVICES_TEAM_EMAILS",
+        "Invalid email in " + key,
       );
-      teamEmails.add(email);
+      emails.add(email);
     }
+    return emails;
   }
+  const teamEmails = emailList("DEVICES_TEAM_EMAILS");
+  const adminEmails = emailList("DEVICES_ADMIN_EMAILS");
+  const accessSetting = env.DEVICES_PUBLIC_ACCESS ?? "0";
+  requireThat(
+    accessSetting === "0" || accessSetting === "1",
+    "DEVICES_PUBLIC_ACCESS must be 0 or 1",
+  );
+  const publicAccess = accessSetting === "1";
+  requireThat(
+    !publicAccess || owner,
+    "DEVICES_PUBLIC_ACCESS requires a live owner",
+  );
 
   const bookingSetting = env.DEVICES_ALLOW_BOOKINGS;
   requireThat(
@@ -74,7 +88,9 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     "DEVICES_ALLOW_BOOKINGS must be 0 or 1",
   );
   const allowBookings =
-    bookingSetting === undefined ? !publicBind : bookingSetting === "1";
+    bookingSetting === undefined
+      ? !publicBind && !publicAccess && adminEmails.size === 0
+      : bookingSetting === "1";
   const revision = env.DEVICES_REVISION;
   requireThat(
     revision === undefined || /^[0-9a-f]{40}$/i.test(revision),
@@ -88,6 +104,8 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     issuer,
     owner,
     teamEmails,
+    adminEmails,
+    publicAccess,
     dataDir,
     allowBookings,
     revision,

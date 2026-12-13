@@ -32,7 +32,7 @@ The default local fixture discovers the public AuthKit issuer from Agent Compute
 
 ## Connect providers
 
-Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set to the WorkOS subject that owns the provider accounts. Only this subject can use provider credentials. By default only the owner can sign in. See [team access](deploy.md#team-access) for optional planning and private tasks. Inject that owner's `COMPUTER_API_KEY` and/or `LIM_API_KEY` on the server. Use Doppler for this personal service. Keep the CLI, agent and workers free of provider credentials. Install [Limrun](limrun.md) on the server for Apple and Android work. Keep the coordinator running until cleanup completes. One instance owns the SQLite store.
+Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set to the WorkOS subject that owns the provider accounts. By default only the owner can sign in. Verified admins can use the same server-side providers with shared spending limits. See [team access](deploy.md#team-access) for optional planning and private tasks. Inject that owner's `COMPUTER_API_KEY` and/or `LIM_API_KEY` on the server. Use Doppler for this personal service. Keep the CLI, agent and workers free of provider credentials. Install [Limrun](limrun.md) on the server for Apple and Android work. Keep the coordinator running until cleanup completes. One instance owns the SQLite store.
 
 | Route | Provider | Actions |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set
 
 The Limrun adapter also implements Android and Mac installation. Public installs currently run only through the iOS recipe. Windows and physical hardware have no adapter. A request for physical hardware always requires an exact match. The local proof uses a Linux container, a distinct class from a VM.
 
-**Costs.** Planning checks configuration only. It does not fetch a binding quote or enforce a dollar budget. Enabling live mode allows the configured owner to incur ordinary provider charges through acquire and resume. Agent Computer remains responsible for standard Linux billing. Agent Devices adds no billing ledger. The CLI handoff additionally requires `--allow-charges` for live providers. It requests five minutes per step. The coordinator checks deadlines and sweeps every 15 seconds. An in-flight command can delay cleanup. Agent Computer enforces its own deadline, and Limrun receives a hard timeout. Inspect provider billing for actual charges.
+**Costs.** Planning checks configuration only. It does not fetch a binding quote or enforce a dollar budget. Acquiring or resuming a device may incur charges. Agent Computer remains responsible for standard Linux billing. Shared deployments enforce [reservation caps](deploy.md#shared-booking-limits) before each booking. The CLI handoff additionally requires `--allow-charges` for live providers. It requests five minutes per step. The coordinator checks deadlines and sweeps every 15 seconds. An in-flight command can delay cleanup. Agent Computer enforces its own deadline, and Limrun receives a hard timeout. Inspect provider billing for actual charges.
 
 ## Operation sequence
 

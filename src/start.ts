@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { Budget } from "./budget.js";
+import { metered, alertSender } from "./spending.js";
 import { workOS } from "./auth.js";
 import { computer } from "./computer.js";
 import { serverConfig } from "./config.js";
@@ -19,6 +22,8 @@ async function main() {
     issuer: configuredIssuer,
     owner,
     teamEmails,
+    adminEmails,
+    publicAccess,
     dataDir,
     allowBookings,
     revision,
@@ -49,8 +54,21 @@ async function main() {
     if (env.LIM_API_KEY)
       providers.push((await import("./limrun.js")).limrun(env.LIM_API_KEY));
   } else providers.push(offline());
+  // A rollback to private access must not reset the budget, prevent cleanup
+  // of an existing admin's lease or strand an undelivered notice.
+  const file = resolve(dataDir, "spending.sqlite");
+  const budget =
+    live && (publicAccess || adminEmails.size > 0 || existsSync(file))
+      ? new Budget(file)
+      : undefined;
+  const webhook = env.DEVICES_SPENDING_WEBHOOK;
+  if (budget && webhook) {
+    const deliver = alertSender(budget, webhook);
+    void deliver();
+    setInterval(deliver, 30_000).unref();
+  }
   const registry = new Registry(
-    providers,
+    budget ? providers.map((provider) => metered(provider, budget)) : providers,
     z
       .record(z.string(), z.string().min(1))
       .parse(JSON.parse(env.DEVICES_ROUTES ?? "{}")),
@@ -61,18 +79,32 @@ async function main() {
   const ops = new Operations(
     db,
     (subject) => {
-      requireThat(!live || subject === owner, "PROVIDER_UNAVAILABLE");
+      // Only authenticated admins reach this registry. Cleanup remains possible
+      // for revoked admins, subject to the lease's provider credential binding.
+      requireThat(!live || subject === owner || budget, "PROVIDER_UNAVAILABLE");
       return registry;
     },
     registry,
   );
+  const restrictedOps = new Operations(
+    db,
+    () => {
+      throw new Fault("PROVIDER_UNAVAILABLE");
+    },
+    registry,
+  );
   const app = http(ops, {
+    budget,
+    restrictedOps,
+    checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),
     issuer,
     resource,
     verify,
     allowedOwner: owner,
     teamEmails,
-    allowBookings,
+    adminEmails,
+    publicAccess,
+    allowBookings: allowBookings && (!budget || !!webhook),
     revision,
   });
   const sweep = () =>

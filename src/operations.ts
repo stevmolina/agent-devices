@@ -282,6 +282,7 @@ export class Operations {
       if (e instanceof BookingConflict || lease.state === "checking") {
         lease.state = e instanceof BookingConflict ? "conflict" : "unbooked";
         this.db.save(saved);
+        if (lease.state === "unbooked" && e instanceof Fault) throw e;
         throw new Fault(
           lease.state === "conflict" ? "BOOKING_CONFLICT" : "PREFLIGHT_FAILED",
         );
