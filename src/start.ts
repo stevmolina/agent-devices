@@ -169,12 +169,12 @@ async function main() {
   await sweep();
   setInterval(sweep, 15000).unref();
   app.listen(port, bind, () =>
-    console.log("Agent Devices ready (" + (live ? "live" : "fixture") + ")"),
+    console.log("Shiply ready (" + (live ? "live" : "fixture") + ")"),
   );
 }
 main().catch((e) => {
   console.error(
-    e instanceof Fault ? e.message : "Could not start Agent Devices",
+    e instanceof Fault ? e.message : "Could not start Shiply",
   );
   process.exitCode = 1;
 });

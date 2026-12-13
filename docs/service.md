@@ -1,4 +1,4 @@
-# Run Agent Devices
+# Run Shiply
 
 Use Node 24.14 or later and pnpm 12. The tests also use Bash and Python 3. The server binds to loopback. Its default provider simulates three workers in memory and never starts a cloud instance.
 
@@ -17,7 +17,7 @@ The two demos run offline after installation. The test harness authorizes a synt
 pnpm start
 ```
 
-In another terminal run the following commands. The CLI opens WorkOS in the browser and keeps the token in memory for the command. For automation inject a short-lived Agent Devices access token as `DEVICES_TOKEN` in the client process. Never pass a token as a command argument.
+In another terminal run the following commands. The CLI opens WorkOS in the browser and keeps the token in memory for the command. For automation inject a short-lived Shiply access token as `DEVICES_TOKEN` in the client process. Never pass a token as a command argument.
 
 ```sh
 pnpm smoke

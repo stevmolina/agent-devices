@@ -10,7 +10,7 @@ The preview stores prints in this browser where local storage is available. The 
 
 ## Run the native recipe
 
-Use a configured private [Agent Devices service](service.md). The default fixture simulates the entire sequence, including the image. Run the following on the remote coordinator or an authenticated remote client.
+Use a configured private [Shiply service](service.md). The default fixture simulates the entire sequence, including the image. Run the following on the remote coordinator or an authenticated remote client.
 
 ```sh
 pnpm devices studio Marea offset-first
@@ -66,7 +66,7 @@ The coordinator ran on a Linux server. A fresh Agent Computer VM changed Swell t
 
 The simulator showed Bruma. The recording follows a change to Marea, a drag, Echo, Save, Twist, Gallery, reopen, pause and export. A relaunch also recovered the saved Echo print. The film and walkthrough stay private outside Git.
 
-<img alt="Bruma at launch on the cloud iPhone" width="205" src="proof/offset-first.jpg"> <img alt="Marea saved with Echo" width="205" src="proof/offset-echo.jpg"> <img alt="The saved version in Gallery" width="205" src="proof/offset-library.jpg"> <img alt="The same print reopened after an app relaunch" width="205" src="proof/offset-persisted.jpg">
+<img alt="Bruma at launch on the cloud iPhone simulator" width="205" src="proof/offset-first.jpg"> <img alt="Marea saved with Echo" width="205" src="proof/offset-echo.jpg"> <img alt="The saved version in Gallery" width="205" src="proof/offset-library.jpg"> <img alt="The same print reopened after an app relaunch" width="205" src="proof/offset-persisted.jpg">
 
 The first share sheet produced a PNG but its temporary file could not be retrieved from the simulator. The final build writes Documents/Offset.png. A separate Lumbre run returned a 1600 × 2000 PNG matching the paused Twist frame.
 

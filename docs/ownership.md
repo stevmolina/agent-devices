@@ -1,4 +1,4 @@
-# Who owns what in Agent Devices
+# Who owns what in Shiply
 
 13 December 2026 · Working split for SHIP BA
 
