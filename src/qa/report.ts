@@ -23,6 +23,7 @@ const targetName: Record<Target, string> = {
   "web-pixel": "Chromium con perfil Pixel (navegador)",
   "web-iphone": "WebKit con perfil iPhone (navegador)",
   "android-emulator": "emulador Android",
+  "ios-simulator": "simulador de iPhone",
 };
 const many = (n: number, one: string, more = `${one}s`) =>
   `${n} ${n === 1 ? one : more}`;

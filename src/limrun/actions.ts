@@ -1,6 +1,6 @@
 import { studioId } from "../studio.js";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Platform } from "../limrun.js";
 import type { Action, Result } from "../provider.js";
@@ -84,6 +84,87 @@ function filename(platform: Platform, name: string) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(name))
     throw new Error("Expected a simple filename");
   return platform === "android" ? `/data/local/tmp/${name}` : name;
+}
+
+const maxVideo = 64 * 1024 * 1024;
+
+// Returned as bytes, because a page may show addresses that text would redact.
+const json = (value: unknown): Result => ({
+  data: Buffer.from(JSON.stringify(value)),
+});
+
+async function automate(
+  call: Call,
+  file: string,
+  action: Action,
+): Promise<Result> {
+  switch (action.type) {
+    case "elements": {
+      const tree = await call("element-tree", "--visible-only");
+      if (!Array.isArray(tree)) throw new Error("Invalid Limrun element tree");
+      return json(tree);
+    }
+    case "info": {
+      const { model, screenWidth, screenHeight } = object(await call("info"));
+      return json({ model, screenWidth, screenHeight });
+    }
+    case "install-url": {
+      const { bundleId } = object(await call("install", action.url));
+      if (bundleId && bundleId !== action.appId)
+        throw new Error("Installed app ID mismatch");
+      return {};
+    }
+    case "launch":
+      await call(
+        "launch-app",
+        action.appId,
+        "--detach",
+        "--mode",
+        "RelaunchIfRunning",
+      );
+      return {};
+    case "open-url":
+      await call("open-url", action.url);
+      return {};
+    case "type":
+      // Everything after -- is text, even when it starts with a dash.
+      await call("type", "--require-focus", "--", action.text);
+      return {};
+    case "press-key":
+      await call(
+        "press-key",
+        action.key,
+        ...(action.modifier ? ["--modifier", action.modifier] : []),
+      );
+      return {};
+    case "scroll":
+      await call(
+        "scroll",
+        action.direction,
+        "--amount",
+        String(action.amount),
+        "--momentum",
+        "0",
+        "--coordinate",
+        `${action.x},${action.y}`,
+      );
+      return {};
+    case "record": {
+      if (action.state === "start") {
+        await call("record", "start", "--no-audio");
+        return {};
+      }
+      await call("record", "stop", "--output", file);
+      if ((await stat(file)).size > maxVideo)
+        throw new Error("Limrun recording too large");
+      const data = await readFile(file);
+      if (data.subarray(4, 8).toString() !== "ftyp")
+        throw new Error("Invalid Limrun recording");
+      return { data };
+    }
+    default:
+      throw new Error("Unsupported Limrun action");
+  }
 }
 
 export async function act(
@@ -215,5 +296,8 @@ export async function act(
         throw new Error("Invalid tap coordinates");
       await call("tap", String(action.x), String(action.y));
       return {};
+    default:
+      if (platform !== "ios") throw new Error("Expected iOS");
+      return automate(call, file, action);
   }
 }

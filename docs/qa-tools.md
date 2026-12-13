@@ -37,6 +37,19 @@ From an agent, add a stdio MCP server that runs `pnpm --silent --dir /path/to/ag
 
 Android requires `apkanalyzer` on PATH. Set `ANDROID_SERIAL` and `QA_DISPOSABLE_EMULATOR` to the same disposable emulator serial. The driver checks the APK package before installing and clearing that app’s data. See the [Android example](../examples/qa/fossify-notes/README.md).
 
+### iPhone simulator
+
+The `ios-simulator` target books a cloud iPhone through Agent Devices, so **it costs money**. You need admin access. Set `launch.ios.url` to open a page in Safari, or `launch.ios.app` with the `url` and `bundleId` of a simulator app archive. Use trusted public HTTPS domains without credentials or IP literals, because the phone cannot reach your computer.
+
+```sh
+export QA_IOS_ALLOW_CHARGES=1 # without it the attempt is blocked and nothing is booked
+```
+
+- Each attempt uses a new phone and releases it at the end. `QA_IOS_MINUTES` sets its limit (default 3, which reserves $1.44 of the shared budget).
+- A failure is not repeated, so it stays `unconfirmed` and cannot be marked `fixed`. Set `QA_IOS_RETRIES=1` for up to three attempts.
+- The first attempt opens the browser to sign in. `DEVICES_URL` and `DEVICES_TOKEN` override the service and the sign-in.
+- Write a separate `ios` recipe. Locators by `css` and the `back` action are not available. Safari's own controls count as visible elements.
+
 ## How a run works
 
 - `qa_run` returns at once. A separate process owns the run, so it continues after the CLI or MCP server closes. If that process dies, the run reads as `interrupted`.

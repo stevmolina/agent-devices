@@ -481,3 +481,20 @@ test("a killed worker reads as interrupted and its server is stopped", async (t)
   await until(async () => (await x.store.run(third)).status === "interrupted");
   assert.equal(await identify(active.pid), undefined);
 });
+
+test("unconfirmed release blocks a pass and stops retries after a mismatch", async (t) => {
+  for (const price of [1250, 1200]) {
+    const x = await setup(
+      t,
+      {
+        closed() {
+          throw new Error("release unconfirmed");
+        },
+      },
+      price,
+    );
+    const [cell] = (await x.finish(await x.begin())).cells;
+    assert.deepEqual(verdicts(cell), ["blocked"]);
+    assert.match(cell.reason!, /release unconfirmed/);
+  }
+});

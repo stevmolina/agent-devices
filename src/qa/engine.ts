@@ -1,3 +1,4 @@
+import { ReleaseUnconfirmed } from "./devices.js";
 import { digest } from "./video.js";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -194,7 +195,7 @@ export class Engine {
 
   private addApp(app: App) {
     // Absolute paths, because the run may start from another folder.
-    for (const launch of [app.launch.web, app.launch.android])
+    for (const launch of [app.launch.web, app.launch.android, app.launch.ios])
       for (const command of [
         ...(launch?.reset ?? []),
         ...(launch?.start ? [launch.start] : []),
@@ -307,7 +308,12 @@ export class Engine {
   private async runCell(run: Run, cell: Cell, signal: AbortSignal) {
     cell.status = "running";
     // A first failure is repeated until there are 3 attempts with a verdict.
-    for (let number = 1; number <= 3; number++) {
+    // Cloud sessions cost money, so repeating on the iPhone is a choice.
+    const attempts =
+      cell.target === "ios-simulator" && process.env.QA_IOS_RETRIES !== "1"
+        ? 1
+        : 3;
+    for (let number = 1; number <= attempts; number++) {
       const attempt = await this.runAttempt(run, cell, number, signal);
       if (number === 1) {
         cell.verdict = attempt.verdict;
@@ -377,13 +383,13 @@ export class Engine {
     } catch (e) {
       problems.push(message(e));
     }
-    const blocked = problems.length > 0;
+    let closeFailed = false;
     // Both run even after a cancellation, and one cannot prevent the other.
     if (session)
       try {
         const { video } = await within(
           "Cerrar la sesión",
-          60_000,
+          platform === "ios" ? 75_000 : 60_000,
           session.close(),
         );
         const path = join(dir, platform === "web" ? "video.webm" : "video.mp4");
@@ -395,6 +401,7 @@ export class Engine {
           attempt.video = relative(base, path);
         }
       } catch (e) {
+        closeFailed = true;
         problems.push(`No se pudo cerrar la sesión: ${message(e)}`);
       }
     try {
@@ -407,7 +414,13 @@ export class Engine {
 
     const wrong = attempt.checks.filter((c) => c.status === "mismatched");
     // An observed mismatch is a verdict even if a later action is blocked.
-    attempt.verdict = wrong.length ? "failed" : blocked ? "blocked" : "passed";
+    attempt.verdict = closeFailed
+      ? "blocked"
+      : wrong.length
+        ? "failed"
+        : problems.length
+          ? "blocked"
+          : "passed";
     const reasons = [
       ...wrong.map(
         (c) =>
@@ -446,26 +459,29 @@ export class Engine {
         throw e;
       }
     }
+    const url =
+      "apk" in launch
+        ? undefined
+        : "app" in launch && launch.app
+          ? launch.app.url
+          : launch.url;
+    const ports = "apk" in launch ? launch.reversePorts : [];
     const ready = () =>
-      "url" in launch
-        ? answers(launch.url)
-        : Promise.all(launch.reversePorts.map((p) => listens(p))).then((all) =>
+      url
+        ? answers(url)
+        : Promise.all(ports.map((p) => listens(p))).then((all) =>
             all.every(Boolean),
           );
-    const what =
-      "url" in launch ? launch.url : `Puertos ${launch.reversePorts.join()}`;
+    const what = url ?? `Puertos ${ports.join()}`;
     if (!launch.start) {
-      if ("url" in launch && !(await ready()))
-        throw new Blocked(`${what}: no responde`);
+      if (url && !(await ready())) throw new Blocked(`${what}: no responde`);
       return undefined;
     }
     // Something else there would be tested instead of this revision.
-    const busy =
-      "url" in launch
-        ? await accepts(launch.url)
-        : (await Promise.all(launch.reversePorts.map((p) => listens(p)))).some(
-            Boolean,
-          );
+    // A public address can answer through its proxy before the app is ready.
+    const busy = url
+      ? platform === "web" && (await accepts(url))
+      : (await Promise.all(ports.map((p) => listens(p)))).some(Boolean);
     if (busy)
       throw new Blocked(`${what}: ya está en uso antes de iniciar el servidor`);
 
@@ -610,9 +626,15 @@ async function open(
     // A session that still opens after giving up must not stay open.
     const late = opening.then(
       (session) => session.close(),
-      () => {},
+      (error) => {
+        if (error instanceof ReleaseUnconfirmed) throw error;
+      },
     );
-    await within("Cerrar una sesión tardía", 30_000, late).catch(() => {});
+    await within(
+      "Cerrar una sesión tardía",
+      target === "ios-simulator" ? 75_000 : 30_000,
+      late,
+    );
     throw e;
   }
 }

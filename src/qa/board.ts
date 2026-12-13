@@ -121,7 +121,12 @@ export function buildBoard(runs: Run[]) {
           .reduce((sum, n) => sum + n, 0);
         return {
           name: target,
-          type: target === "android-emulator" ? "emulator" : "browser profile",
+          type:
+            target === "android-emulator"
+              ? "emulator"
+              : target === "ios-simulator"
+                ? "simulator"
+                : "browser profile",
           environment: env
             ? `${env.engine} · ${env.device} · ${env.os} · ${env.locale} · ${env.viewport.width}×${env.viewport.height}`
             : "Not opened",

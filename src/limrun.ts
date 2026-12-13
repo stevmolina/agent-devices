@@ -27,7 +27,15 @@ const defaults = {
     os: "ios",
     model: "iphone",
     kind: "simulator",
-    capabilities: ["files", "install", "screen", "inspect", "tap"],
+    capabilities: [
+      "files",
+      "install",
+      "screen",
+      "inspect",
+      "tap",
+      "input",
+      "record",
+    ],
   },
   android: {
     os: "android",

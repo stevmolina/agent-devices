@@ -13,7 +13,7 @@ private temporary home and working directory. The server discards both afterward
 | Target                                     | Supported actions                                      |
 | ------------------------------------------ | ------------------------------------------------------ |
 | macOS sandbox (Xcode)                      | Shell, files, build iOS simulator app                  |
-| iPhone or iPad simulator                   | Files, install and launch, screen, inspect, tap        |
+| iPhone or iPad simulator                   | Files, install and launch, screen, inspect, tap, input, record |
 | Apple Watch simulator                      | Screen and coordinate taps only                        |
 | Android phone, tablet or foldable emulator | Shell, files, install and launch, screen, inspect, tap |
 | macOS VM                                   | Shell, files, install and launch, screen, tap          |
@@ -52,6 +52,21 @@ For a file checkpoint, pass a destination such as
 For the iOS build, leave the Xcode step unchanged. On the verification step
 use `"destination":{"os":"ios","kind":"simulator","model":"ipad"}` to install
 the universal simulator build on iPad. Omit the destination for iPhone.
+
+## Automate an iPhone or iPad
+
+`device_act` takes these extra actions. `elements`, `info` and `record` with
+`"state":"stop"` return base64.
+
+| Action | Use |
+| --- | --- |
+| `open-url`, `install-url`, `launch` | Open a page, install a simulator app archive, or reopen an app |
+| `type`, `press-key`, `scroll` | Type into the focused field, press a key, or scroll from a point |
+| `elements`, `info` | Read the visible element tree, or the model and screen size in points |
+| `record` | Start or stop the screen recording. Stop returns an MP4 of up to 64 MB |
+
+Use trusted public HTTPS domains without credentials. IP literals are rejected. DNS destinations and redirects are not verified. Use test data only, because
+typed text is passed as a process argument.
 
 ## Build and inspect
 

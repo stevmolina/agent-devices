@@ -1,8 +1,9 @@
+import { simulatorUrl as publicUrl } from "../simulator-url.js";
 import { z } from "zod";
 
 // Shared by the QA engine, drivers, report and UI. Change it only together.
 export const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
-export const platform = z.enum(["web", "android"]);
+export const platform = z.enum(["web", "android", "ios"]);
 export const target = z.enum([
   "web-chromium",
   "web-firefox",
@@ -10,11 +11,12 @@ export const target = z.enum([
   "web-pixel", // Chromium with a phone profile, not an Android device
   "web-iphone", // WebKit with a phone profile, not an iPhone
   "android-emulator",
+  "ios-simulator", // Cloud iPhone simulator. Each attempt books a session.
 ]);
 export type Platform = z.infer<typeof platform>;
 export type Target = z.infer<typeof target>;
 export const platformOf = (t: Target): Platform =>
-  t === "android-emulator" ? "android" : "web";
+  t === "android-emulator" ? "android" : t === "ios-simulator" ? "ios" : "web";
 
 // Commands are argv arrays and run on this computer without a shell.
 const command = z.strictObject({
@@ -50,8 +52,24 @@ export const app = z.strictObject({
           reversePorts: z.array(z.int().min(1).max(65535)).default([]),
         })
         .optional(),
+      // The simulator runs in the cloud, so every address must be public.
+      ios: z
+        .strictObject({
+          reset: z.array(command).default([]),
+          start: command.optional(),
+          // Page to open in Safari, or a simulator app archive to install.
+          url: publicUrl.optional(),
+          app: z
+            .strictObject({
+              url: publicUrl,
+              bundleId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/),
+            })
+            .optional(),
+        })
+        .refine((l) => !l.url !== !l.app, "Set either url or app")
+        .optional(),
     })
-    .refine((l) => l.web || l.android, "Add at least one platform"),
+    .refine((l) => l.web || l.android || l.ios, "Add at least one platform"),
 });
 export type App = z.infer<typeof app>;
 
@@ -153,7 +171,7 @@ export type Environment = {
   os: string;
   engine: string; // browser and version, or Android version
   device: string;
-  kind: "browser" | "browser-emulation" | "emulator";
+  kind: "browser" | "browser-emulation" | "emulator" | "simulator";
   viewport: { width: number; height: number };
   locale: string;
 };
@@ -243,7 +261,7 @@ export interface Driver {
   open(input: {
     target: Target;
     app: App;
-    videoPath: string; // absolute, .webm for web and .mp4 for Android
+    videoPath: string; // absolute, .webm for web and .mp4 for phones
     signal: AbortSignal;
   }): Promise<Session>;
 }
