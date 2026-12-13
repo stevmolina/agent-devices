@@ -26,7 +26,7 @@ The default is read-only. To enable single taps on a capable lease, add a touch 
 
 ## Dashboard monitoring
 
-Build the latest CLI with `pnpm install --frozen-lockfile` and `pnpm build`. Run the viewer command above on the computer where you open the dashboard. The terminal prints a separate read-only dashboard code. In [Live devices](https://agent-devices.vercel.app/dashboard#live), select **Connect viewer**, paste the code and allow local network access if your browser requests it. You can also use Studio on localhost port 3000. Keep the code private. Stop the CLI to revoke it.
+Build the latest CLI with `pnpm install --frozen-lockfile` and `pnpm build`. Run the viewer command above on the computer where you open the dashboard. The terminal prints a separate read-only dashboard code. In [Live devices](https://shiplymcp.vercel.app/dashboard#live), select **Connect viewer**, paste the code and allow local network access if your browser requests it. You can also use Studio on localhost port 3000. Keep the code private. Stop the CLI to revoke it.
 
 The dashboard asks the loopback viewer directly for the linked screens. The code stays in memory for the current project in this tab. Refreshing, signing out, disconnecting or switching projects clears it. Polling pauses when you leave the section or hide the tab. Disconnecting does not release devices. Each remote screen is a snapshot refreshed about every three seconds. Browser previews are separate interactive frames of the open local sandboxes and reload on entering the section. They do not represent remote leases.
 
