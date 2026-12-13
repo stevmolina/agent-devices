@@ -273,7 +273,10 @@ export function limrun(
           platform === "android" && options?.actions
             ? {
                 ...target,
-                capabilities: [...target.capabilities, ...options.actions],
+                capabilities: [
+                  ...target.capabilities.filter((c) => c !== "input"),
+                  ...options.actions,
+                ],
               }
             : target,
       })),

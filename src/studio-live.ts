@@ -57,33 +57,40 @@ export function studioLive(
   );
   router.use(express.json({ limit: "2kb" }), async (req, res, next) => {
     const l = res.locals;
-    if (!l.studioAccess || !valid(l.token)) return res.sendStatus(403);
+    if (req.get("X-Studio") !== l.binding || !l.studioAccess || !valid(l.token))
+      return res.sendStatus(403);
     l.access = await l.studioAccess(l.identity, l.member);
     next();
   });
   router.get("/", (_req, res) => {
     const { subject, book, execute } = res.locals.access as Access;
-    const tasks = store
-      .owned(subject)
-      .map((t) => ({
-        task: t.id,
-        goal: t.goal,
-        revision: t.revision,
-        next: t.next,
-        leases: t.leases
-          .filter((l) => !closed(l))
-          .map((l) => ({
-            lease: l.id,
-            os: l.target.os,
-            kind: l.target.kind,
-            state: l.state,
-            until: l.until,
-            recording: !!l.recording,
-            capabilities: l.target.capabilities.filter((c) =>
-              ["tap", "input", "record", "screen"].includes(c),
-            ),
-          })),
-      }));
+    const tasks = store.owned(subject).map((t) => ({
+      task: t.id,
+      goal: /(?:password|token|api[_ -]?key|secret|bearer|https?:\/\/|sk-|gh[pousr]_)/i.test(
+        t.goal,
+      )
+        ? "Private task"
+        : t.goal,
+      revision: t.revision,
+      next: t.next,
+      leases: t.leases
+        .filter((l) => !closed(l))
+        .map((l) => ({
+          lease: l.id,
+          os: l.target.os,
+          kind: l.target.kind,
+          state: l.humanPaused
+            ? "Under viewer control"
+            : l.until <= Date.now() && l.state === "ready"
+              ? "Expired"
+              : l.state,
+          until: l.until,
+          recording: !!l.recording,
+          capabilities: l.target.capabilities.filter((c) =>
+            ["tap", "input", "record", "screen"].includes(c),
+          ),
+        })),
+    }));
     const clips = db
       .prepare(
         "SELECT r.task,r.lease,r.id,c.created FROM replays r JOIN clips c ON c.scope=r.scope AND c.id=r.id WHERE r.scope=? ORDER BY c.created DESC",

@@ -68,6 +68,13 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
   assert.equal((await alice({ ...pair, op: "screen" })).status, 200);
   assert.equal((await alice({ ...pair, op: "tap", x: 0, y: 0 })).status, 200);
   assert.equal(stats.taps, 1);
+  const locked = store.get("alice", task);
+  locked.leases[0].humanPaused = true;
+  store.save(locked);
+  assert.equal((await alice({ ...pair, op: "tap", x: 1, y: 1 })).ok, false);
+  assert.equal(stats.taps, 1);
+  delete locked.leases[0].humanPaused;
+  store.save(locked);
   await alice({ ...pair, op: "startRecording" });
   const { id } = await (await alice({ ...pair, op: "saveRecording" })).json();
   const second = await login("alice");
