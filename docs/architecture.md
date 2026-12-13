@@ -4,7 +4,7 @@ A task belongs to an owner and agent. Each step borrows a device for a bounded t
 
 ## Proposed interface
 
-These commands are a design sketch. Only the [offline example](../examples/handoff.mjs) runs today.
+These commands describe the longer-term design. The [running service](service.md) uses JSON inputs and implements the task, file, lease and marker workflows. Binding quotes, dollar budgets, access approvals and physical devices remain future work.
 
 ```sh
 devices plan --os ios --kind physical --need install-signed-app,screen --minutes 10

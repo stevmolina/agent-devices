@@ -2,7 +2,20 @@
 
 Give an agent the computer or phone it needs for the next step. Let it keep working when that device goes away. Give the owner control over which accounts it can still use.
 
-**Status on December 13, 2026** · Private research project with an executable offline example. The hosted service, MCP server, CLI and live provider adapters are proposed work.
+**December 13, 2026** · Private service with WorkOS, Streamable HTTP MCP, a CLI and a durable task store. Agent Computer and Limrun adapters are implemented. Cloud bookings are off by default.
+
+## Quick start
+
+Use Node 24.14+ and pnpm 12. After installation the demo and tests work offline.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm demo Calandria
+pnpm demo Jacaranda --keep-access
+pnpm check
+```
+
+Run `pnpm start`, then `pnpm devices handoff Calandria first-run` in a second terminal for the WorkOS-authenticated service with simulated devices. [Setup, provider switches and recovery](docs/service.md) · [Native simulator recording](docs/proof/marker.mp4)
 
 ## The first demonstration
 
@@ -20,7 +33,7 @@ Start with Agent Computer for Linux and Limrun for Xcode and mobile simulation. 
 | Which parts have we built or measured before? | [Prior code, sessions and SHIP BA](docs/prior-work.md) |
 | What should we build first? | [MCP and CLI design, recovery and live test plan](docs/architecture.md) |
 
-## Try the offline handoff
+## Original dependency-free example
 
 Use Node.js 22 or later. No packages, login or cloud spending are needed.
 
