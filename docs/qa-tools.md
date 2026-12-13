@@ -26,7 +26,10 @@ pnpm qa qa_report '{"runId":"<run id>"}'
 pnpm qa qa_run '{"repeatOf":"<run id>","revision":"<fixed revision>"}'
 pnpm qa qa_compare '{"beforeRunId":"<run id>","afterRunId":"<run id>"}'
 pnpm qa cancel <run id>
+pnpm qa board <run id> [run id to compare]
 ```
+
+`board` writes a folder with `results.json` and the first attempt's video of each result. Open `studio/preview/report.html`, choose Import results and select every file in that folder.
 
 From an agent, add a stdio MCP server that runs `pnpm --silent --dir /path/to/agent-devices qa:mcp`. Keep `--silent`, because other output on stdout breaks the protocol.
 
