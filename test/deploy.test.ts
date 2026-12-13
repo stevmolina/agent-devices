@@ -396,9 +396,10 @@ test("verified team members can plan and manage only their own tasks across REST
   assert.equal((await post(first, "task_status", { task })).status, 200);
   const another = await (await post(second, "task_create", input)).json();
   assert(another.task && another.task !== task);
-  assert.deepEqual(await (await post(second, "task_status", { task })).json(), {
-    error: "NOT_FOUND",
-  });
+  assert.equal(
+    (await (await post(second, "task_status", { task })).json()).error,
+    "NOT_FOUND",
+  );
   for (const id of [ownerTask, another.task]) {
     assert.equal(
       (await client.callTool({ name: "task_status", arguments: { task: id } }))
@@ -409,9 +410,10 @@ test("verified team members can plan and manage only their own tasks across REST
   for (const name of Object.keys(schemas).filter(
     (n) => !["device_plan", "task_create", "task_status"].includes(n),
   )) {
-    assert.deepEqual(await (await post(first, name, { task })).json(), {
-      error: "TEAM_ACCESS_RESTRICTED",
-    });
+    const denial = await (await post(first, name, { task })).json();
+    assert.equal(denial.error, "TEAM_ACCESS_RESTRICTED");
+    assert.equal(denial.access.role, "team");
+    assert.match(denial.nextStep, /explicit grant/);
   }
   assert.equal(
     (await client.callTool({ name: "device_acquire", arguments: {} })).isError,

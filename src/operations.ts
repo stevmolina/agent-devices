@@ -1,3 +1,4 @@
+import { billedTo } from "./spending.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { studio, studioFiles, readStudio, studioId } from "./studio.js";
@@ -21,6 +22,9 @@ import {
   type Task,
 } from "./store.js";
 
+function accountHash(owner: string) {
+  return owner.startsWith("org-scope:") ? owner.split(":")[1] : digest(owner);
+}
 function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
   return {
@@ -86,7 +90,12 @@ export class Operations {
     private catalog?: Pick<Registry, "plan">,
     private idleTimeoutMs = 180_000,
   ) {}
-  async call<K extends Command>(owner: string, name: K, raw: unknown) {
+  async call<K extends Command>(
+    owner: string,
+    name: K,
+    raw: unknown,
+    member?: { budget?: object },
+  ) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
     const input = schemas[name].safeParse(raw);
     requireThat(input.success, "INVALID_INPUT");
@@ -121,7 +130,7 @@ export class Operations {
       const offers = (this.catalog ?? this.registry(owner))
         .plan(args, {
           ...options,
-          owner,
+          owner: member ? undefined : owner,
           reuse: t && !busy ? this.reusable(t, args.minutes ?? 5) : undefined,
         })
         .map((offer) =>
@@ -151,7 +160,7 @@ export class Operations {
         args.operation === "device_acquire" ||
         args.operation === "task_resume"
       )
-        return this.book(t, args);
+        return this.book(t, args, member);
       requireThat("lease" in args, "INVALID_INPUT");
       if (args.operation === "device_release") {
         const l = t.leases.find((l) => l.id === args.lease);
@@ -159,8 +168,20 @@ export class Operations {
         return this.release(t, l);
       }
       const l = current(t, args.lease);
+      if (member)
+        requireThat(
+          !l.privateOwner && !this.boundProvider(t, l).privateOwner,
+          "MEMBER_ACTION_RESTRICTED",
+        );
       if ("action" in args) {
         const a = args.action;
+        if (member) {
+          requireThat(
+            a.type !== "exec" && a.type !== "install-url",
+            "MEMBER_ACTION_RESTRICTED",
+          );
+          if (a.type === "write") validateSource(a.path, Buffer.from(a.text));
+        }
         return this.withActivity(t, l, async () => {
           if (a.type === "poster-png") {
             requireThat(
@@ -231,7 +252,7 @@ export class Operations {
           return status(t);
         });
       }
-      requireThat(name === "inbox_read", "INVALID_INPUT");
+      requireThat(!member && name === "inbox_read", "INVALID_INPUT");
       if (!t.inbox.allowed) return { decision: "DENIED", calls: t.inbox.calls };
       t.inbox.calls++;
       this.db.save(t);
@@ -312,7 +333,13 @@ export class Operations {
   private async book(
     t: Task,
     input: Inputs["device_acquire"] | Inputs["task_resume"],
+    member?: { budget?: object },
   ) {
+    if (member && "capabilities" in input)
+      requireThat(
+        !input.capabilities.includes("exec"),
+        "MEMBER_ACTION_RESTRICTED",
+      );
     const fingerprint = digest(JSON.stringify(input));
     for (const l of t.leases) {
       if (l.key === input.key) {
@@ -364,7 +391,7 @@ export class Operations {
     const registry = this.registry(t.owner);
     const allocation = randomUUID();
     const options = {
-      owner: t.owner,
+      owner: member ? undefined : t.owner,
       minutes: input.minutes,
       strategy: input.strategy,
       expectedProvider: input.expectedProvider,
@@ -377,7 +404,12 @@ export class Operations {
     const selected = registry.select(request, options);
     if (selected.reuseLease) {
       const l = current(t, selected.reuseLease);
-      this.boundProvider(t, l);
+      const provider = this.boundProvider(t, l);
+      if (member)
+        requireThat(
+          !provider.privateOwner && billedTo(provider, member.budget),
+          "BUDGET_UNAVAILABLE",
+        );
       requireThat(this.reusable(t, input.minutes), "LEASE_OUTSTANDING");
       const alias = {
         key: input.key,
@@ -394,12 +426,32 @@ export class Operations {
     const { provider, target, quoteId, estimatedCents, reservationCents } =
       selected;
     const adapter = registry.get(provider);
+    if (member) {
+      requireThat(billedTo(adapter, member.budget), "BUDGET_UNAVAILABLE");
+      requireThat(
+        !adapter.privateOwner && reservationCents && reservationCents > 0,
+        "UNKNOWN_PRICE",
+      );
+      // The single writer persists checking before the first await, including
+      // while provider preflight is in progress. Uncertain cleanup holds the slot.
+      requireThat(
+        !this.db
+          .active()
+          .some((other) => accountHash(other.owner) === accountHash(t.owner)),
+        "MEMBER_LEASE_OUTSTANDING",
+      );
+    }
     const l: Lease = {
       id: randomUUID(),
       fingerprint,
       key: input.key,
       provider,
-      target,
+      target: member
+        ? {
+            ...target,
+            capabilities: target.capabilities.filter((c) => c !== "exec"),
+          }
+        : target,
       until: Date.now() + input.minutes * 60000,
       state: adapter.accountTag ? "checking" : "pending",
       allocation,
@@ -446,7 +498,7 @@ export class Operations {
     };
     try {
       l.remote = await adapter.acquire({
-        target,
+        target: l.target,
         key: l.allocation,
         reservationCents: reservationCents ?? undefined,
         validateDispatch,

@@ -24,6 +24,8 @@ async function main() {
     issuer: configuredIssuer,
     owner,
     teamEmails,
+    executorEmails,
+    executorOrg,
     adminEmails,
     publicAccess,
     dataDir,
@@ -59,7 +61,11 @@ async function main() {
   // of an existing admin's lease or strand an undelivered notice.
   const file = resolve(dataDir, "spending.sqlite");
   const budget =
-    live && (publicAccess || adminEmails.size > 0 || existsSync(file))
+    live &&
+    (publicAccess ||
+      adminEmails.size > 0 ||
+      executorEmails.size > 0 ||
+      existsSync(file))
       ? new Budget(file)
       : undefined;
   const webhook = env.DEVICES_SPENDING_WEBHOOK;
@@ -79,7 +85,7 @@ async function main() {
   const ops = new Operations(
     db,
     (subject) => {
-      // Only authenticated admins reach this registry. Cleanup remains possible
+      // Only authorized callers reach this registry. Cleanup remains possible
       // for revoked admins, subject to the lease's provider credential binding.
       requireThat(!live || subject === owner || budget, "PROVIDER_UNAVAILABLE");
       return registry;
@@ -100,6 +106,7 @@ async function main() {
         ? googlePipes(env.WORKOS_API_KEY)
         : undefined,
     budget,
+    audit: live ? (event) => console.info(JSON.stringify(event)) : undefined,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),
     issuer,
@@ -107,6 +114,8 @@ async function main() {
     verify,
     allowedOwner: owner,
     teamEmails,
+    executorEmails,
+    executorOrg,
     adminEmails,
     publicAccess,
     allowBookings: allowBookings && (!budget || !!webhook),
