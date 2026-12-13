@@ -9,15 +9,24 @@ const display = {
 };
 // Match Studio’s device-frames.css. The shell illustrates a target, while
 // the label identifies the actual QA driver (profile, emulator or simulator).
+const desktops = {
+  darwin: { name: "Mac", frame: "mac" },
+  linux: { name: "Linux", frame: "thinkpad" },
+  win32: { name: "Windows", frame: "dell" },
+};
 const frameClass = {
   "web-iphone": "phone iphone",
   "web-pixel": "phone pixel",
   "android-emulator": "phone pixel native",
   "ios-simulator": "phone iphone native",
-  "web-chromium": "desktop mac",
-  "web-webkit": "desktop mac",
-  "web-firefox": "desktop mac",
 };
+const deviceClass = (row) =>
+  frameClass[row.target] || "desktop " + (desktops[row.desktopOS]?.frame ?? "");
+const deviceLabel = (row) =>
+  display[row.target].replace(
+    /^Desktop/,
+    desktops[row.desktopOS]?.name ?? "Desktop",
+  );
 function frame(media) {
   return `<div class="h-screen"><div class="shell"><div class="view">${media}</div><span aria-hidden="true"></span></div></div>`;
 }
@@ -34,14 +43,14 @@ export function showHuerta(root, endpoint, binding) {
   const { signal } = controller;
   root.classList.add("huerta");
   root.innerHTML = `<div class="h-title"><div><h1>Huerta</h1><p>Agent Devices QA · Step captures, no live stream</p></div>
-  <div class="h-tabs"><button value="race">Patio race</button><button value="native">Native</button><button value="web">Browsers</button></div></div>
+  <div class="h-tabs"><button value="overview">Overview</button><button value="race">Patio race</button><button value="native">Native</button><button value="web">Browsers</button></div></div>
   <div class="h-grid"></div><div class="h-title"><p role="status"></p><select aria-label="Replay a previous session"><option value="">Recent replays</option></select></div>
   <dialog aria-label="Session replay"><div class="h-title"><strong></strong><button>Close</button></div>${frame("<video controls playsinline muted></video>")}<p></p></dialog>`;
   const grid = root.querySelector(".h-grid"),
     note = root.querySelector('[role="status"]');
   const dialog = root.querySelector("dialog"),
     video = dialog.querySelector("video");
-  let tab = "race",
+  let tab = "overview",
     rows = [],
     timer,
     play = 0;
@@ -77,9 +86,9 @@ export function showHuerta(root, endpoint, binding) {
   dialog.querySelector("button").onclick = () => dialog.close();
   async function replay(row) {
     const request = ++play;
-    dialog.className = frameClass[row.target];
+    dialog.className = deviceClass(row);
     dialog.querySelector("strong").textContent =
-      (row.actor || row.caseId) + " · " + row.session;
+      (row.actor || deviceLabel(row)) + " · " + row.session;
     const message = dialog.querySelector("p");
     message.textContent = "Loading recording…";
     dialog.showModal();
@@ -100,7 +109,7 @@ export function showHuerta(root, endpoint, binding) {
   }
   function cardFor(row) {
     const card = document.createElement("article");
-    card.className = frameClass[row.target];
+    card.className = deviceClass(row);
     card.innerHTML = `<div class="h-title"><h2></h2><b></b></div><p></p>
       ${frame('<span class="h-placeholder"></span><img hidden>')}
       <progress></progress><div class="h-title"><strong></strong><time></time></div>
@@ -111,10 +120,12 @@ export function showHuerta(root, endpoint, binding) {
     status.dataset.state = status.textContent;
     card.querySelector("h2").textContent =
       row.actor ||
-      (row.androidBrowser ? "Chrome · Android emulator" : display[row.target]);
+      (row.androidBrowser ? "Chrome · Android emulator" : deviceLabel(row));
     card.querySelector("p").textContent = row.actor
       ? display[row.target] + " · Browser"
-      : row.caseId + " · " + row.target;
+      : row.desktopOS
+        ? "Desktop browser · " + row.caseId
+        : row.caseId + " · " + row.target;
     card.querySelector("code").textContent = row.runId;
     card.querySelector("small").textContent =
       row.caseId + " / " + row.target + " / " + row.attempt;
@@ -140,7 +151,7 @@ export function showHuerta(root, endpoint, binding) {
     const label = card.querySelector(".h-placeholder");
     label.textContent = row.frame ? "Loading…" : "No capture yet";
     if (row.frame) {
-      img.alt = (row.actor || row.target) + " · " + clock(row.at);
+      img.alt = (row.actor || deviceLabel(row)) + " · " + clock(row.at);
       media(row, row.frame)
         .then(async (url) => {
           if (!card.isConnected) return URL.revokeObjectURL(url);
@@ -161,9 +172,14 @@ export function showHuerta(root, endpoint, binding) {
     history.value = "";
     if (row?.replay) replay(row);
   };
+  const included = (row, view) =>
+    view === "overview"
+      ? !!row.actor || !frameClass[row.target] || group(row) === "native"
+      : group(row) === view;
   function draw() {
+    root.dataset.tab = tab;
     const clips = rows
-      .filter((r) => r.replay && group(r) === tab)
+      .filter((r) => r.replay && included(r, tab))
       .sort((a, b) => b.started.localeCompare(a.started));
     if (history.dataset.list !== clips.map((r) => r.session).join(",")) {
       history.replaceChildren(
@@ -171,7 +187,9 @@ export function showHuerta(root, endpoint, binding) {
         ...clips.map(
           (r) =>
             new Option(
-              [r.actor || r.caseId, r.target, r.status, r.runId].join(" · "),
+              [r.actor || deviceLabel(r), r.caseId, r.status, r.runId].join(
+                " · ",
+              ),
               r.session,
             ),
         ),
@@ -182,25 +200,28 @@ export function showHuerta(root, endpoint, binding) {
     for (const button of buttons) {
       button.setAttribute("aria-pressed", String(tab === button.value));
       const active = rows.filter(
-        (r) => group(r) === button.value && isActive(r) && !stale(r),
+        (r) => included(r, button.value) && isActive(r) && !stale(r),
       ).length;
       button.textContent =
-        { race: "Patio race", native: "Native", web: "Browsers" }[
-          button.value
-        ] + (active ? " · " + active + " running" : "");
+        {
+          overview: "Overview",
+          race: "Patio race",
+          native: "Native",
+          web: "Browsers",
+        }[button.value] + (active ? " · " + active + " running" : "");
     }
     const latest = new Map();
-    for (const row of rows.filter((r) => group(r) === tab)) {
-      const key = row.actor || row.target;
+    for (const row of rows.filter((r) => included(r, tab))) {
+      const key = row.actor || [row.desktopOS, row.target].join("/");
       if (!latest.has(key) || latest.get(key).started < row.started)
         latest.set(key, row);
     }
-    const newest = [...latest.values()].sort((a, b) =>
-      b.started.localeCompare(a.started),
-    )[0];
+    const newest = [...latest.values()]
+      .filter((r) => r.actor)
+      .sort((a, b) => b.started.localeCompare(a.started))[0];
     for (const [key, row] of latest) {
       if (
-        tab === "race" &&
+        row.actor &&
         (row.revision !== newest.revision ||
           Date.parse(newest.started) - Date.parse(row.started) > 45000)
       ) {
@@ -224,11 +245,13 @@ export function showHuerta(root, endpoint, binding) {
       }
     note.textContent =
       (latest.size ? "" : "Waiting for a QA session. ") +
-      (tab === "race"
-        ? "Latest browser profiles · " + (newest?.revision || "")
-        : tab === "native"
-          ? "Emulator and simulator runs only. No physical devices or native desktop sessions."
-          : "Latest QA session per browser target.");
+      (tab === "overview"
+        ? "Latest desktop browsers, phone profiles and native QA sessions."
+        : tab === "race"
+          ? "Latest browser profiles · " + (newest?.revision || "")
+          : tab === "native"
+            ? "Emulator and simulator runs only. No physical devices or native desktop sessions."
+            : "Latest QA session per browser target.");
   }
   async function poll() {
     try {

@@ -148,7 +148,27 @@ test("Local Studio only serves scoped, current Huerta captures to its own tab", 
 });
 
 test("Signed-in Live devices isolates Huerta by user, org and tab, away from demo and bookings", async (t) => {
-  const { root } = source(t);
+  const { root, run } = source(t);
+  // Same browser, distinct desktop operating systems. Do not expose OS details.
+  for (const [os, id] of [
+    ["darwin", "run-20261213202455-abcd4321"],
+    ["linux", "run-20261213202456-abcd4321"],
+  ]) {
+    const dir = join(root, "runs", id);
+    const path = "rooms/web-chromium/1/confirm.png";
+    mkdirSync(join(dir, "rooms/web-chromium/1"), { recursive: true });
+    writeFileSync(join(dir, path), png);
+    const desktop = structuredClone(run);
+    desktop.id = id;
+    desktop.app.id = "huerta-local";
+    desktop.cells[0].caseId = desktop.cases[0].id = "rooms";
+    desktop.cells[0].target = "web-chromium";
+    desktop.cells[0].attempts[0].steps[0].screenshot = path;
+    Object.assign(desktop.cells[0], {
+      environment: { kind: "browser", os: os + " private-version" },
+    });
+    writeFileSync(join(dir, "run.json"), JSON.stringify(desktop));
+  }
   const { base, stats, close } = await fixture(0, [], {
     root,
     subject: "alice",
@@ -179,7 +199,16 @@ test("Signed-in Live devices isolates Huerta by user, org and tab, away from dem
   };
   const owner = await login("alice.one");
   assert.equal(owner.data.huerta, true);
-  const [row] = await (await owner.read()).json();
+  const rows = await (await owner.read()).json();
+  const [row] = rows;
+  assert(!JSON.stringify(rows).includes("private-version"));
+  assert.deepEqual(
+    rows
+      .slice(1)
+      .map((r: { desktopOS: string }) => r.desktopOS)
+      .sort(),
+    ["darwin", "linux"],
+  );
   const path = "/" + runId + "/" + row.frame;
   assert.equal((await owner.read(path)).status(), 200);
   assert.equal((await owner.read(path, "wrong")).status(), 403);
@@ -221,7 +250,21 @@ test("Signed-in Live devices isolates Huerta by user, org and tab, away from dem
       }),
     );
   }
-  assert.equal(await page.locator(".huerta code").textContent(), runId);
+  assert.equal(await page.locator(".huerta .iphone code").textContent(), runId);
+  for (const [device, os] of [
+    ["mac", "Mac"],
+    ["thinkpad", "Linux"],
+  ]) {
+    await page.locator(".huerta ." + device + " img:visible").waitFor();
+    assert.equal(
+      await page.locator(".huerta ." + device + " h2").textContent(),
+      os + " · Chromium",
+    );
+  }
+  await page.locator('.huerta button[value="race"]').click();
+  assert.equal(await page.locator(".huerta .desktop").count(), 0);
+  await page.locator('.huerta button[value="web"]').click();
+  assert.equal(await page.locator(".huerta .desktop").count(), 2);
   assert.equal(stats.acquired, 0);
   stats.removed = true;
   assert.equal((await owner.read(path)).status(), 403);

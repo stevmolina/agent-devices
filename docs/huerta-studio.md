@@ -12,6 +12,11 @@ Open http://127.0.0.1:8196/huerta. The listener trusts local processes on this
 Mac. Do not proxy or expose it to a network. Stop it with Ctrl+C. It never
 launches a test, reserves a device, or uploads recordings.
 
+- **Overview** opens first. It shows desktop browser runs above the Patio
+  pair and native targets. Desktop sessions are grouped by operating system
+  and browser so Chromium on Mac and Linux can appear together. The driver
+  supplies the operating system. A laptop frame does not mean a native app
+  was launched. An unknown host is labeled Desktop.
 - **Patio race** follows the latest Malena and Tomás attempts in the sibling
   directories ending in `-malena` and `-tomas`. These are WebKit and Chromium
   phone profiles. Each side has its own QA run ID. The producer has no shared
