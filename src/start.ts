@@ -1,3 +1,5 @@
+import { studioApi } from "./studio-api.js";
+import { authKit } from "./studio-auth.js";
 import { privateFleet } from "./private.js";
 import { googlePipes } from "./google.js";
 import { catalogs } from "./catalog.js";
@@ -121,6 +123,22 @@ async function main() {
     publicCatalog,
   );
   const app = http(ops, {
+    studio:
+      live && env.STUDIO_ORIGIN
+        ? studioApi(
+            env.STUDIO_ORIGIN,
+            resolve(dataDir, "studio.sqlite"),
+            authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
+              owner,
+              teamEmails,
+              executorEmails,
+              executorOrg,
+              adminEmails,
+              publicAccess,
+            }),
+            db,
+          )
+        : undefined,
     fleet,
     google:
       live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY

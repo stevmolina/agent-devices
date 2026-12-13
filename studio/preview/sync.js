@@ -1,0 +1,120 @@
+let revision, binding;
+const endpoint = "/studio-api/";
+export async function readWorkspace() {
+  const res = await fetch(endpoint + "workspace", { cache: "no-store" });
+  // An unconfigured coordinator also returns 401 from the MCP middleware.
+  if (res.status === 401 && res.headers.get("X-Studio-Auth") === "workos")
+    return null;
+  if (!res.ok)
+    throw Error(
+      res.status === 403
+        ? "Your workspace access has changed."
+        : "Workspace unavailable. Try again later.",
+    );
+  return res.json();
+}
+export async function connect() {
+  const data = await readWorkspace();
+  if (!data) return;
+  revision = data.revision;
+  binding = data.binding;
+  return data;
+}
+export async function checkSession() {
+  const data = await readWorkspace();
+  if (!data || data.binding !== binding) location.replace("/");
+  return data?.revision !== revision;
+}
+async function write(path, body, type, method) {
+  const res = await fetch(endpoint + path, {
+    method,
+    headers: { "X-Studio": binding, "Content-Type": type },
+    body,
+  });
+  if ([401, 403].includes(res.status)) location.replace("/");
+  if (!res.ok)
+    throw Error(
+      res.status === 409
+        ? "Changed on another device. Reload before editing."
+        : res.status === 413
+          ? "Storage limit reached. Choose smaller files."
+          : "Could not save. Your previous version is unchanged.",
+    );
+  return res.json();
+}
+export async function upload(files) {
+  const clips = [];
+  for (const file of files) {
+    const { id } = await write(
+      "clips",
+      file,
+      /\.mp4$/i.test(file.name) ? "video/mp4" : "video/webm",
+      "POST",
+    );
+    clips.push({ name: file.name, id });
+  }
+  return clips;
+}
+export function importedProject({
+  name,
+  templates,
+  builds,
+  sandboxes,
+  max,
+  budget,
+  report,
+}) {
+  // Only preview configuration and QA data cross the local vault boundary.
+  return {
+    id: crypto.randomUUID(),
+    name,
+    templates,
+    builds,
+    sandboxes,
+    max,
+    budget,
+    report,
+  };
+}
+export async function persist({ workspace, current, projects }) {
+  const result = await write(
+    "workspace",
+    JSON.stringify({ revision, state: { workspace, current, projects } }),
+    "application/json",
+    "PUT",
+  );
+  revision = result.revision;
+}
+export async function endSession() {
+  const res = await fetch(endpoint + "logout", { method: "POST" });
+  if (!res.ok) throw Error("Sign-out incomplete. Retry before leaving.");
+  location.replace("/");
+}
+
+export async function liveRequest(action) {
+  const response = await fetch(endpoint + "live", {
+    method: action ? "POST" : "GET",
+    cache: "no-store",
+    redirect: "error",
+    headers: { "X-Studio": binding, "Content-Type": "application/json" },
+    body: action ? JSON.stringify(action) : undefined,
+  });
+  if ([401, 403].includes(response.status))
+    throw Error("Access changed. Reload to check your account.");
+  if (!response.ok)
+    throw Error(
+      response.status === 413
+        ? "Recording exceeds private storage limits."
+        : "Device unavailable. Refresh to check the session before retrying.",
+    );
+  return action?.op === "screen" ? response.blob() : response.json();
+}
+
+export function saveCapture({ task, lease }, blob) {
+  return write(
+    "clips?" + new URLSearchParams({ task, lease }),
+    blob,
+    blob.type.startsWith("video/mp4") ? "video/mp4" : "video/webm",
+    "POST",
+  );
+}

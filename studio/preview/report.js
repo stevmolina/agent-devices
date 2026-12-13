@@ -412,6 +412,16 @@ $("file").onchange = async () => {
     if (json.length !== 1) throw Error();
     const next = JSON.parse(await json[0].text());
     if (!valid(next)) throw Error();
+    const videos = selected.filter((f) => /\.(mp4|webm)$/i.test(f.name));
+    if (
+      location.pathname === "/dashboard" &&
+      !confirm(
+        "Save this QA report and " +
+          videos.length +
+          " recording(s) to your private workspace? Previous reports stay in their projects.",
+      )
+    )
+      return;
     for (const url of files.values()) URL.revokeObjectURL(url);
     files = new Map(
       selected
@@ -420,7 +430,9 @@ $("file").onchange = async () => {
     );
     data = next;
     initialize();
-    document.dispatchEvent(new CustomEvent("qa-import", { detail: next }));
+    document.dispatchEvent(
+      new CustomEvent("qa-import", { detail: { report: next, videos } }),
+    );
     $("error").hidden = true;
   } catch {
     $("error").hidden = false;
@@ -430,9 +442,11 @@ $("file").onchange = async () => {
     input.value = "";
   }
 };
-export function loadReport(next = example) {
+export function loadReport(next = example, clips = []) {
   for (const url of files.values()) URL.revokeObjectURL(url);
   files.clear();
+  for (const clip of clips)
+    files.set(clip.name, "/studio-api/clips/" + clip.id);
   data = next && valid(next) ? next : example;
   initialize();
 }

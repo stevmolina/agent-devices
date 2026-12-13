@@ -12,14 +12,14 @@ function encode(buffer) {
   return btoa(result);
 }
 const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-async function read(id, key, raw = localStorage.getItem(id)) {
+async function read(id, key, retain = true, raw = localStorage.getItem(id)) {
   const { salt, iv, body } = JSON.parse(raw);
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: decode(iv), additionalData: bytes.encode(id) },
     key,
     decode(body),
   );
-  current = { id, key, salt, raw };
+  if (retain) current = { id, key, salt, raw };
   return JSON.parse(new TextDecoder().decode(plain));
 }
 export async function save(state) {
@@ -36,7 +36,7 @@ export async function save(state) {
   localStorage.setItem(id, value);
   current.raw = value;
 }
-export async function unlock(email, password, initial) {
+export async function unlock(email, password, initial, retain = true) {
   const id = prefix + email.trim().toLowerCase();
   const raw = localStorage.getItem(id);
   if (initial && raw)
@@ -73,26 +73,28 @@ export async function unlock(email, password, initial) {
       state = await read(
         id,
         key,
+        retain,
         starter ? JSON.stringify(initialProfile) : raw,
       );
     } catch {
       throw Error("Check your email and password or create a local profile.");
     }
-    if (starter) {
+    if (starter && retain) {
       // Save only after successful authentication and check for another
       // tab creating the same profile while the key was being derived.
       current.raw = null;
       await save(state);
     }
   }
-  sessionStorage.setItem(
-    "studio.ticket",
-    JSON.stringify({
-      id,
-      expires: Date.now() + 8 * 3600000,
-      key: encode(await crypto.subtle.exportKey("raw", key)),
-    }),
-  );
+  if (retain)
+    sessionStorage.setItem(
+      "studio.ticket",
+      JSON.stringify({
+        id,
+        expires: Date.now() + 8 * 3600000,
+        key: encode(await crypto.subtle.exportKey("raw", key)),
+      }),
+    );
   return state;
 }
 export async function restore() {

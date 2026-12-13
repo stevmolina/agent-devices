@@ -1,10 +1,22 @@
+import { sessions } from "./sessions.js";
+import {
+  connect,
+  checkSession,
+  importedProject,
+  persist,
+  upload,
+  endSession,
+} from "./sync.js";
+const cloud =
+  location.pathname === "/dashboard" &&
+  new URLSearchParams(location.search).get("demo") !== "1";
+const local = location.pathname === "/local";
 import { showMonitors, forgetViewer } from "./monitors.js";
 import { activity, elapsed } from "./activity.js";
 import { loadReport } from "./report.js";
 import { restore, save, signOut, unlock } from "./vault.js";
 import { createDevices } from "./profiles.js";
 import { icon } from "./ui.js";
-
 const $ = (id) => document.getElementById(id);
 const pages = {
   sandboxes: ["Sandboxes", "M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10"],
@@ -29,6 +41,8 @@ const pages = {
     "M3 21v-2a6 6 0 0 1 12 0v2M9 3a4 4 0 1 0 .1 0M16 4a4 4 0 0 1 0 7m1 3q5 0 5 7",
   ],
 };
+if (cloud)
+  for (const key of ["keys", "hooks", "secrets", "members"]) delete pages[key];
 const icons = {
   expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   desktop: "M3 4h18v13H3zM8 21h8m-4-4v4",
@@ -71,10 +85,7 @@ const project = (name) => ({
   })),
   builds: [],
   sandboxes: [],
-  secrets: [],
-  hooks: [],
-  keys: [],
-  members: [],
+  ...(cloud ? {} : { secrets: [], hooks: [], keys: [], members: [] }),
   max: 6,
   budget: 0,
 });
@@ -105,8 +116,7 @@ const sheet = $("sheet"),
   section = $("section");
 let account, active, route, toastTimer, run, loaded;
 const requested = () =>
-  location.hash.slice(1) ||
-  (location.pathname === "/dashboard" ? "sandboxes" : "qa");
+  location.hash.slice(1) || (cloud || local || demo ? "sandboxes" : "qa");
 const showError = (e) =>
   e.name === "QuotaExceededError"
     ? "Browser storage is full. Export your data and make space."
@@ -187,12 +197,14 @@ function auth(create = false) {
   };
 }
 function logout() {
+  if (cloud) return endSession().catch((e) => toast(e.message));
+
   forgetViewer();
   stopMonitors?.();
   if (demo) return location.replace("/dashboard");
   signOut();
   sessionStorage.removeItem("studio.signed");
-  location.replace("/dashboard");
+  location.replace("/local");
 }
 function menu(open) {
   document.body.classList.toggle("menu", open);
@@ -258,13 +270,48 @@ function shell() {
   if (!account) return;
 
   $("account").onclick = () => {
-    ask(
-      demo ? "Demo profile" : "Local profile",
-      `<p>${esc(account.email)}</p><p>${demo ? "Sample data. Changes reset on reload." : "Stored on this browser. Sign out to lock your workspace."}</p><button type="button" id="lock" class="outline">${demo ? "Exit demo" : "Sign out"}</button>`,
-    );
+    if (cloud) {
+      ask(
+        "Personal workspace",
+        `<p>${esc(account.email)} · ${esc(account.role)}</p><p>Private to your account. Browser previews use no paid devices.</p><div class="inline"><button type="button" class="outline" id="importLocal">Import local profile</button><button type="button" id="lock" class="outline">Sign out</button></div><a href="/local">Open encrypted local profiles</a>`,
+      );
+      $("importLocal").disabled = account.role === "viewer";
+      $("importLocal").onclick = () =>
+        ask(
+          "Import local profile",
+          field("Local profile email", "email", account.email, "email") +
+            field(
+              "Local password",
+              "password",
+              "",
+              "password",
+              'autocomplete="off"',
+            ) +
+            `<p>Copy all projects, device settings, preview URLs and reports to ${esc(account.email)}. Local originals stay here. Passwords, secrets, keys, members and webhooks stay on this browser.</p>`,
+          "Copy to my workspace",
+          async ({ email, password }) => {
+            const old = await unlock(email, password, null, false);
+            await commit(() => {
+              account.projects.push(...old.projects.map(importedProject));
+              account.current = account.projects.length - old.projects.length;
+            }, "Projects imported");
+          },
+        );
+    } else
+      ask(
+        "Local profile",
+        `<p>${esc(account.email)}</p><p>Stored on this browser. Sign out to lock your workspace.</p><button type="button" id="lock" class="outline">Sign out</button>`,
+      );
     $("lock").onclick = logout;
   };
+  if (cloud && account.role === "viewer")
+    $("projects").lastElementChild.disabled = true;
   $("projects").onchange = (e) => {
+    if (cloud && account.role === "viewer") {
+      account.current = Number(e.target.value);
+      draw();
+      return;
+    }
     if (e.target.value === "new") {
       e.target.value = String(account.current);
       ask(
@@ -289,12 +336,14 @@ function cleanName(s) {
 }
 let busy = false;
 async function commit(change, message) {
+  if (cloud && account.role === "viewer") throw Error("Read-only access.");
   if (busy) throw Error("Save in progress. Try again.");
   busy = true;
   const backup = structuredClone(account);
   try {
     change();
-    if (!demo) await save(account);
+    if (cloud) await persist(account);
+    else if (!demo) await save(account);
   } catch (e) {
     account = backup;
     active = account.projects[account.current];
@@ -312,8 +361,8 @@ function draw() {
   menu(false);
   clearInterval(refreshActivity);
   route = Object.hasOwn(pages, requested()) ? requested() : "sandboxes";
-  if (!account && (route !== "qa" || location.pathname === "/dashboard"))
-    return auth();
+  if (!account && (route !== "qa" || cloud || local))
+    return local ? auth() : location.replace("/dashboard");
   document.body.classList.remove("locked");
   active = account?.projects[account.current];
   if (loaded !== active?.id) forgetViewer();
@@ -321,7 +370,7 @@ function draw() {
   shell();
   if (loaded !== active?.id || !run) {
     loaded = active?.id;
-    loadReport(active?.report);
+    loadReport(active?.report, cloud ? active?.clips : undefined);
   }
   $("qa").hidden = route !== "qa";
   section.hidden = route === "qa";
@@ -711,7 +760,7 @@ function sandboxes() {
 function general() {
   heading("Workspace and project preferences.");
   $("body").innerHTML =
-    `<form class="panel stack formgrid">${field("Workspace", "workspace", account.workspace)}${field("Project", "name", active.name)}<p>${demo ? "Demo changes reset on reload." : "Storage · Encrypted local profile on this browser."}</p><div><button class="primary">Save changes</button></div></form>`;
+    `<form class="panel stack formgrid">${field("Workspace", "workspace", account.workspace)}${field("Project", "name", active.name)}<p>${cloud ? "Private synced workspace · " + esc(account.role) : "Storage · Encrypted local profile on this browser."}</p><div><button class="primary">Save changes</button></div></form>`;
   $("body").querySelector("form").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -737,7 +786,7 @@ function limits() {
 function usage() {
   const logs = active.sandboxes;
   const count = logs.filter((x) => !x.ended).length;
-  heading("Activity recorded by this browser for the selected project.");
+  heading("Activity for the selected project.");
   $("body").innerHTML =
     `<div class="summaryline"><div class="panel"><p>Sandbox launches</p><strong>${logs.length}</strong></div><div class="panel"><p>Open sandboxes</p><strong>${count} / ${active.max}</strong><progress max="${active.max}" value="${count}"></progress></div><div class="panel"><p>Imported QA runs</p><strong>${active.report?.runs.length || 0}</strong></div></div><div class="panel"><h2>Launches by platform</h2>${
       profiles
@@ -767,7 +816,7 @@ function billing() {
   const known = charges.filter((x) => Number.isFinite(x) && x >= 0);
   const total = known.reduce((a, b) => a + b, 0);
   $("body").innerHTML =
-    `<div class="panel"><h2>Local workspace</h2><p>No subscription or payment method is required for local previews.</p><h2>Reported QA costs</h2><strong>${known.length ? "$" + total.toFixed(2) : "Unavailable"}</strong><p>${known.length} of ${charges.length} sessions include costs in the imported report. This is not an invoice.</p>${active.budget && total >= active.budget ? '<p class="danger">Project cost warning reached.</p>' : ""}<div class="inline"><a class="outline action" href="#limits">Manage warnings</a><button id="costs" class="outline">Export costs</button></div></div>`;
+    `<div class="panel"><h2>Browser previews</h2><p>No subscription or payment method is required for local previews.</p><h2>Reported QA costs</h2><strong>${known.length ? "$" + total.toFixed(2) : "Unavailable"}</strong><p>${known.length} of ${charges.length} sessions include costs in the imported report. This is not an invoice.</p>${active.budget && total >= active.budget ? '<p class="danger">Project cost warning reached.</p>' : ""}<div class="inline"><a class="outline action" href="#limits">Manage warnings</a><button id="costs" class="outline">Export costs</button></div></div>`;
   $("costs").onclick = () =>
     download(
       "costs.json",
@@ -1066,13 +1115,19 @@ function hooks() {
 const views = {
   live() {
     heading("", "New sandbox", () => launch());
-    stopMonitors = showMonitors({
+    const stop = showMonitors({
+      cloud,
       project: active,
       body: $("body"),
       ask,
       glyph,
       previewFrame,
     });
+    const leave = cloud ? sessions($("body"), ask, esc, toast) : undefined;
+    stopMonitors = () => {
+      stop?.();
+      leave?.();
+    };
   },
   templates,
   sandboxes,
@@ -1086,14 +1141,37 @@ const views = {
   members,
 };
 document.addEventListener("run-selected", (e) => (run = e.detail));
-document.addEventListener("qa-import", (e) => {
+document.addEventListener("qa-import", async (e) => {
   if (!account) return;
-  commit(
-    () => (active.report = e.detail),
-    demo
-      ? "Report loaded for this demo."
-      : "Report saved locally. Videos last until you leave this project.",
-  ).catch((e) => toast(showError(e)));
+  const { report, videos } = e.detail;
+  const target = active;
+  try {
+    if (cloud && account.role === "viewer") throw Error("Read-only access.");
+    const clips = cloud ? await upload(videos) : [];
+    if (target !== active)
+      throw Error("Project changed. Select the files again.");
+    await commit(
+      () => {
+        if (cloud && active.report) {
+          account.projects.push({
+            ...project("QA · " + report.runs[0].id.slice(0, 80)),
+            report,
+            clips,
+          });
+          account.current = account.projects.length - 1;
+        } else {
+          active.report = report;
+          if (cloud) active.clips = clips;
+        }
+      },
+      cloud
+        ? "Report saved to your workspace"
+        : "Report saved locally. Videos last until you leave this project.",
+    );
+  } catch (e) {
+    loadReport(active.report, active.clips);
+    toast(showError(e));
+  }
 });
 window.addEventListener("hashchange", () => {
   sheet.close();
@@ -1122,16 +1200,59 @@ window.addEventListener("keydown", (e) => {
     $("search").focus();
   }
 });
-try {
-  account = demo ? demoAccount() : await restore();
-} catch {
-  if (demo) throw new Error("Unable to load demo");
-  signOut();
+async function boot() {
+  if (demo) account = demoAccount();
+  if (local) {
+    try {
+      account = await restore();
+    } catch {
+      signOut();
+    }
+  }
+  if (cloud) {
+    try {
+      const result = await connect();
+      if (!result) return location.replace("/studio-api/login");
+      account = {
+        ...(result.state ?? {
+          workspace: "Personal workspace",
+          current: 0,
+          projects: [project("My project")],
+        }),
+        email: result.email,
+        role: result.role,
+      };
+      const check = async () => {
+        if (document.hidden || busy) return;
+        try {
+          if (
+            (await checkSession()) &&
+            !busy &&
+            !document.querySelector("dialog[open], input:focus, select:focus")
+          )
+            location.reload();
+        } catch {
+          location.replace("/");
+        }
+      };
+      setInterval(check, 60000);
+      document.addEventListener("visibilitychange", check);
+    } catch (e) {
+      document.body.className = "locked";
+      section.hidden = false;
+      section.innerHTML =
+        '<div class="stack" id="auth"><h1>Workspace unavailable</h1><p>' +
+        esc(e.message) +
+        '</p><a href="/dashboard">Retry hosted sign-in</a><a href="/local">Open local profiles</a><a href="/dashboard?demo=1">Continue as demo</a><a href="/qa">Explore the demo report</a></div>';
+      return;
+    }
+  }
+  draw();
 }
-draw();
+await boot();
 setInterval(() => {
   if (
-    !demo &&
+    local &&
     account &&
     JSON.parse(sessionStorage.getItem("studio.ticket") || "null")?.expires <=
       Date.now()

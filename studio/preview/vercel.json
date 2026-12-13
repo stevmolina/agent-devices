@@ -1,5 +1,14 @@
 {
   "rewrites": [
+    {
+      "source": "/auth/callback",
+      "destination": "https://devices.mcpbox.dev/studio-api/callback"
+    },
+    {
+      "source": "/studio-api/:path*",
+      "destination": "https://devices.mcpbox.dev/studio-api/:path*"
+    },
+    { "source": "/local", "destination": "/report.html" },
     { "source": "/dashboard", "destination": "/report.html" },
     { "source": "/qa", "destination": "/report.html" }
   ],
@@ -9,7 +18,10 @@
       "headers": [
         { "key": "Referrer-Policy", "value": "no-referrer" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Content-Security-Policy", "value": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'" }
+        {
+          "key": "Content-Security-Policy",
+          "value": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'"
+        }
       ]
     }
   ]

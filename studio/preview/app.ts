@@ -462,18 +462,39 @@ function layout() {
   paint();
   schedule();
 }
+let linked:
+  { binding: string; role: string; models: string[] | null } | undefined;
+let touched = false,
+  initializing = true;
+let queue = Promise.resolve();
 function updateDevices() {
   position = 0;
   focused = null;
 
-  if (!liveMode)
-    savePreference(
-      "platforms",
-      devices
-        .filter((d) => d.selected)
-        .map((d) => d.model)
-        .join(","),
-    );
+  if (!liveMode && !initializing) {
+    touched = true;
+    const models = devices.filter((d) => d.selected).map((d) => d.model);
+    if (!linked) savePreference("platforms", models.join(","));
+    else if (linked.role !== "viewer") {
+      const binding = linked.binding;
+      queue = queue
+        .then(async () => {
+          const res = await fetch("/studio-api/devices", {
+            method: "PUT",
+            headers: {
+              "X-Studio": binding,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ models }),
+          });
+          if (!res.ok) throw Error();
+        })
+        .catch(() => {
+          get("intro").textContent =
+            "Device selection was not saved. Reload and try again.";
+        });
+    }
+  }
   for (const d of devices) {
     if (!d.selected) {
       d.stopView?.();
@@ -554,6 +575,7 @@ window.onresize = () => {
 };
 if (liveMode) setupViewer();
 get<DevicePicker>("picker").bind(devices, liveMode, updateDevices);
+initializing = false;
 
 const endpoint = get<HTMLInputElement>("endpoint");
 endpoint.onclick = () => endpoint.select();
@@ -592,8 +614,20 @@ if (liveMode) {
   document.querySelector<HTMLAnchorElement>('a[href="/qa"]')!.href =
     "report.html";
 } else {
-  try {
-    if (sessionStorage.getItem("studio.signed") === "yes")
+  void fetch("/studio-api/devices", { cache: "no-store" })
+    .then(async (response) => {
+      if (!response.ok) return;
+      linked = await response.json();
+      if (!linked) return;
       loginLink.textContent = "Dashboard";
-  } catch {}
+      loginLink.href = "/dashboard";
+      if (!touched) {
+        const selected = createDevices(null, linked.models?.join(",") ?? null);
+        devices.forEach((d, i) => (d.selected = selected[i].selected));
+        initializing = true;
+        get<DevicePicker>("picker").bind(devices, false, updateDevices);
+        initializing = false;
+      }
+    })
+    .catch(() => {});
 }
