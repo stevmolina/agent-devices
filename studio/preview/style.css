@@ -399,7 +399,7 @@ a {
   color: var(--ink);
   font-size: 13px;
 }
-dialog:has(video)::backdrop {
+dialog::backdrop {
   background: #0b1b394d;
   backdrop-filter: blur(6px);
 }

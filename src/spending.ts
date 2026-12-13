@@ -78,8 +78,12 @@ export function withRouting(
   };
 }
 
+const ledgers = new WeakMap<Provider, Budget>();
+export function billedTo(provider: Provider, budget: object | undefined) {
+  return !!budget && ledgers.get(provider) === budget;
+}
 export function metered(provider: Provider, budget: Budget): Provider {
-  return {
+  const wrapped: Provider = {
     ...provider,
     metered: true,
     budgetRemainingCents() {
@@ -119,6 +123,8 @@ export function metered(provider: Provider, budget: Budget): Provider {
       });
     },
   };
+  ledgers.set(wrapped, budget);
+  return wrapped;
 }
 
 export function alertSender(budget: Budget, endpoint: string) {

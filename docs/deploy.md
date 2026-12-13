@@ -2,7 +2,7 @@
 
 Use the Streamable HTTP server at `https://devices.mcpbox.dev/mcp`. Sign in with
 your own WorkOS account. The hosted service uses real provider adapters.
-[Planning](routing.md) estimates cost without creating a device. Free accounts see public estimates only. Paid runs require admin access and
+[Planning](routing.md) estimates cost without creating a device. Free accounts see public estimates only. Paid runs require admin or approved member access and
 explicit deployment settings. The [local service](service.md)
 still defaults to loopback with simulated devices.
 
@@ -27,6 +27,21 @@ runtime settings. Change permissions by redeploying. Never share an account.
   Reads and retries of the same key still work. There is no automatic deletion.
 - `DEVICES_TEAM_EMAILS` lists exact addresses with the same free tools even
   when public access is off. No wildcards or alias matching.
+- `DEVICES_EXECUTOR_EMAILS` grants verified addresses member access. This
+  independent allowlist is empty by default. Do not copy the free list into it.
+  Set `DEVICES_EXECUTOR_ORG_ID` for an organization. The signed `org_id`
+  must match exactly. Without that setting only tokens without an organization
+  can match. Organization tasks are separate from unscoped tasks. No automatic
+  migration of older unscoped tasks occurs. Never put account details in Git.
+  Members can book one device at a time across their tasks. They can stage
+  small text files, act, checkpoint, resume, read results and release. They
+  cannot use shell commands, URL installs, the inbox or owner connections.
+  Never stage sensitive data. File screening cannot identify every secret.
+  Reconnect after a change. Call `task_status` on your own task and follow
+  `access` and `nextStep`. At revision zero start with `device_acquire`.
+  Reuse a booking key on a lost response. Always call `device_release`
+  and check for `released`. The coordinator sweeps expired leases even after
+  removal from the list. Server logs contain hashed identifiers and outcomes.
 - `DEVICES_ADMIN_EMAILS` grants the full MCP and CLI toolset to exact addresses.
   Admins can use the configured provider accounts when spending is enabled.
   They cannot read one another's tasks, billing credentials or private files.
@@ -36,13 +51,13 @@ runtime settings. Change permissions by redeploying. Never share an account.
 
 ## Shared booking limits
 
-With public access or admin emails configured, set `DEVICES_ALLOW_BOOKINGS=1`
+With public access, member execution or admin emails configured, set `DEVICES_ALLOW_BOOKINGS=1`
 only after approval and provide `DEVICES_SPENDING_WEBHOOK` from the private
 Doppler project. Use a dedicated T3 webhook for Steven. Keep the spending
 database at `/data/spending.sqlite` on the same persistent volume and back it
 up with the tasks. Never remove it to retry a failed deployment.
 
-The server reserves USD cents before the provider create call. All admins and
+The server reserves USD cents before the provider create call. All members, admins and
 providers share **$10 per UTC day and $50 per UTC calendar month**. Limits
 apply to bookings started in each period. Each attempt counts at full estimated
 cost even if the provider times out or the device is released early. Retrying

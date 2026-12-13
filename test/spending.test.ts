@@ -228,9 +228,10 @@ test("public tasks are private, four admins share one spending limit across REST
     "device_act",
     "inbox_read",
   ]) {
-    assert.deepEqual(await post("visitor", command, { task: free.task }), {
-      error: "TEAM_ACCESS_RESTRICTED",
-    });
+    const denied = await post("visitor", command, { task: free.task });
+    assert.equal(denied.error, "TEAM_ACCESS_RESTRICTED");
+    assert.equal(denied.access.role, "public");
+    assert.match(denied.nextStep, /explicit grant/);
   }
   for (let n = 1; n < 50; n++)
     await ops.call("visitor", "task_create", { ...taskInput, key: "p" + n });
@@ -325,8 +326,9 @@ test("public tasks are private, four admins share one spending limit across REST
     "BOOKINGS_DISABLED",
   );
   config.adminEmails.delete("owner@example.org");
-  assert.deepEqual(await post("owner", "device_acquire", args), {
-    error: "TEAM_ACCESS_RESTRICTED",
-  });
+  assert.equal(
+    (await post("owner", "device_acquire", args)).error,
+    "TEAM_ACCESS_RESTRICTED",
+  );
   assert.equal((await post("owner", "device_plan", linux)).spending, undefined);
 });

@@ -106,6 +106,8 @@ async function main() {
       body: JSON.stringify(input),
     });
     const data = await res.json();
+    if (!res.ok && typeof data.nextStep === "string")
+      console.error(data.nextStep);
     for (const window of ["daily", "monthly"]) {
       const status = data.spending?.[window];
       if (status?.warnings?.length || status?.denied) {
