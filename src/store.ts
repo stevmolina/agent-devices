@@ -79,17 +79,11 @@ export class Store {
     this.db.close();
   }
   // Synchronous with task_create on the exclusive single writer. Existing
-  // idempotency keys remain usable even when the allowance is exhausted.
+  // idempotency keys remain usable even when the shared store is full.
   checkFreeTask(owner: string, key: string) {
     if (this.find(owner, key)) return;
-    const mine = this.db
-      .prepare("SELECT count(*) AS n FROM tasks WHERE owner=?")
-      .get(owner)!;
     const all = this.db.prepare("SELECT count(*) AS n FROM tasks").get()!;
-    requireThat(
-      Number(mine.n) < 50 && Number(all.n) < 10000,
-      "FREE_TASK_LIMIT",
-    );
+    requireThat(Number(all.n) < 10000, "FREE_TASK_LIMIT");
   }
   find(owner: string, key: string) {
     const row = this.db

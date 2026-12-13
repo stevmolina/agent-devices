@@ -34,7 +34,7 @@ The default local fixture discovers the public AuthKit issuer from Agent Compute
 
 ## Connect providers
 
-Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set to the WorkOS subject that owns the provider accounts. By default only the owner can sign in. Verified admins and explicitly approved members use the same shared spending limits. See [team access](deploy.md#team-access) for grant and organization settings. Inject that owner's `COMPUTER_API_KEY` and/or `LIM_API_KEY` on the server. Use Doppler for this personal service. Keep the CLI, agent and workers free of provider credentials. Install [Limrun](limrun.md) on the server for Apple and Android work. Keep the coordinator running until cleanup completes. One instance owns the SQLite store.
+Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set to the WorkOS subject that owns the provider accounts. By default only the owner can sign in. In public mode every verified user can execute their own tasks. Members and admins share spending limits. See [team access](deploy.md#team-access) for grant and organization settings. Inject that owner's `COMPUTER_API_KEY` and/or `LIM_API_KEY` on the server. Use Doppler for this personal service. Keep the CLI, agent and workers free of provider credentials. Install [Limrun](limrun.md) on the server for Apple and Android work. Keep the coordinator running until cleanup completes. One instance owns the SQLite store.
 
 | Route | Provider | Actions |
 | --- | --- | --- |

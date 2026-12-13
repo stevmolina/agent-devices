@@ -2,8 +2,8 @@
 
 Use the Streamable HTTP server at `https://devices.mcpbox.dev/mcp`. Sign in with
 your own WorkOS account. The hosted service uses real provider adapters.
-[Planning](routing.md) estimates cost without creating a device. Free accounts see public estimates only. Paid runs require admin or approved member access and
-explicit deployment settings. The [local service](service.md)
+[Planning](routing.md) estimates cost without creating a device. Verified users can run their own tasks in public mode. Paid runs require
+enabled bookings and available shared budget. The [local service](service.md)
 still defaults to loopback with simulated devices.
 
 ```sh
@@ -21,24 +21,25 @@ The live server defaults to the provider owner's WorkOS subject in
 `DEVICES_OWNER`. Keep credentials, webhook URLs and address lists in private
 runtime settings. Change permissions by redeploying. Never share an account.
 
-- `DEVICES_PUBLIC_ACCESS=1` admits anyone with a verified WorkOS email. They
-  can plan targets, create private tasks and read their status for free.
-  Free creation stops at 50 saved tasks per person or 10,000 total stored tasks.
+- `DEVICES_PUBLIC_ACCESS=1` gives every verified WorkOS user member access
+  without individual approval. There is no per-user request or saved-task limit.
+  The shared store stops accepting new non-admin tasks at 10,000 tasks.
   Reads and retries of the same key still work. There is no automatic deletion.
-- `DEVICES_TEAM_EMAILS` lists exact addresses with the same free tools even
-  when public access is off. No wildcards or alias matching.
-- `DEVICES_EXECUTOR_EMAILS` grants verified addresses member access. This
-  independent allowlist is empty by default. Do not copy the free list into it.
-  Set `DEVICES_EXECUTOR_ORG_ID` for an organization. The signed `org_id`
-  must match exactly. Without that setting only tokens without an organization
-  can match. Organization tasks are separate from unscoped tasks. No automatic
-  migration of older unscoped tasks occurs. Never put account details in Git.
+- With public access off, `DEVICES_TEAM_EMAILS` allows planning, task creation
+  and status only. `DEVICES_EXECUTOR_EMAILS` grants member access only when the
+  signed `org_id` matches `DEVICES_EXECUTOR_ORG_ID` exactly. An unset organization
+  matches only unscoped sign-ins. Use exact addresses, never wildcards.
+- In both modes, tasks are private to the signed-in subject and organization.
   Members can book one device at a time across their tasks. They can stage
   small text files, act, checkpoint, resume, read results and release. They
   cannot use shell commands, URL installs, the inbox or owner connections.
   Never stage sensitive data. File screening cannot identify every secret.
   Reconnect after a change. Call `task_status` on your own task and follow
-  `access` and `nextStep`. At revision zero start with `device_acquire`.
+  `access` and `nextStep`. At revision zero with `next: "files"`,
+  call `device_plan` for the same task. Confirm the reservation cost before
+  calling `device_acquire`. New member bookings via `device_acquire` or
+  `task_resume` require an approved `maxCents`. Write files with `device_act`
+  and call `task_checkpoint` with `ifRevision: 0`.
   Reuse a booking key on a lost response. Always call `device_release`
   and check for `released`. The coordinator sweeps expired leases even after
   removal from the list. Server logs contain hashed identifiers and outcomes.

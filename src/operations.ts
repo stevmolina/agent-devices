@@ -620,6 +620,9 @@ export class Operations {
       selected;
     const adapter = registry.get(provider);
     if (member) {
+      // A new paid member booking needs a caller-approved ceiling. Retries
+      // and zero-cost lease reuse above do not create a new reservation.
+      requireThat(input.maxCents !== undefined, "COST_CAP_REQUIRED");
       requireThat(billedTo(adapter, member.budget), "BUDGET_UNAVAILABLE");
       requireThat(
         !adapter.privateOwner && reservationCents && reservationCents > 0,

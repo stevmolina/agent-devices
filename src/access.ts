@@ -6,7 +6,7 @@ export type Caller = {
   subject: string;
   account: string;
   org?: string;
-  role: "owner" | "admin" | "member" | "team" | "public";
+  role: "owner" | "admin" | "member" | "team";
 };
 const free = new Set<Command>(["device_plan", "task_create", "task_status"]);
 const execution = new Set<Command>([
@@ -70,6 +70,10 @@ export function guidance(
     return step(
       "Wait for shared budget to reset. Check task_status before retrying with a new booking key.",
     );
+  if (error === "COST_CAP_REQUIRED" || error === "MAX_COST_EXCEEDED")
+    return step(
+      "Call device_plan and confirm the reservation cost before passing an approved maxCents to the booking.",
+    );
   if (error === "CHARGES_NOT_ALLOWED")
     return step(
       "Check device_plan and obtain spending approval before setting allowCharges on task_run.",
@@ -129,11 +133,14 @@ export function guidance(
     );
   if (status.revision === 0)
     return step(
-      "Call device_acquire with task, key, minutes, os, kind and capabilities. To stage files use linux, vm and [files].",
+      'For files, call device_plan with this task, minutes, os "linux", kind "vm" and capabilities ["files"]. After cost approval, call device_acquire with those fields, a stable key, the selected quoteId and an approved maxCents. Use device_act write, task_checkpoint with ifRevision 0, then device_release.',
     );
   return step(
     "Call task_resume with task, key, minutes and ifRevision " +
       status.revision +
-      (status.next === "files" ? " and destination." : "."),
+      (status.next === "files" ? " and destination." : ".") +
+      (c.role === "member"
+        ? " Confirm the cost first and include maxCents."
+        : ""),
   );
 }

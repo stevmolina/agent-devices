@@ -16,7 +16,7 @@ import { Registry } from "../src/provider.js";
 import { metered } from "../src/spending.js";
 import { Store } from "../src/store.js";
 
-test("signed member MCP flow, organization isolation, cleanup and spending", async (t) => {
+test("verified public sign-in runs own tasks over MCP with isolation, cleanup and spending limits", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "member-"));
   const db = new Store(dir),
     budget = new Budget(join(dir, "budget.sqlite"));
@@ -96,7 +96,9 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
     DEVICES_LIVE: "1",
     DEVICES_OWNER: "owner",
     COMPUTER_API_KEY: "fixture",
-    DEVICES_EXECUTOR_EMAILS: "Alice@example.org,bob@example.org",
+    DEVICES_PUBLIC_ACCESS: "1",
+    DEVICES_TEAM_EMAILS: "bob@example.org",
+    DEVICES_EXECUTOR_EMAILS: "visitor@example.org",
     DEVICES_EXECUTOR_ORG_ID: "org_A",
   };
   assert.throws(() =>
@@ -109,7 +111,7 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
     resource,
     allowedOwner: "owner",
     verify,
-    publicAccess: true,
+    checkFreeTask: (sub, key) => db.checkFreeTask(sub, key),
     allowBookings: true,
     budget,
     audit: (event) => events.push(event),
@@ -155,23 +157,74 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
   const tools = (await rpc(token)).tools.map(
     (tool: { name: string }) => tool.name,
   );
-  assert(tools.includes("device_acquire") && !tools.includes("inbox_read"));
+  assert.deepEqual(tools.sort(), [
+    "artifact_read",
+    "device_acquire",
+    "device_act",
+    "device_plan",
+    "device_release",
+    "task_checkpoint",
+    "task_create",
+    "task_resume",
+    "task_run",
+    "task_status",
+  ]);
+  console.log(
+    "Fresh verified account, no grant. MCP tools/list",
+    tools.join(", "),
+  );
   const linux = { os: "linux", kind: "vm", capabilities: ["files"] };
   assert.equal((await call("device_plan", linux)).access.role, "member");
   const create = await call("task_create", { key: "test", goal: "demo" });
   const task = create.task;
+  const initial = await call("task_status", { task });
+  assert.equal(initial.next, "files");
+  assert.equal(initial.revision, 0);
+  assert.equal(initial.leases.length, 0);
+  assert.equal(initial.access.canBook, true);
+  assert.match(
+    initial.nextStep,
+    /device_plan.*device_acquire.*task_checkpoint/,
+  );
+  const plan = await call("device_plan", { ...linux, minutes: 1, task });
+  assert.equal(plan.selected.reservationCents, 25);
+  assert.equal(plan.selected.priceSource, undefined);
+  assert.equal(creates, 0);
+  assert.equal(budget.status().daily.reservedCents, 0);
+  console.log("Revision 0, files, no lease. Plan available, zero spend.");
   assert.match(create.nextStep, /device_acquire/);
-  const input = { task, key: "stage", minutes: 1, ...linux };
+  const input = {
+    task,
+    key: "stage",
+    minutes: 1,
+    ...linux,
+    quoteId: plan.selected.quoteId,
+    maxCents: 25,
+  };
   for (const stranger of [
     visitor,
+    bob,
     await sign("alice", "org_B"),
     await sign("alice"),
   ]) {
-    assert.equal((await rpc(stranger)).tools.length, 3);
-    await deny(stranger, "device_acquire", input, "TEAM_ACCESS_RESTRICTED");
+    assert.equal((await rpc(stranger)).tools.length, 10);
+    await deny(stranger, "device_acquire", input, "NOT_FOUND");
     await deny(stranger, "task_status", { task }, "NOT_FOUND");
   }
-  await deny(bob, "device_acquire", input, "NOT_FOUND");
+  await deny(
+    token,
+    "device_acquire",
+    { ...input, maxCents: 0 },
+    "MAX_COST_EXCEEDED",
+  );
+  assert.equal(creates, 0);
+  await deny(
+    token,
+    "device_acquire",
+    { ...input, maxCents: undefined },
+    "COST_CAP_REQUIRED",
+  );
+  assert.equal(creates, 0);
   const { lease } = await call("device_acquire", input);
   const viewer = t.mock.method(ops, "view");
   for (const auth of [token, visitor]) {
@@ -187,7 +240,6 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
   }
   assert.equal(viewer.mock.callCount(), 0);
   viewer.mock.restore();
-  config.executorOrg = "org_B";
   const moved = await sign("alice", "org_B");
   const fresh = (await rpc(moved, "task_create", { key: "test", goal: "demo" }))
     .structuredContent;
@@ -198,7 +250,6 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
     { ...input, task: fresh.task },
     "MEMBER_LEASE_OUTSTANDING",
   );
-  config.executorOrg = "org_A";
   assert.equal((await call("device_acquire", input)).lease, lease);
   const other = await call("task_create", { goal: "other", key: "other" });
   await deny(
@@ -241,11 +292,16 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
   for (const ifRevision of [1, 2]) {
     const next = await call("task_status", { task });
     assert.match(next.nextStep, /task_resume/);
-    const booked = await call("task_resume", {
+    const resume = {
       task,
       key: "resume-" + ifRevision,
       ifRevision,
       minutes: 1,
+    };
+    await deny(token, "task_resume", resume, "COST_CAP_REQUIRED");
+    const booked = await call("task_resume", {
+      ...resume,
+      maxCents: 72,
     });
     assert.equal(
       (await call("device_release", { task, lease: booked.lease })).state,
@@ -278,7 +334,7 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
     ],
   };
   assert(tools.includes("task_run"));
-  await deny(visitor, "task_run", run, "TEAM_ACCESS_RESTRICTED");
+
   await deny(
     token,
     "task_run",
@@ -316,7 +372,7 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
   budget.reserve("fill", budget.status().daily.remainingCents - 25);
   const release = providers[0].release;
   providers[0].release = async () => false;
-  const finalRun = { ...run, key: "last" };
+  const finalRun = { ...run, key: "last", maxCents: undefined };
   const pending = (await rpc(token, "task_run", finalRun)).structuredContent;
   assert.equal(pending.state, "cleanup_pending");
   assert.equal(budget.status().daily.remainingCents, 0);
@@ -338,6 +394,17 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
     { ...run, key: "blocked" },
     "SPENDING_LIMIT_REACHED",
   );
+  config.publicAccess = false;
+  assert.equal((await rpc(bob)).tools.length, 3);
+  await deny(bob, "task_run", run, "TEAM_ACCESS_RESTRICTED");
+  assert.equal((await rpc(visitor)).tools.length, 10);
+  for (const auth of [token, await sign("visitor", "org_B")]) {
+    const res = await realFetch(resource, {
+      method: "POST",
+      headers: { authorization: "Bearer " + auth },
+    });
+    assert.equal(res.status, 401);
+  }
   assert.equal(creates, 5);
   assert.equal(destroys, 5);
   assert.equal(db.active().length, 0);
@@ -352,6 +419,6 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
     creates,
     "created •",
     destroys,
-    "released • public, cross-user, wrong org and excess spend denied",
+    "released • cross-user, wrong org and excess spend denied",
   );
 });
