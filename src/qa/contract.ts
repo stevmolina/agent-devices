@@ -45,12 +45,22 @@ export const app = z.strictObject({
         .strictObject({
           reset: z.array(command).default([]),
           start: command.optional(),
-          apk: z.string(),
-          packageName: z.string(),
+          // Page to open in Chrome, or an app to install.
+          url: z.url({ protocol: /^https?$/ }).optional(),
+          apk: z.string().optional(),
+          packageName: z.string().optional(),
           activity: z.string().optional(),
           // adb reverse ports, so the app can reach a server on this computer.
+          // The port of a local url is added on its own.
           reversePorts: z.array(z.int().min(1).max(65535)).default([]),
         })
+        .refine(
+          (l) =>
+            l.url
+              ? !l.apk && !l.packageName && !l.activity
+              : l.apk && l.packageName,
+          "Set either url, or apk and packageName",
+        )
         .optional(),
       // The simulator runs in the cloud, so every address must be public.
       ios: z
