@@ -2,16 +2,36 @@
 
 **Give your agent one test. See where it breaks across screens.**
 
-A customer adds two prints on mobile. Do both survive a reload? Shiply helps your team compare the same steps on the same app version and open the recording where results diverge.
+**Does cancelling a room give the customer their credits back on both screens?** In the independent Huerta demo, Shiply booked Sala Patio for four people from 15:00 to 16:00, reopened the booking and cancelled it. Both balances went from **9 to 7 to 9**.
 
-> **Example test** · Add two $12.50 prints, reload the cart and check for two items totaling $25.00. Stop before payment.
+[Watch the 12-second side-by-side replay](docs/proof/huerta-qa.mp4) · Synthetic data. No real reservation or payment.
+
+[![After cancellation both screens show a two-credit refund and a balance of nine](docs/proof/huerta-refund.jpg)](docs/proof/huerta-qa.mp4)
+
+The agent registered the app and test case through Shiply’s QA tools over MCP, the protocol that connects an agent to tools. The team replayed the saved case from the command line and reported these results.
+
+| Browser target | Checks passed | Final balance |
+| --- | ---: | ---: |
+| Desktop Chromium | 8/8 | 9 credits |
+| WebKit with an iPhone browser profile | 8/8 | 9 credits |
+
+Both runs tested the web app. The iPhone profile emulates a mobile browser. Native iOS, the iOS simulator and physical phones were outside this test.
 
 ```mermaid
 flowchart LR
-  A[One test and sample cart] --> B[Run on selected targets]
-  B --> C[Compare expected and actual totals]
-  C --> D[Replay the failing step]
+  A[One booking case] --> B[Desktop Chromium]
+  A --> C[WebKit iPhone profile]
+  B --> D[Confirm and cancel]
+  C --> D
+  D --> E[Verify both refunds]
 ```
+
+## 30-second demo
+
+Play the recording above. Pause on the last frame to compare the two balances.
+
+> **Guion para el jurado · borrador**
+> Si cancelo una reserva desde el celular, ¿me devuelven los créditos igual que en la compu? Con Shiply le dimos al agente una sola prueba en la demo de Huerta. Reservó Sala Patio para cuatro, de tres a cuatro de la tarde. El saldo bajó de nueve a siete. Al cancelar, tenía que volver a nueve. Ahí lo ven en las dos pantallas. Pasaron los ocho controles en Chromium y los ocho en WebKit con perfil de iPhone. Usamos datos ficticios y dos navegadores.
 
 ## Quick start
 
@@ -24,13 +44,7 @@ pnpm dev
 
 Open [Studio](http://localhost:3000). Compare Huerta Coworking across screen sizes. Open [QA](http://localhost:3000/qa) to explore the **example report**. Its staged recordings illustrate a failure independently of your clicks.
 
-## 30-second demo
-
-| Time | Show | Say |
-| --- | --- | --- |
-| 0–10s | Show Huerta in Studio. | “Here’s the same site at phone and laptop sizes. How would we catch a bug that only shows up after checkout changes?” |
-| 10–20s | Open QA report and choose **Needs review**. | “Here’s a sample run. We expected two prints and $25 after a reload. Let’s find the screen where that changed.” |
-| 20–30s | Open the failed **Reload cart** result and play the clip. | “On the iPhone profile, one print disappeared. The developer can replay that exact step.” |
+Studio previews the public site. The reservation flow above runs in a separate demo app. The QA example shows a staged checkout failure. Choose **Needs review** and open **Reload cart** to see a $25 cart drop to $12.50.
 
 ## What runs where
 
