@@ -21,6 +21,7 @@ test("owner, watch, direct frames, exclusive control, old grant and expiry", asy
   const actions: string[] = [];
   const p: Provider = {
     id: "test",
+    rate: () => ({ source: "Test", fixedCents: 0 }),
     targets: [target],
     async acquire() {
       return "opaque";
@@ -148,6 +149,8 @@ test("private routes fail closed, bind runner identity and require a matching ch
   });
   const device = "android.emulator";
   const fleet = privateFleet(JSON.stringify({ [device]: digest("test") }), db);
+  fleet.provider.privateOwner = "x";
+  fleet.provider.rate = () => ({ source: "Test", fixedCents: 0 });
   const ops = new Operations(db, () => new Registry([fleet.provider]));
   const poll = (extra = {}) =>
     fleet.poll("Bearer test", { device, ...extra }, ops.activePeers());

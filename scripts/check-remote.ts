@@ -32,6 +32,8 @@ const fleet = privateFleet(
   JSON.stringify({ "android.emulator": digest(token) }),
   db,
 );
+fleet.provider.privateOwner = owner;
+fleet.provider.rate = () => ({ source: "Local test", fixedCents: 0 });
 const ops = new Operations(db, () => new Registry([fleet.provider]));
 const port = Number(process.env.PORT ?? 19438);
 const root = "http://127.0.0.1:" + port;

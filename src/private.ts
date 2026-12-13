@@ -87,6 +87,15 @@ export function privateFleet(raw: string, db: Store) {
       const [os, kind] = key.split(".");
       return { os, kind, capabilities: ["tap", "input", "screen"] } as Target;
     }),
+    availability(target, ownAllocation) {
+      if ((online.get(name(target)) ?? 0) <= Date.now()) return "unavailable";
+      return leases().some(
+        (l) =>
+          l.allocation !== ownAllocation && name(l.target) === name(target),
+      )
+        ? "saturated"
+        : "available";
+    },
     async acquire({ target, key, dispatch }) {
       requireThat((online.get(name(target)) ?? 0) > Date.now(), "OFFLINE");
       requireThat(
