@@ -17,6 +17,8 @@
     "devices": "tsx src/cli.ts",
     "native": "tsx scripts/native.ts",
     "demo": "tsx src/demo.ts",
+    "qa": "tsx src/qa/cli.ts",
+    "qa:mcp": "tsx src/qa/mcp.ts",
     "smoke": "tsx scripts/smoke.ts",
     "check": "tsc --noEmit && pnpm test"
   },
