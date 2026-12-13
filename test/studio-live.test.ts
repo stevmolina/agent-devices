@@ -67,7 +67,9 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
   assert.equal((await other({ ...pair, op: "screen" })).ok, false);
   assert.deepEqual((await (await other()).json()).tasks, []);
   assert.equal((await alice({ ...pair, op: "exec" })).status, 400);
+  const idleSince = store.get("alice", task).leases[0].lastActivityAt;
   assert.equal((await alice({ ...pair, op: "screen" })).status, 200);
+  assert.equal(store.get("alice", task).leases[0].lastActivityAt, idleSince);
   assert.equal((await alice({ ...pair, op: "tap", x: 0, y: 0 })).status, 200);
   assert.equal(stats.taps, 1);
   const locked = store.get("alice", task);
@@ -133,6 +135,12 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
     "released",
   );
   assert.equal(stats.released, 2);
+  const [frame] = (await (await second()).json()).frames;
+  assert.equal(frame.lease, lease);
+  const path = "live/frames/" + frame.id;
+  assert.equal((await second(undefined, path)).status, 200);
+  assert.equal((await other(undefined, path)).status, 404);
+  assert.equal((await bob(undefined, path)).ok, false);
 });
 
 test("Dashboard launches only on confirmation and saves replay before release", async (t) => {
@@ -156,12 +164,26 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await click("Confirm launch");
 
   await page.getByText("Click the screen to tap.").waitFor();
+  await page.reload();
+  await page.getByText("Click the screen to tap.").waitFor();
   await click("Record");
   await page.getByText("Save recording").waitFor();
   await click("Stop and release");
+  await page.getByText("My devices · 0").waitFor();
+  await page.route("**/studio-api/live", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, frames: [] } });
+  });
+  await page.reload();
+  await page.waitForFunction(() => {
+    const video = document.querySelector(".saved video") as HTMLVideoElement;
+    return video?.readyState >= 2 && video.currentTime > 0 && video.paused;
+  });
   await click("Replay");
   await page.waitForFunction(
-    () => document.querySelector("video")!.readyState >= 2,
+    () =>
+      document.querySelector<HTMLVideoElement>("#sheet video")!.readyState >= 2,
   );
   assert.equal(stats.acquired, 1);
   assert.equal(stats.released, 1);
@@ -195,6 +217,13 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await click("Confirm launch");
 
   await page.getByText("Click the screen to tap.").waitFor();
+  await click("Launch Android emulator");
+  await click("Confirm launch");
+  await page.getByText("My devices · 2").waitFor();
+  await page.reload();
+  await page.locator(".deviceView canvas").nth(1).waitFor();
+  await page.getByRole("button", { name: "Stop and release" }).first().click();
+  await page.getByText("My devices · 1").waitFor();
 
   await page
     .getByText("iPhone Studio session", { exact: false })
@@ -202,5 +231,8 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
     .waitFor();
   await click("Stop and release");
   await page.getByText("My devices · 0").waitFor();
-  assert.equal(stats.released, 1);
+  await page.reload();
+  await page.locator(".saved canvas").nth(1).waitFor();
+  assert.equal(stats.acquired, 2);
+  assert.equal(stats.released, 2);
 });

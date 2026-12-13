@@ -262,6 +262,7 @@ export class Operations {
     raw: unknown,
     member?: { budget?: object },
     freshOnly = false,
+    studioView = false,
   ) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
     const input = schemas[name].safeParse(raw);
@@ -357,6 +358,11 @@ export class Operations {
             "MEMBER_ACTION_RESTRICTED",
           );
           if (a.type === "write") validateSource(a.path, Buffer.from(a.text));
+        }
+        // Passive dashboard polling must never reset idle cleanup.
+        if (studioView && a.type === "screen") {
+          const result = await this.act(t, l, a);
+          return { base64: result.data?.toString("base64") };
         }
         return this.withActivity(t, l, async () => {
           if (a.type === "poster-png") {

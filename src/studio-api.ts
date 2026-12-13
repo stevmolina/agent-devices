@@ -40,6 +40,7 @@ export function studioApi(
     flow = prefix + "flow";
   const db = new DatabaseSync(file);
   db.exec(`
+ CREATE TABLE IF NOT EXISTS frames(scope TEXT,os TEXT,id TEXT,lease TEXT,created INTEGER,kind TEXT,body BLOB,PRIMARY KEY(scope,os));
  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,identity TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS states(scope TEXT PRIMARY KEY,rev INTEGER,body TEXT);
  CREATE TABLE IF NOT EXISTS devices(scope TEXT PRIMARY KEY,models TEXT);
@@ -341,6 +342,47 @@ export function studioApi(
       err.status === 413 ? 413 : err.status === 400 ? 400 : 503,
     )) as express.ErrorRequestHandler);
   return Object.assign(router, {
+    saveFrame(
+      caller: { account: string; subject: string; org?: string },
+      task: string,
+      lease: string,
+      base64: string,
+    ) {
+      const current = store
+        ?.get(caller.subject, task)
+        .leases.find((l) => l.id === lease);
+      if (
+        !current ||
+        !studioDevice(current.target) ||
+        base64.length > 16 * 1024 * 1024
+      )
+        return;
+      const kind = base64.startsWith("iVBORw0KGgo")
+        ? "image/png"
+        : base64.startsWith("/9j/")
+          ? "image/jpeg"
+          : null;
+      if (!kind) return;
+      const scope = hash(
+        JSON.stringify([auth.client, caller.org ?? "", caller.account]),
+      );
+      const id = hash(lease + ":" + base64);
+      if (
+        db
+          .prepare("SELECT 1 FROM frames WHERE scope=? AND os=? AND id=?")
+          .get(scope, current.target.os, id)
+      )
+        return;
+      db.prepare("INSERT OR REPLACE INTO frames VALUES(?,?,?,?,?,?,?)").run(
+        scope,
+        current.target.os,
+        id,
+        lease,
+        Date.now(),
+        kind,
+        Buffer.from(base64, "base64"),
+      );
+    },
     saveRecording(
       account: string,
       org: string | undefined,
