@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import express from "express";
 import { randomBytes } from "node:crypto";
-import { fileURLToPath } from "node:url";
+import { studioAssets, studioRoot } from "./studio-web.js";
 import { z } from "zod";
 import { schemas, type Command } from "./schema.js";
 import { requireThat } from "./provider.js";
@@ -129,8 +129,7 @@ export async function serveViewer(raw: unknown, call: Call) {
       return void res.sendStatus(403);
     next();
   });
-  const root = fileURLToPath(new URL("../studio/preview/", import.meta.url));
-  const page = await readFile(root + "index.html", "utf8");
+  const page = await readFile(studioRoot + "index.html", "utf8");
   const names = Object.keys(bindings.parse(raw)).join(",");
   app.get("/live", (_, res) =>
     res.send(
@@ -162,7 +161,7 @@ export async function serveViewer(raw: unknown, call: Call) {
       });
     }
   });
-  app.use(express.static(root, { index: false, redirect: false }));
+  app.use(studioAssets(false));
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve, reject) => {
     server.once("listening", resolve);

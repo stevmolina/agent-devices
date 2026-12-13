@@ -1,63 +1,68 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7L19 1V17L4 23Z' fill='%233759f9'/%3E%3C/svg%3E"
+    />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>QA report · Agent Devices</title>
-    <link rel="stylesheet" href="style.css" />
+
     <link rel="stylesheet" href="report.css" />
-    <script defer src="sample.js"></script>
-    <script defer src="report.js"></script>
+    <link rel="stylesheet" href="workspace.css" />
+    <script type="module" src="workspace.js"></script>
   </head>
   <body>
-    <header>
-      <a class="brand" href="index.html"
-        ><span class="mark" aria-hidden="true"></span>Agent Devices</a
-      >
-      <nav>
-        <a href="index.html">← Devices</a
-        ><button id="open">Import results</button
-        ><input
-          hidden
-          id="file"
-          type="file"
-          multiple
-          accept=".json,.webm,.mp4"
-        />
-      </nav>
-    </header>
-    <main>
-      <div class="row title">
-        <div>
-          <div id="source"></div>
-          <h1>QA <em>report</em></h1>
+    <header id="top"></header>
+    <aside id="rail"></aside>
+    <button id="veil" aria-label="Close navigation" hidden></button>
+    <div id="workspace">
+      <main id="section" hidden></main>
+      <main id="qa" hidden>
+        <div class="row title">
+          <div>
+            <h1>QA report</h1>
+            <div id="source"></div>
+          </div>
+          <div class="tools">
+            <button id="open">Import results</button
+            ><input
+              hidden
+              id="file"
+              type="file"
+              multiple
+              accept=".json,.webm,.mp4"
+            />
+            <select id="history" aria-label="Run history"></select
+            ><button class="primary" id="download">Export ↓</button>
+          </div>
         </div>
-        <div class="tools">
-          <select id="history" aria-label="Run history"></select
-          ><button class="primary" id="download">Export JSON ↓</button>
+        <p id="error" role="alert" hidden></p>
+        <section id="summary"></section>
+        <div class="row filters">
+          <select id="apps" aria-label="Application"></select>
+          <div id="filter">
+            <button aria-pressed="true">All checks</button
+            ><button aria-pressed="false">Needs review</button>
+          </div>
         </div>
-      </div>
-      <p id="error" role="alert" hidden></p>
-      <section id="summary" class="glass"></section>
-      <div class="row filters">
-        <select id="apps" aria-label="Application"></select>
-        <div id="filter">
-          <button aria-pressed="true">All checks</button
-          ><button aria-pressed="false">Needs review</button>
-        </div>
-      </div>
-      <div id="matrix"></div>
-      <details class="glass">
-        <summary>Sessions & costs</summary>
-        <div id="sessions"></div>
-      </details>
-      <footer>
-        Import a results JSON file with its MP4 or WebM recordings. Files stay
-        in this browser. Export the example for the data format.
-      </footer>
-    </main>
-    <dialog id="detail" aria-label="Check details">
-      <button id="close" aria-label="Close">×</button>
+        <div id="matrix"></div>
+        <details>
+          <summary>Sessions & costs</summary>
+          <div id="sessions"></div>
+        </details>
+        <footer id="evidence"></footer>
+        <footer>
+          Import a results JSON file with its MP4 or WebM recordings. Files stay
+          in this browser. Export the example for the data format.
+        </footer>
+      </main>
+    </div>
+    <dialog id="sheet"></dialog>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="detail" aria-labelledby="caseTitle">
+      <button id="close" autofocus aria-label="Close">×</button>
       <div id="content"></div>
     </dialog>
   </body>

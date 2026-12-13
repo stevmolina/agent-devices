@@ -1,12 +1,16 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7L19 1V17L4 23Z' fill='%233759f9'/%3E%3C/svg%3E"
+    />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Agent Devices · Responsive preview</title>
     <link rel="stylesheet" href="style.css" />
-    <script defer src="live.js"></script>
-    <script defer src="app.js"></script>
+    <link rel="modulepreload" href="live.js" />
+    <script type="module" src="app.js"></script>
   </head>
   <body>
     <header>
@@ -14,13 +18,14 @@
         <span class="mark" aria-hidden="true"></span>Agent Devices
       </div>
       <nav>
-        <a href="report.html" style="text-decoration: none; font-weight: 600"
+        <a href="/qa" style="text-decoration: none; font-weight: 600"
           >QA report</a
         >
         <button id="guide" data-icon="help" title="Quick guide">
           Quick guide
         </button>
         <i></i>
+        <a class="login" href="/dashboard">Sign in</a>
         <button id="theme" data-icon="moon" title="Switch theme"></button>
       </nav>
     </header>
@@ -29,7 +34,7 @@
       <p id="intro">
         Paste this URL into your agent’s MCP settings to plan app tests.
       </p>
-      <div class="glass" id="connect">
+      <div class="panel" id="connect">
         <label data-icon="link"
           ><input
             aria-label="MCP server URL"
@@ -38,10 +43,10 @@
             value="https://devices.mcpbox.dev/mcp"
         /></label>
         <button id="copy" class="primary" data-icon="copy">
-          <span aria-live="polite">Copy MCP URL</span>
+          <span aria-live="polite">Copy URL</span>
         </button>
       </div>
-      <form class="glass" id="bar" hidden>
+      <form class="panel" id="bar" hidden>
         <label data-icon="globe">
           <input
             type="text"
@@ -53,53 +58,30 @@
             spellcheck="false"
           />
         </label>
-        <button class="primary" type="submit">
-          Preview <span data-icon="arrow"></span>
-        </button>
+        <button class="primary" type="submit">Preview</button>
       </form>
       <div id="actions">
         <button id="mode" data-icon="globe">Preview a website</button>
         <i></i>
-        <button
-          type="button"
-          id="choose"
-          data-icon="devices"
-          popovertarget="picker"
-        >
-          Devices <span id="count"></span>
+        <button type="button" id="choose" popovertarget="picker">
+          Devices <span data-icon="chevron"></span>
         </button>
       </div>
-      <section id="picker" popover class="glass">
-        <div class="row">
-          <strong>Devices</strong><button id="all">Select all</button>
-        </div>
-        <div id="list"></div>
-      </section>
+      <device-picker
+        id="picker"
+        popover
+        class="panel"
+        aria-label="Devices"
+      ></device-picker>
       <div id="stage">
-        <div id="pager" hidden>
-          <button id="prev" data-icon="arrow" title="Previous device"></button>
-          <span id="position" aria-live="polite"></span>
-          <button id="next" data-icon="arrow" title="Next device"></button>
-        </div>
-        <div id="scroller">
+        <div
+          id="scroller"
+          tabindex="0"
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="Devices"
+        >
           <section id="screens" aria-label="Device previews"></section>
-        </div>
-        <div class="toolbar glass">
-          <button
-            id="reload"
-            data-icon="reload"
-            title="Reload all previews"
-          ></button>
-          <i></i>
-          <button id="less" data-icon="minus" title="Zoom out"></button>
-          <button id="zoom" title="Fit previews"></button>
-          <button id="more" data-icon="plus" title="Zoom in"></button>
-          <i></i>
-          <button
-            id="expand"
-            data-icon="expand"
-            title="Focus workspace"
-          ></button>
         </div>
         <div id="notice" role="status" hidden>
           Some sites block embedded previews.
@@ -110,7 +92,7 @@
         </div>
       </div>
     </main>
-    <dialog id="help" class="glass">
+    <dialog id="help" class="panel">
       <div class="row">
         <strong>Quick guide</strong
         ><button data-icon="close" title="Close"></button>
@@ -125,9 +107,9 @@
         are disabled.
       </p>
       <p>
-        Pick your screen sizes in Devices. The sample print shop mirrors
-        interactions across previews. Add two prints and reload to check the
-        total.
+        Pick your platforms in Devices. The sample print shop mirrors
+        interactions across previews. Add two prints and refresh the preview to
+        check the total.
       </p>
       <p>
         Enter a web address and press Preview to open independent, interactive
@@ -139,8 +121,7 @@
         cloud devices.
       </p>
       <p>
-        Click the zoom percentage to fit the screens. Press Esc to leave focus
-        mode.
+        Select a platform below its screen to focus it. Press Esc to return.
       </p>
     </dialog>
   </body>
