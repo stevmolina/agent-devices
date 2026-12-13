@@ -31,6 +31,28 @@ export const runLim: Runner = (args, options) =>
     child.stdin?.end();
   });
 
+// Probe the installed CLI once at startup. No credentials or user config are
+// available to help commands. Older lim versions reject --model foldable.
+export async function modelOptions(platform: "ios" | "android", run: Runner) {
+  const home = await mkdtemp(join(tmpdir(), "agent-devices-help-"));
+  try {
+    const { code, stdout } = await run([platform, "create", "--help"], {
+      cwd: home,
+      env: {
+        HOME: home,
+        TMPDIR: home,
+        PATH: [dirname(process.execPath), process.env.PATH].join(delimiter),
+      },
+    });
+    const choices = /--model\s+([a-z0-9|\s-]+)\]/.exec(stdout)?.[1];
+    return code === 0 && choices ? choices.replace(/\s+/g, "").split("|") : [];
+  } catch {
+    return [];
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
 export type Call = (verb: string, ...args: string[]) => Promise<unknown>;
 
 export function object(value: unknown): Record<string, unknown> {

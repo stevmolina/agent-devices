@@ -28,7 +28,10 @@ async function main() {
   if (!name || name === "--help") {
     console.log(
       "devices studio WORD RUN_KEY [--allow-charges [--try]]\ndevices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
-        Object.keys(schemas).join("\n"),
+        Object.keys(schemas).join("\n") +
+        "\n\nOptional model for device_plan, device_acquire, and task_resume.destination:\n" +
+        "iOS simulator: iphone (default), ipad, watch\n" +
+        "Android emulator: phone (default), tablet, foldable",
     );
     return;
   }

@@ -224,16 +224,26 @@ export class Operations {
       if (t.next === "files") {
         requireThat(input.destination, "DESTINATION_REQUIRED");
         request = { ...input.destination, capabilities: ["files"] };
-      } else {
+      } else if (t.next === "build-ios") {
         requireThat(!input.destination, "FIXED_RECIPE_TARGET");
-        request =
-          t.next === "build-ios"
-            ? { os: "macos", kind: "sandbox", capabilities: ["build-ios"] }
-            : {
-                os: "ios",
-                kind: "simulator",
-                capabilities: ["install", "inspect", "screen"],
-              };
+        request = { os: "macos", kind: "sandbox", capabilities: ["build-ios"] };
+      } else {
+        const destination = input.destination;
+        requireThat(
+          !destination ||
+            (destination.os === "ios" &&
+              destination.kind === "simulator" &&
+              (destination.model === undefined ||
+                destination.model === "iphone" ||
+                destination.model === "ipad")),
+          "FIXED_RECIPE_TARGET",
+        );
+        request = {
+          os: "ios",
+          kind: "simulator",
+          model: destination?.model,
+          capabilities: ["install", "inspect", "screen"],
+        };
       }
     } else request = input;
     const registry = this.registry(t.owner);

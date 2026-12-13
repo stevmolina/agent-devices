@@ -1,9 +1,22 @@
 import { z } from "zod";
-import { capability, kind, os } from "./provider.js";
+import { capability, kind, model, os, validTargetModel } from "./provider.js";
 const task = z.uuid(),
   lease = z.uuid(),
   key = z.string().regex(/^[a-zA-Z0-9_.-]{1,80}$/);
-const target = { os, kind, capabilities: z.array(capability).max(10) };
+const destination = {
+  os,
+  kind,
+  model: model
+    .optional()
+    .describe(
+      "iOS simulator: iphone (default), ipad, watch. Android emulator: phone (default), tablet, foldable.",
+    ),
+};
+const target = { ...destination, capabilities: z.array(capability).max(10) };
+const invalidModel = {
+  message: "Model is incompatible with OS and kind",
+  path: ["model"],
+};
 const expectedProvider = key.optional();
 const minutes = z.int().min(1).max(15);
 const coordinate = z.int().min(0).max(16000);
@@ -32,16 +45,18 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("inspect") }),
 ]);
 export const schemas = {
-  device_plan: z.strictObject(target),
+  device_plan: z.strictObject(target).refine(validTargetModel, invalidModel),
   task_create: z.strictObject({ goal: z.string().min(1).max(512), key }),
   task_status: z.strictObject({ task }),
-  device_acquire: z.strictObject({
-    task,
-    key,
-    minutes,
-    expectedProvider,
-    ...target,
-  }),
+  device_acquire: z
+    .strictObject({
+      task,
+      key,
+      minutes,
+      expectedProvider,
+      ...target,
+    })
+    .refine(validTargetModel, invalidModel),
   device_act: z.strictObject({ task, lease, action }),
   task_checkpoint: z.strictObject({
     task,
@@ -56,7 +71,10 @@ export const schemas = {
     minutes,
     expectedProvider,
     ifRevision: z.int().positive(),
-    destination: z.strictObject({ os, kind }).optional(),
+    destination: z
+      .strictObject(destination)
+      .refine(validTargetModel, invalidModel)
+      .optional(),
   }),
   device_release: z.strictObject({ task, lease }),
   inbox_read: z.strictObject({ task, lease }),

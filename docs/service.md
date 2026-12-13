@@ -38,8 +38,9 @@ Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set
 | --- | --- | --- |
 | linux.vm | agent-computer | shell, files, screen |
 | macos.sandbox | limrun | Xcode build, shell, files |
-| ios.simulator | limrun | install and launch the marker or Offset, inspect, screen, tap, files |
-| android.emulator | limrun | shell, files, screen, inspect, tap |
+| ios.simulator (iphone, ipad) | limrun | install and launch the marker or Offset, inspect, screen, tap, files |
+| ios.simulator (watch) | limrun | screen and tap only |
+| android.emulator (phone, tablet, foldable) | limrun | shell, files, screen, inspect, tap |
 | macos.vm | limrun | shell, files, screen, tap |
 
 The Limrun adapter also implements Android and Mac installation. Public installs currently run only through the iOS recipe. Windows and physical hardware have no adapter. A request for physical hardware always requires an exact match. The local proof uses a Linux container, a distinct class from a VM.
@@ -48,11 +49,11 @@ The Limrun adapter also implements Android and Mac installation. Public installs
 
 ## Operation sequence
 
-1. Create a task with `task_create` and a stable key. Plan with `device_plan`. Supply the exact OS, kind and required capabilities.
+1. Create a task with `task_create` and a stable key. Plan with `device_plan`. Supply the exact OS, kind, optional [model](limrun.md#choose-a-model) and required capabilities.
 2. Call `device_acquire` with that target, task, key and minutes (1–15). Use the returned lease in `device_act`. To write the demo source use `{"type":"marker","word":"Calandria"}`. Other actions are exec, write, read, screen, inspect and tap.
 3. Publish `task_checkpoint` with the task and lease, `include:["main.swift"]`, `ifRevision:0` and `next:"build-ios"`. Release the lease with `device_release`. Wait for `released`.
 4. Call `task_resume` with the task, a fresh step key, minutes and `ifRevision:1`. The Mac builds a standalone arm64 simulator zip. Release it. Resume revision 2 on a separate simulator with another key. The service checks an accessibility label and saves a frame. Release and check `task_status`. Use `artifact_read` with the task, revision 3 and name `screen` for the base64 frame.
-5. For general file handoffs use `next:"files"`. Resume with `destination` containing os and kind. The service writes and reads back each file. Checkpoints accept up to ten named UTF-8 source files of 80 KiB each. See [the schemas](../src/schema.ts) for extensions and action fields. The build recipe accepts only the exact standalone marker or the [two approved Offset files](offset.md).
+5. For general file handoffs use `next:"files"`. Resume with `destination` containing os, kind and optional model. The service writes and reads back each file. Checkpoints accept up to ten named UTF-8 source files of 80 KiB each. See [the schemas](../src/schema.ts) for extensions and action fields. The build recipe accepts only the exact standalone marker or the [two approved Offset files](offset.md).
 
 ## Recovery and storage
 

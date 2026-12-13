@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import {
   BookingConflict,
   needs,
+  targetMatches,
+  type Model,
   type Provider,
   type Target,
 } from "./provider.js";
@@ -9,12 +11,13 @@ import { act } from "./limrun/actions.js";
 import {
   client,
   object,
+  modelOptions,
   runLim,
   type Call,
   type Runner,
 } from "./limrun/cli.js";
 
-const targets = {
+const defaults = {
   xcode: {
     os: "macos",
     kind: "sandbox",
@@ -22,11 +25,13 @@ const targets = {
   },
   ios: {
     os: "ios",
+    model: "iphone",
     kind: "simulator",
     capabilities: ["files", "install", "screen", "inspect", "tap"],
   },
   android: {
     os: "android",
+    model: "phone",
     kind: "emulator",
     capabilities: ["exec", "files", "install", "screen", "inspect", "tap"],
   },
@@ -36,8 +41,35 @@ const targets = {
     capabilities: ["exec", "files", "install", "screen", "tap"],
   },
 } satisfies Record<string, Target>;
-export type Platform = keyof typeof targets;
-const platforms = Object.keys(targets) as Platform[];
+export type Platform = keyof typeof defaults;
+const platforms = Object.keys(defaults) as Platform[];
+const targets: Record<Platform, Target[]> = {
+  xcode: [defaults.xcode],
+  macos: [defaults.macos],
+  ios: [
+    defaults.ios,
+    { ...defaults.ios, model: "ipad" },
+    { ...defaults.ios, model: "watch", capabilities: ["screen", "tap"] },
+  ],
+  android: [
+    defaults.android,
+    { ...defaults.android, model: "tablet" },
+    { ...defaults.android, model: "foldable" },
+  ],
+};
+
+// Old three-part handles always refer to the default target for their platform.
+function handle(
+  platform: Platform,
+  id: string,
+  digest: string,
+  model?: unknown,
+) {
+  const variant = targets[platform].find((t) => t.model === model);
+  const suffix =
+    variant && variant !== defaults[platform] ? ":" + variant.model : "";
+  return `${platform}:${id}:${digest}${suffix}`;
+}
 
 function digestOf(key: string) {
   return createHash("sha256").update(key).digest("hex").slice(0, 32);
@@ -45,11 +77,16 @@ function digestOf(key: string) {
 
 function parseLease(lease: string) {
   const parts =
-    /^(xcode|ios|android|macos):([a-zA-Z0-9][a-zA-Z0-9_-]{0,127}):([a-f0-9]{32})$/.exec(
+    /^(xcode|ios|android|macos):([a-zA-Z0-9][a-zA-Z0-9_-]{0,127}):([a-f0-9]{32})(?::([a-z]+))?$/.exec(
       lease,
     );
   if (!parts) throw new Error("Invalid Limrun lease");
-  return { platform: parts[1] as Platform, id: parts[2], digest: parts[3] };
+  const platform = parts[1] as Platform;
+  const target: Target | undefined = parts[4]
+    ? targets[platform].find((t) => t.model === parts[4])
+    : defaults[platform];
+  if (!target) throw new Error("Invalid Limrun model");
+  return { platform, id: parts[2], digest: parts[3], target };
 }
 
 function resource(value: unknown, digest: string) {
@@ -63,7 +100,11 @@ function resource(value: unknown, digest: string) {
     object(labels).agentdevices !== digest
   )
     throw new Error("Invalid Limrun resource");
-  return { id, state };
+  const model =
+    row.spec && typeof row.spec === "object" && "model" in row.spec
+      ? row.spec.model
+      : undefined;
+  return { id, state, model, requested: object(labels).agentdevicesmodel };
 }
 
 async function lookup(call: Call, digest: string) {
@@ -78,11 +119,66 @@ async function lookup(call: Call, digest: string) {
   return rows.map((row) => resource(row, digest));
 }
 
+// Limrun regularly omits spec.model, including on ready non-phone devices.
+// Verify the running guest before exposing it. Labels alone only prove intent.
+async function verifyModel(call: Call, id: string, model: Model) {
+  if (model === "ipad" || model === "watch") {
+    const info = object(await call("info", "--id", id));
+    return (
+      typeof info.model === "string" &&
+      (model === "ipad" ? /^iPad\b/ : /^Apple Watch\b/).test(info.model)
+    );
+  }
+  if (model === "tablet" || model === "foldable") {
+    const result = object(
+      await call(
+        "adb-shell",
+        "--id",
+        id,
+        "--",
+        "sh",
+        "-c",
+        "wm size && wm density && cmd device_state print-states",
+      ),
+    );
+    if (
+      result.exitCode !== 0 ||
+      typeof result.stdout !== "string" ||
+      result.truncated ||
+      result.incomplete ||
+      result.timedOut
+    )
+      return false;
+    const states = Array.from(
+      result.stdout.matchAll(/DeviceState\{[^}]*name='([^']+)'/g),
+      (m) => m[1],
+    );
+    if (model === "foldable")
+      return (
+        (states.includes("CLOSED") || states.includes("FOLDED")) &&
+        states.includes("OPENED")
+      );
+    // Limrun reports "default" for both phone and tablet build traits. Use
+    // Android's 600dp smallest-width breakpoint, excluding folding screens.
+    const size = /Physical size: (\d+)x(\d+)/.exec(result.stdout);
+    const dpi = Number(/Physical density: (\d+)/.exec(result.stdout)?.[1]);
+    return (
+      states.length === 1 &&
+      states[0] === "DEFAULT" &&
+      !!size &&
+      dpi > 0 &&
+      Math.min(Number(size[1]), Number(size[2])) * 160 >= 600 * dpi
+    );
+  }
+  return true;
+}
+
 async function book(
   call: Call,
   platform: Platform,
   digest: string,
   minutes: number,
+  model: Model | undefined,
   dispatch?: () => void,
 ) {
   let found = await lookup(call, digest);
@@ -97,7 +193,8 @@ async function book(
       `agentdevices=${digest}`,
     ];
     if (platform !== "xcode") flags.push("--no-open");
-    if (platform === "ios") flags.push("--model", "iphone");
+    if (model)
+      flags.push("--model", model, "--label", `agentdevicesmodel=${model}`);
     if (platform === "android") flags.push("--no-connect");
     dispatch?.();
     try {
@@ -112,46 +209,85 @@ async function book(
     throw new Error(
       "Limrun allocation unconfirmed. Reconcile before retrying.",
     );
-  const lease = `${platform}:${found[0].id}:${digest}`;
+  const row = found[0];
+  const lease = handle(platform, row.id, digest, model);
   parseLease(lease);
+  if (
+    (row.requested !== undefined && row.requested !== model) ||
+    (row.model !== undefined && row.model !== model) ||
+    (model &&
+      row.model === undefined &&
+      !(await verifyModel(call, row.id, model)))
+  )
+    throw new Error("Limrun model unconfirmed. Reconcile before retrying.");
   return lease;
 }
 
-export function limrun(apiKey: string, run: Runner = runLim): Provider {
+export async function installedLimrun(apiKey: string, run: Runner = runLim) {
+  const [ios, android] = await Promise.all([
+    modelOptions("ios", run),
+    modelOptions("android", run),
+  ]);
+  return limrun(apiKey, run, { ios, android });
+}
+
+export function limrun(
+  apiKey: string,
+  run: Runner = runLim,
+  options?: { ios: string[]; android: string[] },
+): Provider {
+  const offers = platforms.flatMap((platform) =>
+    targets[platform]
+      .filter(
+        (target) =>
+          !options ||
+          (platform !== "ios" && platform !== "android") ||
+          target === defaults[platform] ||
+          options[platform].includes(target.model!),
+      )
+      .map((target) => ({ platform, target })),
+  );
   const isolated = client(apiKey, run);
   const bookings = new Map<
     string,
-    { platform: Platform; minutes: number; result: Promise<string> }
+    {
+      platform: Platform;
+      model?: Model;
+      minutes: number;
+      result: Promise<string>;
+    }
   >();
   return {
     id: "limrun",
     accountTag: createHash("sha256").update(apiKey).digest("hex"),
-    targets: structuredClone(Object.values(targets)),
+    targets: structuredClone(offers.map(({ target }) => target)),
     async acquire({ target, key, minutes, dispatch }) {
-      const platform = platforms.find(
-        (p) => targets[p].os === target.os && targets[p].kind === target.kind,
-      );
+      const offer = offers.find((entry) => targetMatches(target, entry.target));
       if (
-        !platform ||
-        !target.capabilities.every((c) =>
-          (targets[platform] as Target).capabilities.includes(c),
-        )
+        !offer ||
+        !target.capabilities.every((c) => offer.target.capabilities.includes(c))
       )
         throw new Error("Unsupported Limrun target");
+      const { platform } = offer;
       if (!key.trim() || !Number.isSafeInteger(minutes) || minutes < 1)
         throw new Error("Invalid Limrun booking");
+      const { model } = offer.target;
       const digest = digestOf(key);
       const booking = bookings.get(digest);
       if (booking) {
-        if (booking.platform !== platform || booking.minutes !== minutes)
+        if (
+          booking.platform !== platform ||
+          booking.model !== model ||
+          booking.minutes !== minutes
+        )
           throw new Error("Limrun booking key conflict");
         return booking.result;
       }
       const result = isolated(platform, undefined, (call) =>
-        book(call, platform, digest, minutes, dispatch),
+        book(call, platform, digest, minutes, model, dispatch),
       );
       // Keep ambiguous outcomes fenced. The coordinator persists keys across restarts.
-      bookings.set(digest, { platform, minutes, result });
+      bookings.set(digest, { platform, model, minutes, result });
       return result;
     },
     async reconcile(key) {
@@ -163,7 +299,14 @@ export function limrun(apiKey: string, run: Runner = runLim): Provider {
           const found = await isolated(platform, undefined, (call) =>
             lookup(call, digest),
           );
-          return found.map((row) => `${platform}:${row.id}:${digest}`);
+          return found.map((row) =>
+            handle(
+              platform,
+              row.id,
+              digest,
+              row.requested ?? row.model ?? known?.model,
+            ),
+          );
         }),
       );
       const matches = rows.flat();
@@ -172,8 +315,7 @@ export function limrun(apiKey: string, run: Runner = runLim): Provider {
       return matches[0];
     },
     async act(lease, action) {
-      const { platform, id } = parseLease(lease);
-      const target: Target = targets[platform];
+      const { platform, id, target } = parseLease(lease);
       const cap = needs(action);
       if (!target.capabilities.includes(cap))
         throw new Error("Unsupported Limrun action");

@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { offline } from "../src/offline.js";
 import { Operations } from "../src/operations.js";
 import { Registry, type Provider, type Target } from "../src/provider.js";
-import { Store } from "../src/store.js";
+import { digest, Store } from "../src/store.js";
 import { scenario } from "../src/scenario.js";
 
 const linux: Target = { os: "linux", kind: "vm", capabilities: ["files"] };
@@ -73,7 +73,15 @@ for (const keep of [false, true])
     );
   });
 test("durable files, stale leases, ownership, unsupported actions and tampering", async (t) => {
-  const { ops, restart, dir } = setup(t);
+  const provider = offline();
+  const tablet: Target = {
+    os: "android",
+    kind: "emulator",
+    model: "tablet",
+    capabilities: ["files"],
+  };
+  provider.targets.push(tablet);
+  const { ops, restart, dir } = setup(t, provider);
   const { task, lease, input } = await begin(ops);
   assert.equal(await create(ops), task);
   await assert.rejects(
@@ -138,10 +146,19 @@ test("durable files, stale leases, ownership, unsupported actions and tampering"
     key: "again",
     minutes: 1,
     ifRevision: 1,
-    destination: { os: "linux", kind: "vm" },
+    destination: { os: "android", kind: "emulator", model: "tablet" },
   };
   const n = await next.call(owner, "task_resume", resume);
-  assert("lease" in n);
+  assert("lease" in n && "target" in n);
+  assert.deepEqual(n.target, tablet);
+  assert.deepEqual(await next.call(owner, "task_resume", resume), n);
+  await assert.rejects(
+    next.call(owner, "task_resume", {
+      ...resume,
+      destination: { ...resume.destination, model: "foldable" },
+    }),
+    /KEY_CONFLICT/,
+  );
   const action = { type: "read", path: "note.txt" };
   await assert.rejects(
     next.call(owner, "device_act", { task, lease, action }),
@@ -176,12 +193,23 @@ test("lost booking response blocks replacements across restart, then sweeps by l
     throw Error("lost");
   };
   p.reconcile = async () => (found ? "remote" : undefined);
-  const { ops, restart } = setup(t, p);
+  const { ops, restart, db } = setup(t, p);
   const task = await create(ops);
   const input = { ...linux, task, key: "first", minutes: 1 };
   await assert.rejects(
     ops.call(owner, "device_acquire", input),
     /UNKNOWN_ALLOCATION/,
+  );
+  const legacy = {
+    task,
+    key: "first",
+    minutes: 1,
+    ...linux,
+    operation: "device_acquire",
+  };
+  assert.equal(
+    db.get(owner, task).leases[0].fingerprint,
+    digest(JSON.stringify(legacy)),
   );
   const next = restart();
   const retry = await next.call(owner, "device_acquire", input);
@@ -198,6 +226,17 @@ test("lost booking response blocks replacements across restart, then sweeps by l
 });
 test("one writer and expiry block actions before cleanup confirmation", async (t) => {
   const p = offline();
+  const ipad: Target = {
+    os: "ios",
+    kind: "simulator",
+    model: "ipad",
+    capabilities: ["screen"],
+  };
+  p.targets.push(ipad, {
+    ...ipad,
+    model: "watch",
+    capabilities: ["screen", "tap"],
+  });
   const acquire = p.acquire;
   const gate = Promise.withResolvers<void>();
   let count = 0;
@@ -209,13 +248,26 @@ test("one writer and expiry block actions before cleanup confirmation", async (t
   p.release = async () => false;
   const { ops, db } = setup(t, p);
   const task = await create(ops);
-  const input = { ...linux, task, key: "first", minutes: 1 };
+  const input = { ...ipad, task, key: "first", minutes: 1 };
   const first = ops.call(owner, "device_acquire", input);
   await assert.rejects(ops.call(owner, "device_acquire", input), /BUSY/);
+  await assert.rejects(
+    ops.call(owner, "device_acquire", {
+      ...input,
+      model: "watch",
+      key: "second",
+    }),
+    /BUSY/,
+  );
   gate.resolve();
   const result = await first;
-  assert("lease" in result);
+  assert("lease" in result && "target" in result);
+  assert.deepEqual(result.target, ipad);
   assert.deepEqual(await ops.call(owner, "device_acquire", input), result);
+  await assert.rejects(
+    ops.call(owner, "device_acquire", { ...input, model: "watch" }),
+    /KEY_CONFLICT/,
+  );
   assert.equal(count, 1);
   const stored = db.get(owner, task);
   stored.leases[0].until = 0;
@@ -238,6 +290,53 @@ test("no silent fallback from physical phones or unknown routes", () => {
   );
   assert.throws(() => r.select(linux), /UNSUPPORTED_TARGET/);
 });
+test("model matching preserves legacy phone defaults and respects routes and capabilities", () => {
+  const p = offline();
+  const legacyIphone = p.targets.find((target) => target.os === "ios")!;
+  const ipad: Target = { ...legacyIphone, model: "ipad" };
+  const watch: Target = {
+    ...legacyIphone,
+    model: "watch",
+    capabilities: ["screen", "tap"],
+  };
+  const android: Target = {
+    os: "android",
+    kind: "emulator",
+    capabilities: ["screen"],
+  };
+  const tablet: Target = { ...android, model: "tablet" };
+  const foldable: Target = { ...android, model: "foldable" };
+  assert.throws(() => new Registry([p]).select(ipad), /UNSUPPORTED_TARGET/);
+  p.targets.unshift(ipad, watch, tablet, foldable, android);
+  const r = new Registry([p]);
+  assert.equal(r.select(legacyIphone).target, legacyIphone);
+  assert.equal(
+    r.select({ ...legacyIphone, model: "iphone" }).target,
+    legacyIphone,
+  );
+  assert.equal(r.select(android).target, android);
+  assert.equal(r.select({ ...android, model: "phone" }).target, android);
+  for (const target of [ipad, watch, tablet, foldable]) {
+    assert.equal(r.select(target).target, target);
+    const offers = r.plan(target);
+    assert.equal(offers.filter((offer) => !offer.reason).length, 1);
+    assert(offers.some((offer) => offer.reason === "wrong model"));
+    assert(offers.some((offer) => offer.reason === "wrong OS or kind"));
+  }
+  const missing = { ...watch, capabilities: legacyIphone.capabilities };
+  assert.equal(
+    r.plan(missing).find((offer) => offer.target === watch)?.reason,
+    "missing capability",
+  );
+  assert.throws(() => r.select(missing), /UNSUPPORTED_TARGET/);
+  const other = offline("other");
+  const routed = new Registry([p, other], { "ios.simulator": other.id });
+  assert.equal(
+    routed.plan(ipad).find((offer) => offer.target === ipad)?.reason,
+    "disabled by route",
+  );
+  assert.throws(() => routed.select(ipad), /UNSUPPORTED_TARGET/);
+});
 test("a build failure preserves the source and retry never replays a completed build", async (t) => {
   const p = offline();
   const act = p.act;
@@ -258,6 +357,17 @@ test("a build failure preserves the source and retry never replays a completed b
   const args = { task, ifRevision: 1, key: randomUUID(), minutes: 1 };
   const result = await ops.call(owner, "task_resume", args);
   assert.deepEqual(await ops.call(owner, "task_resume", args), result);
+  const legacy = {
+    task,
+    key: args.key,
+    minutes: 1,
+    ifRevision: 1,
+    operation: "task_resume",
+  };
+  assert.equal(
+    db.get(owner, task).leases.at(-1)?.fingerprint,
+    digest(JSON.stringify(legacy)),
+  );
   assert.equal(builds, 2);
 });
 
@@ -312,6 +422,7 @@ test("studio rejects substitutions and resumes from private durable sources", as
       ifRevision: n,
       key: "r" + n,
       minutes: 2,
+      destination: n === 2 ? { os: "ios", kind: "simulator" } : undefined,
     });
     assert("lease" in res);
     await fresh.call(owner, "device_release", { task, lease: res.lease });
