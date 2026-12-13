@@ -181,14 +181,32 @@ export type Attempt = {
   steps: StepResult[];
   checks: CheckResult[];
   video?: string;
+  videoDigest?: string;
   reason?: string;
 };
+export function sameFailure(attempts: Attempt[]) {
+  const mismatches = (a: Attempt) =>
+    a.checks
+      .filter((c) => c.status === "mismatched")
+      .map((c) => [c.id, c.expected, c.actual]);
+  const first = attempts[0];
+  return (
+    attempts.length === 3 &&
+    !!first &&
+    mismatches(first).length > 0 &&
+    attempts.every(
+      (a) =>
+        a.verdict === "failed" &&
+        JSON.stringify(mismatches(a)) === JSON.stringify(mismatches(first)),
+    )
+  );
+}
 export type Cell = {
   caseId: string;
   target: Target;
   status: "queued" | "running" | "finished";
   verdict?: Verdict; // of the first attempt
-  // After a failure: 3 of 3 clean attempts failing is reproducible.
+  // Reproduction requires the same mismatch across all three attempts.
   reproduction?: "reproducible" | "intermittent" | "unconfirmed";
   evidenceComplete: boolean; // every attempt has a playable video
   environment?: Environment;

@@ -51,6 +51,7 @@ for (const target of [
     const see = (type: string, value: string) =>
       s.observe(observation.parse({ type, on: { by: "css", value } }));
     assert.equal(await see("text", "output"), "empty");
+    await assert.rejects(see("count", "["), Blocked);
     const on = { by: "label", value: "Title" };
     await act({ type: "fill", on, text: "A" });
     assert.equal(await see("value", "input"), "A");

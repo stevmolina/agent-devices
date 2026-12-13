@@ -1,6 +1,8 @@
+import { digest, playable } from "./video.js";
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -12,6 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   app as appSchema,
+  sameFailure,
   id as idSchema,
   testCase as caseSchema,
   type App,
@@ -103,15 +106,37 @@ export class Store {
   }
   async run(id: string): Promise<Run> {
     const path = join(this.runFolder(id), "run.json");
-    const load = () => {
+    const load = async () => {
       const run = read(path);
       if (!run) throw new InputError(`Unknown run ${id}`);
-      return run as Run;
+      const saved = run as Run;
+      for (const cell of saved.cells) {
+        if (cell.reproduction === "reproducible" && !sameFailure(cell.attempts))
+          cell.reproduction = "unconfirmed";
+        for (const attempt of cell.attempts) {
+          if (!attempt.video) continue;
+          const file = lstatSync(join(this.runFolder(id), attempt.video), {
+            throwIfNoEntry: false,
+          });
+          const path = join(this.runFolder(id), attempt.video);
+          if (
+            !file?.isFile() ||
+            !file.size ||
+            !(attempt.videoDigest
+              ? (await digest(path).catch(() => null)) === attempt.videoDigest
+              : await playable(path))
+          ) {
+            delete attempt.video;
+            cell.evidenceComplete = false;
+          }
+        }
+      }
+      return saved;
     };
-    const run = load();
+    const run = await load();
     if (run.status !== "running" || (await this.owner(id))) return run;
     // The owner may have finished between both reads. Now it cannot write.
-    return interrupted(load());
+    return interrupted(await load());
   }
 
   // One run at a time uses the ports and the emulator. The operating system

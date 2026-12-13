@@ -1,3 +1,4 @@
+import { digest } from "./video.js";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, statSync } from "node:fs";
@@ -11,6 +12,7 @@ import {
   Blocked,
   observation as observationSchema,
   platformOf,
+  sameFailure,
   schemas,
   type App,
   type Attempt,
@@ -318,7 +320,7 @@ export class Engine {
       const verdicts = cell.attempts.map((a) => a.verdict);
       cell.reproduction = verdicts.includes("passed")
         ? "intermittent"
-        : verdicts.filter((v) => v === "failed").length === 3
+        : sameFailure(cell.attempts)
           ? "reproducible"
           : "unconfirmed";
     }
@@ -385,8 +387,13 @@ export class Engine {
           session.close(),
         );
         const path = join(dir, platform === "web" ? "video.webm" : "video.mp4");
-        if (video && (statSync(path, { throwIfNoEntry: false })?.size ?? 0) > 0)
+        if (
+          video &&
+          (statSync(path, { throwIfNoEntry: false })?.size ?? 0) > 0
+        ) {
+          attempt.videoDigest = await digest(path);
           attempt.video = relative(base, path);
+        }
       } catch (e) {
         problems.push(`No se pudo cerrar la sesión: ${message(e)}`);
       }

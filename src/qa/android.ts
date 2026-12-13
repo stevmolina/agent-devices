@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { playable } from "./video.js";
+import { writeFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -109,9 +110,24 @@ export const android: Driver = {
     const { packageName: pkg, activity, reversePorts, apk } = config;
     const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
     const adb = sdk ? join(sdk, "platform-tools", "adb") : "adb";
-    const serial = process.env.ANDROID_SERIAL || "emulator-5554";
+    const serial = process.env.ANDROID_SERIAL || "";
     if (!/^emulator-\d+$/.test(serial))
       throw new Blocked("Indicá un emulador en ANDROID_SERIAL");
+    if (process.env.QA_DISPOSABLE_EMULATOR !== serial)
+      throw new Blocked(
+        "Confirmá el emulador descartable en QA_DISPOSABLE_EMULATOR",
+      );
+    const actual = await exec(
+      "apkanalyzer",
+      ["manifest", "application-id", apk],
+      { signal, timeout: 30000 },
+    )
+      .then(({ stdout }) => stdout.trim())
+      .catch(() => null);
+    if (!actual || actual !== pkg)
+      throw new Blocked(
+        "No se pudo confirmar el paquete del APK con apkanalyzer",
+      );
     const prefix = ["-s", serial];
     const run = async (args: string[], cleanup = false) =>
       (
@@ -173,8 +189,7 @@ export const android: Driver = {
           !early &&
           (await cleanup("pull", movie, videoPath)) !== null
         ) {
-          const bytes = await readFile(videoPath).catch(() => null);
-          video = !!bytes?.includes("moov") && bytes.includes("mdat");
+          video = await playable(videoPath);
         }
         await cleanup("shell", "rm -f " + base + ".pid " + xml + " " + movie);
       }
@@ -232,6 +247,13 @@ export const android: Driver = {
           "shell",
           `rm -f ${xml} && uiautomator dump ${xml} >/dev/null && cat ${xml}`,
         ]);
+        if (
+          !/<hierarchy\b/.test(dump) ||
+          !dump.includes("</hierarchy>") ||
+          !dump.includes("<node ") ||
+          l.by === "css"
+        )
+          throw new Blocked("No se pudo consultar la pantalla de Android");
         const items = nodes(dump, screen).filter((i) => matches(i, l));
         return l.nth === undefined ? items : items.slice(l.nth, l.nth + 1);
       };
@@ -265,7 +287,9 @@ export const android: Driver = {
           await writeFile(path, stdout);
         },
         async observe(o) {
-          const items = await find(o.on).catch(() => []);
+          const items = await find(o.on).catch(() => {
+            throw new Blocked("No se pudo consultar la pantalla de Android");
+          });
           if (o.type === "visible") return !!items.length;
           if (o.type === "count") return items.length;
           if (o.type === "firstInView")

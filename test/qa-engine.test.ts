@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -152,9 +153,21 @@ test("passes with typed values, evidence and no server left", async (t) => {
   const log = join(x.store.runFolder(run.id), "cart/web-chromium/1/server.log");
   assert.match(readFileSync(log, "utf8"), /reset ran/);
   assert.equal(statSync(x.store.runFolder(run.id)).mode & 0o777, 0o700);
+  writeFileSync(join(x.store.runFolder(run.id), attempt.video!), "partial");
+  assert.equal((await x.store.run(run.id)).cells[0].evidenceComplete, false);
+  rmSync(join(x.store.runFolder(run.id), attempt.video!));
+  const reloaded = (await x.store.run(run.id)).cells[0];
+  assert.equal(reloaded.evidenceComplete, false);
+  assert.equal(reloaded.attempts[0].video, undefined);
   await x.down();
 });
 
+test("different mismatches do not establish reproduction", async (t) => {
+  let actual = 2400;
+  const x = await setup(t, { observe: (v) => (v === 2400 ? actual++ : v) });
+  const [cell] = (await x.finish(await x.begin())).cells;
+  assert.equal(cell.reproduction, "unconfirmed");
+});
 test("three failed attempts are reproducible", async (t) => {
   const x = await setup(t);
   const [cell] = (await x.finish(await x.begin())).cells;

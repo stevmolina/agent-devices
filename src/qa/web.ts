@@ -1,4 +1,5 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { playable } from "./video.js";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir, release } from "node:os";
 import { join } from "node:path";
 import {
@@ -95,7 +96,7 @@ async function observe(page: Page, o: Observation): Promise<Scalar> {
         });
     }
   } catch {
-    return o.type === "visible" ? false : o.type === "count" ? 0 : null;
+    throw new Blocked("No se pudo consultar la página");
   }
 }
 
@@ -149,7 +150,7 @@ export const web: Driver = {
         await context?.close();
         if (!video) return { video: false };
         await video.saveAs(videoPath);
-        return { video: (await stat(videoPath)).size > 0 };
+        return { video: await playable(videoPath) };
       } catch {
         return { video: false };
       } finally {

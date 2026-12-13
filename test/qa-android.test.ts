@@ -21,6 +21,9 @@ test("Android starts clean, clips to the scroll container and finalizes on abort
     process.env = env;
     await rm(root, { recursive: true, force: true });
   });
+  await writeFile(join(root, "apkanalyzer"), "#!/bin/sh\necho demo.app\n", {
+    mode: 0o755,
+  });
   await writeFile(
     join(root, "adb"),
     `#!/bin/sh
@@ -33,7 +36,7 @@ case "$3 $4" in
 *clear*) echo Success;;
 *'wm'*) echo 400x800;;
 *'release'*) echo 15;;
-*'uiautomator dump'*) cat <<'XML'
+*'uiautomator dump'*) [ -f "$LOG.offline" ] && exit 1; cat <<'XML'
 <hierarchy><node scrollable="true" bounds="[0,100][400,500]">
 <node text="Chat 00" bounds="[0,20][300,98]"/>
 <node text="Chat 21" bounds="[0,145][300,185]"/>
@@ -47,7 +50,7 @@ esac
     { mode: 0o755 },
   );
   const controller = new AbortController();
-  const s = await android.open({
+  const args = {
     target: "android-emulator",
     videoPath: join(root, "run.mp4"),
     signal: controller.signal,
@@ -65,7 +68,28 @@ esac
         },
       },
     },
-  });
+  } as const;
+  const open = (packageName = "demo.app") =>
+    android.open({
+      ...args,
+      app: {
+        ...args.app,
+        launch: {
+          android: {
+            ...args.app.launch.android,
+            packageName,
+            reset: [],
+            reversePorts: [9999],
+          },
+        },
+      },
+    });
+  delete process.env.QA_DISPOSABLE_EMULATOR;
+  await assert.rejects(open(), Blocked);
+  process.env.QA_DISPOSABLE_EMULATOR = process.env.ANDROID_SERIAL;
+  await assert.rejects(open("wrong.app"), Blocked);
+  await assert.rejects(readFile(process.env.LOG!), { code: "ENOENT" });
+  const s = await open();
   t.after(() => s.close().then(() => {}));
   const on = { by: "text" as const, value: "Chat", exact: false };
   assert.equal(await s.observe({ type: "firstInView", on }), "Chat 20");
@@ -85,8 +109,11 @@ esac
   await assert.rejects(s.act({ type: "tap", on: missing }), Blocked);
   await s.act({ type: "fill", on, text: "it's $(date);" });
   await s.act({ type: "relaunch" });
+  await writeFile(process.env.LOG! + ".offline", "");
+  await assert.rejects(s.observe({ type: "count", on: missing }), Blocked);
   controller.abort();
-  assert.deepEqual(await s.close(), { video: true });
+  // The stub writes container markers but no video frames.
+  assert.deepEqual(await s.close(), { video: false });
   const log = await readFile(process.env.LOG!, "utf8");
   assert.match(
     log,

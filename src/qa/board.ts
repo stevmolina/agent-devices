@@ -54,7 +54,12 @@ const videoName = (run: Run, cell: Cell, video: string) =>
   [run.id, cell.caseId, cell.target].join("_") +
   video.slice(video.lastIndexOf("."));
 
-function result(run: Run, item: TestCase, cell: Cell | undefined) {
+function result(
+  run: Run,
+  item: TestCase,
+  cell: Cell | undefined,
+  align?: string,
+) {
   if (!cell) return null;
   const first = cell.attempts[0];
   const status =
@@ -67,7 +72,9 @@ function result(run: Run, item: TestCase, cell: Cell | undefined) {
   const values = seen.map((c) => `${title(c.id)}: ${show(c.actual)}`);
   const reason = cell.reason ?? first?.reason;
   const incomplete = !["Passed", "Failed"].includes(status);
-  const at = seen.find((c) => c.status === "mismatched")?.atMs;
+  const at =
+    seen.find((c) => c.status === "mismatched")?.atMs ??
+    seen.find((c) => c.id === align)?.atMs;
   const log = [
     cell.reproduction &&
       `${cell.reproduction}: ${cell.attempts.filter((a) => a.verdict === "failed").length} of ${cell.attempts.length} attempts failed`,
@@ -116,7 +123,7 @@ export function buildBoard(runs: Run[]) {
           name: target,
           type: target === "android-emulator" ? "emulator" : "browser profile",
           environment: env
-            ? `${env.engine} · ${env.device} · ${env.os} · ${env.viewport.width}×${env.viewport.height}`
+            ? `${env.engine} · ${env.device} · ${env.os} · ${env.locale} · ${env.viewport.width}×${env.viewport.height}`
             : "Not opened",
           duration: seconds(ms),
           interventions: null,
@@ -140,6 +147,13 @@ export function buildBoard(runs: Run[]) {
                 run.cells.find(
                   (c) => c.caseId === item.id && c.target === target,
                 ),
+                runs
+                  .find((other) => other !== run)
+                  ?.cells.find(
+                    (c) => c.caseId === item.id && c.target === target,
+                  )
+                  ?.attempts[0]?.checks.find((c) => c.status === "mismatched")
+                  ?.id,
               ),
             ),
           })),

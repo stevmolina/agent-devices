@@ -16,6 +16,8 @@ Apps under test stay outside this repository. Phone profiles in a desktop browse
 
 ## Use it
 
+Install FFmpeg on PATH to validate video frames. The tools check the saved recording against its original digest when reopening a run. Install the matching test browsers with `pnpm exec playwright install chromium firefox webkit` (add `--with-deps` on a fresh Linux runner). Use only disposable test data.
+
 From a terminal, pass a JSON file, inline JSON or `-` for stdin:
 
 ```sh
@@ -32,6 +34,8 @@ pnpm qa board <run id> [run id to compare]
 `board` writes a folder with `results.json` and the first attempt's video of each result. Open `studio/preview/report.html`, choose Import results and select every file in that folder.
 
 From an agent, add a stdio MCP server that runs `pnpm --silent --dir /path/to/agent-devices qa:mcp`. Keep `--silent`, because other output on stdout breaks the protocol.
+
+Android requires `apkanalyzer` on PATH. Set `ANDROID_SERIAL` and `QA_DISPOSABLE_EMULATOR` to the same disposable emulator serial. The driver checks the APK package before installing and clearing that app’s data. See the [Android example](../examples/qa/fossify-notes/README.md).
 
 ## How a run works
 
