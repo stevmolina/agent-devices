@@ -1,7 +1,7 @@
 import express from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { Fault } from "./provider.js";
+import { Fault, requireThat } from "./provider.js";
 import { schemas, type Command } from "./schema.js";
 import type { Operations } from "./operations.js";
 const descriptions: Record<Command, string> = {
@@ -23,16 +23,29 @@ const descriptions: Record<Command, string> = {
 };
 const safe = (e: unknown) =>
   e instanceof Fault ? e.message : "OPERATION_FAILED";
+const booksDevice = (name: Command) =>
+  name === "device_acquire" || name === "task_resume";
+
 export function http(
   ops: Operations,
   config: {
     issuer: string;
     resource: string;
     verify: (token: string) => Promise<string>;
+    allowedOwner?: string;
+    allowBookings?: boolean;
+    revision?: string;
   },
 ) {
   const app = express();
   const root = new URL(config.resource);
+  const call = (owner: string, name: Command, args: unknown) => {
+    requireThat(
+      config.allowBookings !== false || !booksDevice(name),
+      "BOOKINGS_DISABLED",
+    );
+    return ops.call(owner, name, args);
+  };
   app.disable("x-powered-by");
   app.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -46,7 +59,7 @@ export function http(
     next();
   });
   app.get("/healthz", (_, res) => {
-    res.json({ ok: true });
+    res.json({ ok: true, revision: config.revision });
   });
   const discovery = "/.well-known/oauth-protected-resource/mcp";
   app.get([discovery, "/.well-known/oauth-protected-resource"], (_, res) => {
@@ -63,7 +76,12 @@ export function http(
         req.headers.authorization ?? "",
       )?.[1];
       if (!token) throw Error();
-      res.locals.owner = await config.verify(token);
+      const subject = await config.verify(token);
+      requireThat(
+        config.allowedOwner === undefined || subject === config.allowedOwner,
+        "OWNER_NOT_CONFIGURED",
+      );
+      res.locals.owner = subject;
     } catch {
       res
         .set(
@@ -80,11 +98,7 @@ export function http(
   app.post("/api/v1/:operation", async (req, res) => {
     try {
       res.json(
-        await ops.call(
-          res.locals.owner,
-          req.params.operation as Command,
-          req.body,
-        ),
+        await call(res.locals.owner, req.params.operation as Command, req.body),
       );
     } catch (e) {
       res.status(e instanceof Fault ? 400 : 502).json({ error: safe(e) });
@@ -93,12 +107,16 @@ export function http(
   app.post("/mcp", async (req, res) => {
     const server = new McpServer({ name: "agent-devices", version: "0.1.0" });
     for (const name of Object.keys(schemas) as Command[]) {
+      const description =
+        config.allowBookings === false && booksDevice(name)
+          ? descriptions[name] + " Bookings are disabled on this server."
+          : descriptions[name];
       server.registerTool(
         name,
-        { description: descriptions[name], inputSchema: schemas[name] },
+        { description, inputSchema: schemas[name] },
         async (args: unknown) => {
           try {
-            const result = await ops.call(res.locals.owner, name, args);
+            const result = await call(res.locals.owner, name, args);
             return {
               content: [
                 { type: "text" as const, text: JSON.stringify(result) },
