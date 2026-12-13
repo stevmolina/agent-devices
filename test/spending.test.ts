@@ -53,6 +53,24 @@ test("public and admin access are explicit and default to no spending", () => {
 
 test("costs allow for provider deadlines and SDK retries, reject unknown prices", () => {
   assert.equal(reserveCents("agent-computer", linux, 1), 25);
+  for (const model of ["ipad", "watch"] as const)
+    assert.equal(
+      reserveCents(
+        "limrun",
+        { os: "ios", kind: "simulator", model, capabilities: ["screen"] },
+        1,
+      ),
+      72,
+    );
+  for (const model of ["tablet", "foldable"] as const)
+    assert.equal(
+      reserveCents(
+        "limrun",
+        { os: "android", kind: "emulator", model, capabilities: ["screen"] },
+        1,
+      ),
+      36,
+    );
   assert.equal(
     reserveCents(
       "limrun",

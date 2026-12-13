@@ -195,7 +195,7 @@ test("public HTTP exposes revision, enforces the owner, and lists disabled booki
   });
   assert.equal(result.isError, undefined);
   assert.deepEqual(result.structuredContent, taskStatus);
-  const target = { os: "linux", kind: "vm" };
+  const target = { os: "ios", kind: "simulator", model: "ipad" };
   const bookingArgs = {
     device_acquire: {
       task,

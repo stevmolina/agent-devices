@@ -144,7 +144,9 @@ async function verifyModel(call: Call, id: string, model: Model) {
     if (
       result.exitCode !== 0 ||
       typeof result.stdout !== "string" ||
-      result.truncated
+      result.truncated ||
+      result.incomplete ||
+      result.timedOut
     )
       return false;
     const states = Array.from(
@@ -152,7 +154,10 @@ async function verifyModel(call: Call, id: string, model: Model) {
       (m) => m[1],
     );
     if (model === "foldable")
-      return states.includes("CLOSED") || states.includes("FOLDED");
+      return (
+        (states.includes("CLOSED") || states.includes("FOLDED")) &&
+        states.includes("OPENED")
+      );
     // Limrun reports "default" for both phone and tablet build traits. Use
     // Android's 600dp smallest-width breakpoint, excluding folding screens.
     const size = /Physical size: (\d+)x(\d+)/.exec(result.stdout);

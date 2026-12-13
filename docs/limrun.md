@@ -1,23 +1,57 @@
 # Limrun adapter
 
 The server needs Node 24, the `lim` executable on its PATH and an injected
-`LIM_API_KEY`. The adapter was checked against the installed CLI version 0.72.0.
+`LIM_API_KEY`. The image pins `lim` 0.78.1 with `@limrun/api` 0.95.0.
+To use the same versions outside Docker, run `npm ci --prefix deploy/lim --ignore-scripts`
+and put `$PWD/deploy/lim/node_modules/.bin` first on the server PATH.
+At startup the service reads the CLI's model choices. Older versions such as
+0.72.0 omit foldables, so the server excludes them from its offers.
 Use a key scoped to the service owner. The CLI runs without a local login, daemon,
 browser, Android tunnel or automatic replacement devices. Each operation has a
 private temporary home and working directory. The server discards both afterwards.
 
-| Target                 | Supported actions                                      |
-| ---------------------- | ------------------------------------------------------ |
-| macOS sandbox (Xcode)  | Shell, files, build iOS simulator app                  |
-| iOS simulator (iPhone) | Files, install and launch, screen, inspect, tap        |
-| Android emulator       | Shell, files, install and launch, screen, inspect, tap |
-| macOS VM               | Shell, files, install and launch, screen, tap          |
+| Target                                     | Supported actions                                      |
+| ------------------------------------------ | ------------------------------------------------------ |
+| macOS sandbox (Xcode)                      | Shell, files, build iOS simulator app                  |
+| iPhone or iPad simulator                   | Files, install and launch, screen, inspect, tap        |
+| Apple Watch simulator                      | Screen and coordinate taps only                        |
+| Android phone, tablet or foldable emulator | Shell, files, install and launch, screen, inspect, tap |
+| macOS VM                                   | Shell, files, install and launch, screen, tap          |
 
 These are command capabilities. Account access and capacity still apply. No
 physical phones are advertised. Files use simple names in the Xcode workspace,
 simulator sandbox, Android `/data/local/tmp` or Mac guest home. Xcode writes are
 limited to 80 KiB to fit a single encoded command. Shell commands and Xcode
 file writes are passed as process arguments. Keep secrets out of them.
+
+## Choose a model
+
+Pass the same JSON to the CLI or to the `device_plan` MCP tool.
+These examples only plan. An offer with `reason: null` matches the request.
+
+```sh
+pnpm devices device_plan '{"os":"ios","kind":"simulator","model":"ipad","capabilities":["inspect"]}'
+pnpm devices device_plan '{"os":"ios","kind":"simulator","model":"watch","capabilities":["screen","tap"]}'
+pnpm devices device_plan '{"os":"android","kind":"emulator","model":"tablet","capabilities":["files"]}'
+pnpm devices device_plan '{"os":"android","kind":"emulator","model":"foldable","capabilities":["screen"]}'
+```
+
+Omit `model` for the existing `iphone` or Android `phone` default.
+[Apple models](https://docs.limrun.com/ios/run-simulator) use the iOS route,
+including watchOS. [Android models](https://docs.limrun.com/android/run-emulator)
+share the emulator route. The Watch has no file restore or iOS app recipe.
+Selecting a foldable does not change its posture.
+
+With booking permission and budget, send the plan inputs to `device_acquire`
+with `task`, a unique step `key`, `minutes` and `expectedProvider: "limrun"`.
+Retry with exactly the same inputs. Use the returned lease for `device_act` and
+always call `device_release` until the state is `released`.
+
+For a file checkpoint, pass a destination such as
+`{"os":"android","kind":"emulator","model":"tablet"}` to `task_resume`.
+For the iOS build, leave the Xcode step unchanged. On the verification step
+use `"destination":{"os":"ios","kind":"simulator","model":"ipad"}` to install
+the universal simulator build on iPad. Omit the destination for iPhone.
 
 ## Build and inspect
 
@@ -41,7 +75,14 @@ Pass a unique, durable, owner-scoped lease key. The adapter hashes it into a
 provider label and requests a hard timeout in minutes. It checks all lifecycle
 states before booking, shares concurrent requests and uses Limrun's
 `--reuse-if-exists`. Only a ready instance is returned. The stored handle contains
-the platform, instance ID and label digest. Keep it internal to the coordinator.
+the platform, instance ID, label digest and any non-default model. Keep it internal to the coordinator.
+Before downgrading to a release without model support, drain all leases and
+confirm release. Older adapters cannot read handles for the new models.
+
+When Limrun omits the model on a non-default booking, the adapter checks the
+Apple device name or the Android display and supported folding states.
+A tablet needs a non-folding display at least 600 density-independent pixels
+across its shortest side. A failed check triggers cleanup, never a phone retry.
 
 An uncertain create triggers a label lookup. The adapter never repeats a create
 command on error. The CLI's embedded SDK can retry HTTP requests, so the
@@ -50,6 +91,22 @@ Use `reconcile(key)` for cleanup after a crash. Missing or ambiguous results
 must stay pending. Release confirms a matching terminated instance or a
 successful delete acknowledgement followed by absence in the filtered all-state
 list. A terminating instance still needs cleanup.
+
+## Cloud checks on December 13, 2026
+
+Four one-minute Limrun sessions terminated with verified release. The usage
+report showed six included credits and $0 overage. [Watch and foldable recording](proof/limrun-models.mp4)
+
+| Model            | Evidence                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| iPad             | Limrun reported iPad Pro 11-inch (M4), 834 × 1210 points.                                                                      |
+| Android tablet   | [Home screen](proof/limrun-tablet.jpg), 1920 × 1200 at 240 dpi, one default state.                                             |
+| Watch            | [Series 11 face](proof/limrun-watch.jpg), 208 × 248 points. The tap succeeded and the face stayed unchanged.                   |
+| Android foldable | Closed, half-open and open states. A tap opened [Connected devices](proof/limrun-foldable.png) and inspection returned labels. |
+
+The iPad and tablet probes exposed missing model data. Both leases were
+released before handoff. Their corrected identity checks passed against the
+observed responses in tests. No live app build or resume was run.
 
 ## Offline checks
 

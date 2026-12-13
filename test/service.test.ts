@@ -422,6 +422,7 @@ test("studio rejects substitutions and resumes from private durable sources", as
       ifRevision: n,
       key: "r" + n,
       minutes: 2,
+      destination: n === 2 ? { os: "ios", kind: "simulator" } : undefined,
     });
     assert("lease" in res);
     await fresh.call(owner, "device_release", { task, lease: res.lease });

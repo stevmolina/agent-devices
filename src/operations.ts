@@ -233,7 +233,9 @@ export class Operations {
           !destination ||
             (destination.os === "ios" &&
               destination.kind === "simulator" &&
-              (destination.model === "iphone" || destination.model === "ipad")),
+              (destination.model === undefined ||
+                destination.model === "iphone" ||
+                destination.model === "ipad")),
           "FIXED_RECIPE_TARGET",
         );
         request = {
