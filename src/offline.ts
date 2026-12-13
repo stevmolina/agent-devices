@@ -11,6 +11,7 @@ export function offline(id = "fixture"): Provider {
   >();
   return {
     id,
+    rate: () => ({ source: "Local fixture", fixedCents: 0 }),
     targets: [
       { os: "linux", kind: "vm", capabilities: ["files"] },
       { os: "macos", kind: "sandbox", capabilities: ["build-ios"] },

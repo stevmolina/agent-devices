@@ -1,0 +1,56 @@
+# Choosing a device
+
+Run a plan first. It reads the catalog and any available capacity signals without reserving money or starting a device.
+
+```sh
+pnpm devices device_plan '{"os":"android","kind":"emulator","capabilities":["screen"],"minutes":3,"maxCents":80}'
+```
+
+This example requests an Android emulator. With the built-in Limrun rate and enough budget, its estimate is 18 US cents and its conservative reservation is 72 cents. A physical phone is a different target. A null `selected` means nothing qualifies. Read `offers[].reason` for exclusions and `explanation` for ranking and capacity assumptions.
+
+For an approved booking, pass the same target, minutes, strategy, cap and `selected.quoteId` to `device_acquire` with the task and a stable key. Use the same key and original request on a retry. The quote binds the target, credential identity, price terms, duration and any reused lease. A change that invalidates the quote requires a new plan. A quote grants no access. Calls without a quote select at booking time. `task_resume` accepts the same constraints and restores onto a fresh device for its recipe. Plan with the exact capabilities required by that step.
+
+## Eligibility and ranking
+
+- The service checks OS, kind, model, capabilities, tenant, route, privacy, availability and reservation limits before ranking. The default models remain iPhone and Android phone. `DEVICES_ROUTES` and `expectedProvider` are hard pins. Conflicting pins fail.
+- Providers can report available, unavailable, saturated or unknown capacity. Explicit unknown and saturated capacity block new bookings. Without a capacity feed, the plan says capacity is unchecked. Existing live adapters check again during acquisition. A rejected candidate can yield to another during planning. Once a booking starts, there is no automatic second create.
+- `cheapest` ranks by estimated total, then startup time, then successful start rate. `fastest` prioritizes known lower startup time, then cost. `balanced` adds one cent per 30 seconds of startup and the cost multiplied by the failure rate. Its defaults for missing measurements are 30 seconds and 50% failure. Provider ID and target break ties.
+- `private-only` confines selection to the caller’s private infrastructure and ranks it by cost. A matching owner-private target blocks implicit public fallback even when busy. A cloud pin can explicitly choose cloud outside private-only mode. The `private` runner requires `private-only` or an explicit provider pin to start. Supply an owner and an explicit rate. Private devices are hidden from other tenants. A deployment restricted to private runners remains isolated.
+- Include `task` in the plan to see whether its current lease can cover the requested time. A compatible ready lease takes priority, with no additional reservation or extension. It must still match the account and task. Active recordings, viewers, pending cleanup and in-flight work prevent reuse. A second key on a reused lease refers to the same device. Release once.
+- `minutes` is 1–15 and defaults to 5 for planning. It sets the lease deadline from booking start. Optional `idleSeconds` (0–900) adds expected billable idle time to the estimate only. It never extends a lease. Set `DEVICES_IDLE_SECONDS` to 30–900 (default 180) for automatic release. The service sweeps every 15 seconds. Successful actions refresh activity. The sweep skips busy tasks and protects recordings and live viewers from idle release. The hard deadline still applies. Older leases without activity timestamps use their original deadline until the next successful action.
+
+## Prices and spending
+
+The service rounds billable seconds up to the billing increment after applying the minimum, adds any fixed charge, then rounds up to whole USD cents. Prices checked December 13, 2026 expire March 13, 2027 UTC.
+
+- [Limrun](https://limrun.com/pricing) trial overage is 12 cents per minute for iOS simulator or active Xcode and 6 for Android emulator. Model whole minutes conservatively. Startup is inside the existing hard timeout. The reservation covers an extra minute and three possible attempts.
+- [E2B compute](https://e2b.dev/pricing) for 2 vCPUs and 8 GiB is $0.000064 per second. This estimates Agent Computer’s Linux compute only. Its reservation covers the 55-minute deadline with a 25-cent floor.
+- Free planning accounts see public estimates only. The authenticated booking path uses configured customer rates and the remaining [shared limits](deploy.md#shared-booking-limits). `maxCents` caps the whole reservation for one booking. It cannot guarantee the final invoice. The shared ledger reserves atomically at dispatch and retains the reservation after release. Full macOS VMs remain blocked under shared metering.
+
+Set `DEVICES_RATES` to a JSON object in server runtime settings. Keys use provider/OS/kind and optionally model. A model entry replaces the base entry. Example data only, with expiry in Unix milliseconds.
+
+```json
+{
+  "private/android/emulator": {
+    "source": "Example internal allocation",
+    "fixedCents": 1,
+    "centsPerMinute": 2,
+    "minimumSeconds": 60,
+    "incrementSeconds": 15,
+    "startupSeconds": 8,
+    "billStartup": true,
+    "billIdle": true,
+    "validUntil": 1804896000000
+  }
+}
+```
+
+Supply a nonsecret source label and at least one price. Zero must be explicit. Missing or expired prices block fresh bookings. Omitted expiry keeps an operator rate in force until replaced. Defaults are no minimum, one-second increments, billed startup and idle time. No known startup duration adds zero to the estimate. Per-model observed mean startup and start success are process-local. A provider can report final cents after verified release. Missing `actualCents` means no invoice data was available. The current cloud adapters do not return final charges.
+
+## Replay locally
+
+```sh
+ROUTING_PROOF=1 pnpm exec tsx --test test/routing-mcp.test.ts
+```
+
+The test uses the real local HTTP and MCP handlers with synthetic authentication, prices and devices. It needs no cloud credentials.

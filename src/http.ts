@@ -8,11 +8,11 @@ import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 const descriptions: Record<Command, string> = {
   device_plan:
-    "List configured targets and exclusions. Does not check inventory or reserve a device.",
+    "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, exclusions and USD estimates. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
   task_create: "Create a task. Reuse the same key for a retry.",
   task_status: "Read revision, next step, leases and release receipts.",
   device_acquire:
-    "Reserve a compatible device. May incur provider charges. Reuse the same key for retries.",
+    "Reuse this task’s compatible lease or book the cheapest eligible device by default. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries.",
   device_act:
     "Run one supported action. For build-ios, marker writes main.swift and studio writes Offset.swift and Seed.swift. Both take a word. On the verified studio simulator, poster-png reads the latest exported frame as base64. An iPhone or iPad simulator also takes elements, info, install-url, launch, open-url, type, press-key, scroll and record. Elements, info and record stop return base64.",
   task_checkpoint:

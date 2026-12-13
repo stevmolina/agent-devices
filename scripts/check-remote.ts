@@ -6,7 +6,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { Operations } from "../src/operations.js";
-import { Registry } from "../src/provider.js";
+import { catalogs } from "../src/catalog.js";
 import { Store, digest } from "../src/store.js";
 import { privateFleet } from "../src/private.js";
 import { http } from "../src/http.js";
@@ -32,7 +32,8 @@ const fleet = privateFleet(
   JSON.stringify({ "android.emulator": digest(token) }),
   db,
 );
-const ops = new Operations(db, () => new Registry([fleet.provider]));
+const { registry } = catalogs([fleet.provider], { DEVICES_OWNER: owner });
+const ops = new Operations(db, () => registry);
 const port = Number(process.env.PORT ?? 19438);
 const root = "http://127.0.0.1:" + port;
 const app = http(ops, {

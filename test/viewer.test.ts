@@ -155,3 +155,65 @@ test("Mac watch link pins its role and cannot use legacy taps or another session
   assert.equal((await post("/frame", { tap: [0.1, 0.2] })).status, 409);
   assert.equal(seen.length, 1);
 });
+
+test("dashboard capability only reads linked screens from authorized origins", async (t) => {
+  const ctx = fixture();
+  const { server, origin, key, watchCode } = await serveViewer(links, ctx.call);
+  t.after(() => {
+    server.close();
+  });
+  const [port, watchKey] = watchCode.split(".");
+  assert.equal(origin, "http://127.0.0.1:" + port);
+  const dashboard = "https://agent-devices.vercel.app";
+  const watch = (
+    data: object,
+    from = dashboard,
+    token = watchKey,
+    method = "POST",
+    path = "/watch",
+  ) =>
+    fetch(origin + path, {
+      method,
+      headers: {
+        origin: from,
+        "content-type": "application/json",
+        "x-watch-key": token,
+      },
+      body: method === "POST" ? JSON.stringify(data) : undefined,
+    });
+  const options = await watch({}, dashboard, watchKey, "OPTIONS");
+  assert.equal(options.status, 204);
+  assert.equal(options.headers.get("access-control-allow-origin"), dashboard);
+  assert.equal((await watch({}, "https://unrelated.example")).status, 403);
+  assert.equal((await watch({}, dashboard, key)).status, 403);
+  assert.equal((await watch({ slot: "iphone", tap: [0, 0] })).status, 400);
+  assert.equal(
+    (
+      await watch(
+        { slot: "iphone", tap: [0, 0] },
+        dashboard,
+        watchKey,
+        "POST",
+        "/WATCH/",
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await watch({ slot: "iphone" }, dashboard, watchKey, "POST", "/frame"))
+      .status,
+    403,
+  );
+  assert.deepEqual(await (await watch({})).json(), {
+    slots: ["iphone", "ipad"],
+  });
+  assert.equal(ctx.actions.length, 0);
+  const frame = await (await watch({ slot: "iphone" })).json();
+  assert.equal(frame.control, false);
+  assert.equal(frame.image, "data:image/png;base64," + base64);
+  ctx.expire();
+  assert.deepEqual(await (await watch({ slot: "ipad" })).json(), {
+    error: "LEASE_NOT_READY",
+  });
+  assert.equal(ctx.actions.length, 1);
+});

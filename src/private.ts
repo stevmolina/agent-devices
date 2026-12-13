@@ -82,6 +82,19 @@ export function privateFleet(raw: string, db: Store) {
   }
   const provider: Provider = {
     id: "private",
+    rate: () => ({
+      fixedCents: 0,
+      source: "Self-hosted runner, no provider charge",
+    }),
+    availability(target, ownAllocation) {
+      if ((online.get(name(target)) ?? 0) <= Date.now()) return "unavailable";
+      return leases().some(
+        (l) =>
+          l.allocation !== ownAllocation && name(l.target) === name(target),
+      )
+        ? "saturated"
+        : "available";
+    },
     accountTag: digest(JSON.stringify(keys)),
     targets: names.map((key) => {
       const [os, kind] = key.split(".");

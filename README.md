@@ -10,7 +10,15 @@ Run `DEVICES_URL=https://devices.mcpbox.dev pnpm devices view "$DEVICES_VIEW_LIN
 
 ## Compare screen sizes
 
-Open [Device Preview](studio/preview/index.html) from your checkout. Choose up to nine browser sizes and try the sample shop or enter a URL that allows embedding. Only the sample mirrors actions. This local preview uses your browser and does not start cloud sessions.
+Run `pnpm dev` and open [Studio](http://localhost:3000) or [QA](http://localhost:3000/qa). For a compiled local build, run `pnpm build` followed by `pnpm studio`. Both servers bind to loopback. Studio uses native browser modules and requires an HTTP server.
+
+Choose among seven browser profiles. Your selection and theme stay in this browser. The demo shop mirrors actions between screens. Embedded sites run independently and may restrict framing. The QA dashboard accepts local JSON and video files. Studio does not book devices or expose the private session endpoints.
+
+## Studio workspace
+
+Open [Dashboard](http://localhost:3000/dashboard) to create a browser-local profile. Its password unlocks encrypted project storage in this browser. Sessions use a tab-scoped key for up to eight hours. Signing out locks the current tab. Clearing site data deletes these projects. There is no password recovery, email verification, remote account or team sync. Use test data only.
+
+The dashboard manages browser profiles, saved configurations, QA imports and local limits. API keys are scoped to the browser usage function. Webhook deliveries require an explicit action and a receiver with CORS support. Members is a contact directory. Cost reports use imported numbers only. Use the authenticated CLI for private devices.
 
 ## Try Offset
 

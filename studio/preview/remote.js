@@ -1,4 +1,4 @@
-function interactiveSlots() {
+export function interactiveSlots() {
   return (
     document
       .querySelector('meta[name="interactive"]')
@@ -6,7 +6,7 @@ function interactiveSlots() {
       .filter(Boolean) || []
   );
 }
-function remoteScreen(device, view) {
+export function remoteScreen(device, view, viewKey) {
   device.stopView?.();
   const card = device.card,
     label = card.querySelector("small");

@@ -1,3 +1,5 @@
+import { example } from "./sample.js";
+import { openResult } from "./result-dialog.js";
 const $ = (id) => document.getElementById(id);
 const escapeText = (value) =>
   String(value ?? "")
@@ -6,7 +8,20 @@ const escapeText = (value) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 const statuses = ["Passed", "Failed", "Blocked", "Skipped", "Not run"];
-const marks = ["✓", "×", "!", "–", "…"];
+function symbol(index) {
+  const paths = [
+    "M5 10l3 3 7-7",
+    "M6 6l8 8m0-8-8 8",
+    "M8 6v8m4-8v8",
+    "M5 10h10",
+    "M5 10h.1m4.9 0h.1m4.9 0h.1",
+  ];
+  return (
+    '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+    paths[index] +
+    '"/></svg>'
+  );
+}
 let data = example,
   run,
   review = false,
@@ -40,12 +55,12 @@ function selectRun() {
   );
   $("source").textContent =
     (data.demo ? "Demo data" : "Completed") +
-    "  /  " +
+    "   ·   " +
     new Date(run.finishedAt).toLocaleString("en-US", {
       dateStyle: "medium",
       timeStyle: "short",
     }) +
-    "  /  " +
+    "   ·   " +
     run.duration;
   $("sessions").innerHTML = run.targets
     .map(
@@ -79,56 +94,67 @@ function render() {
   const missing = checks.filter(
     (c) => ["Passed", "Failed"].includes(c.r.status) && !videoURL(c.r),
   ).length;
-  const counts = [passed, failures.length, incomplete];
-  $("summary").innerHTML =
-    '<div class="overview"><strong>' +
-    checks.length +
-    " checks</strong><span>" +
-    apps.length +
-    " app" +
-    (apps.length === 1 ? "" : "s") +
-    " · " +
-    run.targets.length +
-    ' environments</span><div class="bar">' +
-    counts
-      .map((n, i) => '<div class="s' + i + '" style="flex:' + n + '"></div>')
-      .join("") +
-    "</div></div>" +
-    counts
-      .map(
-        (n, i) =>
-          '<div class="metric"><strong>' +
-          n +
-          '</strong><span><i class="s' +
+  $("evidence").textContent = missing
+    ? missing + " completed checks without replay."
+    : "";
+  const metrics = statuses.map((name, i) => {
+    const count = checks.filter((c) => c.r.status === name).length;
+    return count
+      ? '<span class="metric s' +
           i +
-          '"></i>' +
-          ["Passed", "Failed", "Incomplete"][i] +
-          "</span></div>",
-      )
-      .join("") +
-    '<div class="note">' +
-    (failures.length
-      ? '<button id="first">Review failure → ' +
-        escapeText(
-          failures[0].app.name +
-            " / " +
-            failures[0].test.name +
-            " / " +
-            failures[0].target.name,
-        ) +
-        "</button>"
-      : incomplete
-        ? "No failures reported. Coverage incomplete."
-        : "All checks passed.") +
-    "<span>" +
-    missing +
-    " completed checks without replay</span></div>";
-  if (failures.length) $("first").onclick = () => detail(failures[0]);
+          '">' +
+          symbol(i) +
+          "<b>" +
+          count +
+          "</b> " +
+          name +
+          "</span>"
+      : "";
+  });
+  const issue = failures[0] ?? checks.find((c) => c.r.status !== "Passed");
+  const share = ((100 * passed) / checks.length).toFixed(1).replace(/\.0$/, "");
+  const segments = statuses
+    .map((name, i) => {
+      const count = checks.filter((c) => c.r.status === name).length;
+      return count
+        ? `<i class="s${i}" style="flex:${count}" title="${count} ${name}"></i>`
+        : "";
+    })
+    .join("");
+  $("summary").innerHTML =
+    `<div class="breakdown">
+  <div class="row"><b>Pass rate</b><small>${checks.length} checks across ${run.targets.length} devices</small></div>
+  <div class="score">${share}<span>%</span></div>
+  <div class="distribution">${segments}</div>
+  <div class="legend">${metrics.join("")}</div></div>` +
+    (issue
+      ? `<button id="first" class="s${statuses.indexOf(issue.r.status)}">
+  <span class="verdict">${symbol(statuses.indexOf(issue.r.status))}${escapeText(issue.r.status)} · ${escapeText(issue.target.name)}</span>
+  <b>${escapeText(issue.test.name)}</b><span class="observed">${issue.r.status === "Failed" ? "Expected " + escapeText(issue.test.expected) + "<br>Observed " : ""}${escapeText(issue.r.actual)}</span>
+  <span class="inspect">Inspect result <span aria-hidden="true">→</span></span></button>`
+      : '<div class="clean"><b>All checks passed</b><p>Every device returned the expected result.</p></div>');
+  if (issue) {
+    const reviewButton = $("first");
+    reviewButton.onclick = (e) => detail(issue, e.currentTarget);
+    if (videoURL(issue.r)) {
+      const still = document.createElement("video");
+      still.src = videoURL(issue.r);
+      still.muted = true;
+      still.playsInline = true;
+      still.setAttribute("aria-hidden", "true");
+      still.onloadedmetadata = () => {
+        still.currentTime = issue.r.second || 0;
+      };
+      still.onerror = () => still.remove();
+      reviewButton.append(still);
+    }
+  }
+  document.dispatchEvent(new CustomEvent("run-selected", { detail: run }));
   const matrix = $("matrix");
   matrix.replaceChildren();
   for (const app of apps) {
     const group = document.createElement("section");
-    group.className = "glass group";
+    group.className = "group";
     const entries = allChecks(app);
     const list = app.cases.filter(
       (test) =>
@@ -169,11 +195,13 @@ function render() {
           s = statuses.indexOf(r.status);
         const button = document.createElement("button");
         button.className = "s" + s;
-        button.title = test.name + " · " + target.name + " · " + r.status;
+        button.title =
+          test.name + " · " + target.name + " · " + r.status + " — " + r.actual;
         button.setAttribute("aria-label", button.title);
-        button.textContent =
-          marks[s] + " " + r.status + (videoURL(r) ? "  ▷" : "");
-        button.onclick = () => detail({ app, test, target, r });
+        button.setAttribute("aria-haspopup", "dialog");
+        button.innerHTML = symbol(s);
+        if (videoURL(r)) button.classList.add("recorded");
+        button.onclick = () => detail({ app, test, target, r }, button);
         cell.append(button);
       });
     }
@@ -181,32 +209,51 @@ function render() {
   }
   if (!matrix.children.length) matrix.textContent = "All checks passed.";
 }
-function detail({ app, test, target, r }) {
+function detail({ app, test, target, r }, trigger) {
   const panel = $("content");
   const e = escapeText;
+  const status = statuses.indexOf(r.status);
+  const executed = status < 2;
   panel.innerHTML =
-    "<small>" +
-    e(app.name + " / " + run.id + " · " + run.revision) +
-    "</small><h2>" +
+    '<div class="verdict s' +
+    status +
+    '">' +
+    symbol(status) +
+    r.status +
+    "</div><small>" +
+    e(app.name + " · " + run.id + " · " + run.revision) +
+    "</small>" +
+    '<h2 id="caseTitle">' +
     e(test.name) +
     "</h2><p>" +
-    e(target.name + " · " + target.type + " · " + target.environment) +
-    '</p><div class="values"><div>Expected<b>' +
+    e(target.name + " · " + target.environment + " · " + target.type) +
+    "</p>" +
+    "<dl><div><dt>Expected</dt><dd>" +
     e(test.expected) +
-    '</b></div><div class="s' +
-    statuses.indexOf(r.status) +
-    '">' +
-    r.status +
-    "<b>" +
+    '</dd></div><div class="s' +
+    status +
+    '"><dt>' +
+    (executed ? "Observed" : "Reason") +
+    "</dt><dd>" +
     e(r.actual) +
-    "</b></div></div><h3>Steps</h3><ol>" +
+    "</dd></div></dl>" +
+    "<h3>" +
+    (executed ? "Test steps" : "Planned steps") +
+    "</h3><ol>" +
     test.steps.map((step) => "<li>" + e(step) + "</li>").join("") +
     "</ol>" +
     (r.log ? "<pre>" + e(r.log) + "</pre>" : "") +
-    '<div id="clips"></div><button class="primary" id="retry">Export retry request ↓</button>';
+    '<div id="clips"></div><button id="retry">Export retry request ↓</button>';
   const addClip = (item, res) => {
     const box = document.createElement("div");
-    box.textContent = item.id + " · " + item.revision + " · " + res.status;
+    box.innerHTML =
+      "<b>" +
+      e(item.id + " · " + item.revision) +
+      "</b><span class='s" +
+      statuses.indexOf(res.status) +
+      "'>" +
+      res.status +
+      "</span>";
     if (videoURL(res)) {
       const video = document.createElement("video");
       video.controls = !data.demo;
@@ -272,7 +319,7 @@ function detail({ app, test, target, r }) {
   if (data.demo && panel.querySelector("video"))
     $("clips").insertAdjacentHTML(
       "afterend",
-      "<p>Staged replay from local preview frames. The failure is simulated.</p>",
+      "<p>Demo replay · Simulated cart failure</p>",
     );
   $("retry").onclick = () =>
     save(
@@ -292,11 +339,8 @@ function detail({ app, test, target, r }) {
       },
       "retry.json",
     );
-  $("detail").showModal();
-  $("detail").scrollTop = 0;
+  openResult(trigger);
 }
-$("detail").onclose = () => $("content").replaceChildren();
-$("close").onclick = () => $("detail").close();
 function save(obj, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
@@ -376,6 +420,7 @@ $("file").onchange = async () => {
     );
     data = next;
     initialize();
+    document.dispatchEvent(new CustomEvent("qa-import", { detail: next }));
     $("error").hidden = true;
   } catch {
     $("error").hidden = false;
@@ -385,4 +430,9 @@ $("file").onchange = async () => {
     input.value = "";
   }
 };
-initialize();
+export function loadReport(next = example) {
+  for (const url of files.values()) URL.revokeObjectURL(url);
+  files.clear();
+  data = next && valid(next) ? next : example;
+  initialize();
+}

@@ -2,7 +2,7 @@
 
 Use the Streamable HTTP server at `https://devices.mcpbox.dev/mcp`. Sign in with
 your own WorkOS account. The hosted service uses real provider adapters.
-Planning checks the configured routes only. Paid runs require admin access and
+[Planning](routing.md) estimates cost without creating a device. Free accounts see public estimates only. Paid runs require admin access and
 explicit deployment settings. The [local service](service.md)
 still defaults to loopback with simulated devices.
 

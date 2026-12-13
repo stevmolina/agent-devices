@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import { studio, studioFiles, readStudio, studioId } from "./studio.js";
 import { appId, marker, readMarker } from "./marker.js";
 import {
@@ -12,7 +13,14 @@ import {
   type Action,
 } from "./provider.js";
 import { schemas, type Command, type Inputs } from "./schema.js";
-import { closed, Store, digest, type Lease, type Task } from "./store.js";
+import {
+  closed,
+  Store,
+  digest,
+  type Lease,
+  type LeaseAlias,
+  type Task,
+} from "./store.js";
 
 const base = { task: z.uuid(), lease: z.uuid() };
 const linked = { ...base, session: z.uuid() };
@@ -38,9 +46,23 @@ const viewRequest = z.discriminatedUnion("op", [
   }),
 ]);
 
-function receipt(l: Lease) {
+function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
-  return { lease: id, provider, target, state, until, releasedAt };
+  return {
+    lease: id,
+    key: alias?.key ?? l.key,
+    provider,
+    target,
+    state,
+    until,
+    releasedAt,
+    quoteId: alias?.quoteId ?? l.quoteId,
+    requestedQuoteId: alias ? alias.requestedQuoteId : l.requestedQuoteId,
+    estimatedCents: alias ? 0 : l.estimatedCents,
+    reservationCents: alias ? 0 : l.reservationCents,
+    actualCents: alias ? undefined : l.actualCents,
+    ...(alias ? { reused: true } : {}),
+  };
 }
 function status(t: Task) {
   return {
@@ -50,7 +72,7 @@ function status(t: Task) {
     next: t.next,
     files: t.files,
     observed: t.observed,
-    leases: t.leases.map(receipt),
+    leases: t.leases.map((l) => receipt(l)),
     inboxCalls: t.inbox.calls,
   };
 }
@@ -207,11 +229,11 @@ export class Operations {
       return {};
     });
   }
-  private busy = new Set<string>();
   constructor(
     private db: Store,
     private registry: (owner: string) => Registry,
     private catalog?: Pick<Registry, "plan">,
+    private idleTimeoutMs = 180_000,
   ) {}
   async call<K extends Command>(owner: string, name: K, raw: unknown) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
@@ -240,8 +262,33 @@ export class Operations {
       this.db.save(task);
       return status(task);
     }
-    if (!("task" in args))
-      return { offers: (this.catalog ?? this.registry(owner)).plan(args) };
+    if (args.operation === "device_plan") {
+      const { task, ...options } = args;
+      const t = task ? this.db.get(owner, task) : undefined;
+      const busy = t && this.db.busy.has(t.id);
+      const outstanding = t?.leases.some((l) => !closed(l));
+      const offers = (this.catalog ?? this.registry(owner))
+        .plan(args, {
+          ...options,
+          owner,
+          reuse: t && !busy ? this.reusable(t, args.minutes ?? 5) : undefined,
+        })
+        .map((offer) =>
+          !offer.reason && (busy || (outstanding && !offer.reuseLease))
+            ? {
+                ...offer,
+                reason: busy ? "task busy" : "lease outstanding",
+                explanation: busy
+                  ? "The task is running an operation."
+                  : "Release the existing lease before booking a new device.",
+              }
+            : offer,
+        );
+      return {
+        offers,
+        selected: offers.find((offer) => !offer.reason) ?? null,
+      };
+    }
     const t = this.db.get(owner, args.task);
     if (args.operation === "task_status") return status(t);
     if ("revision" in args) {
@@ -249,7 +296,11 @@ export class Operations {
       return { base64: data.toString("base64"), sha256: digest(data) };
     }
     return this.lock(t, async () => {
-      if ("minutes" in args) return this.book(t, args);
+      if (
+        args.operation === "device_acquire" ||
+        args.operation === "task_resume"
+      )
+        return this.book(t, args);
       requireThat("lease" in args, "INVALID_INPUT");
       if (args.operation === "device_release") {
         const l = t.leases.find((l) => l.id === args.lease);
@@ -260,59 +311,75 @@ export class Operations {
       requireThat(!l.humanPaused, "HUMAN_CONTROL");
       if ("action" in args) {
         const a = args.action;
-        if (a.type === "poster-png") {
-          requireThat(
-            t.next === "done" &&
-              l.target.os === "ios" &&
-              l.target.kind === "simulator" &&
-              l.id === t.verifiedStudioLease,
-            "NO_STUDIO",
+        return this.withActivity(t, l, async () => {
+          if (a.type === "poster-png") {
+            requireThat(
+              t.next === "done" &&
+                l.target.os === "ios" &&
+                l.target.kind === "simulator" &&
+                l.id === t.verifiedStudioLease,
+              "NO_STUDIO",
+            );
+          }
+          if (a.type === "studio") {
+            for (const [path, data] of studio(a.word))
+              await this.act(t, l, { type: "write", path, data });
+            return { text: studioFiles.join(", ") };
+          }
+          if (a.type === "record" && a.state === "start") {
+            requireThat(
+              l.target.capabilities.includes(needs(a)),
+              "UNSUPPORTED_ACTION",
+            );
+            l.recording = true;
+            this.db.save(t);
+          }
+          const result = await this.act(
+            t,
+            l,
+            a.type === "marker"
+              ? { type: "write", path: "main.swift", data: marker(a.word) }
+              : a.type === "write"
+                ? { type: "write", path: a.path, data: Buffer.from(a.text) }
+                : a,
           );
-        }
-        if (a.type === "studio") {
-          for (const [path, data] of studio(a.word))
-            await this.act(t, l, { type: "write", path, data });
-          return { text: studioFiles.join(", ") };
-        }
-        const result = await this.act(
-          t,
-          l,
-          a.type === "marker"
-            ? { type: "write", path: "main.swift", data: marker(a.word) }
-            : a.type === "write"
-              ? { type: "write", path: a.path, data: Buffer.from(a.text) }
-              : a,
-        );
-        return {
-          text: result.text,
-          exitCode: result.exitCode,
-          base64: result.data?.toString("base64"),
-        };
+          if (a.type === "record" && a.state === "stop") {
+            l.recording = false;
+            this.db.save(t);
+          }
+          return {
+            text: result.text,
+            exitCode: result.exitCode,
+            base64: result.data?.toString("base64"),
+          };
+        });
       }
       if ("include" in args) {
-        requireThat(args.ifRevision === t.revision, "STALE_REVISION");
-        requireThat(
-          args.next === "files" ||
-            (args.include.length === 1 && args.include[0] === "main.swift") ||
-            (args.include.length === studioFiles.length &&
-              studioFiles.every((name) => args.include.includes(name))),
-          "INVALID_RECIPE",
-        );
-        const files = new Map<string, Buffer>();
-        for (const path of new Set(args.include)) {
-          const { data } = await this.act(t, l, { type: "read", path });
-          files.set(path, validateSource(path, data));
-        }
-        t.word =
-          args.next === "build-ios"
-            ? files.has("main.swift")
-              ? readMarker(files.get("main.swift")!)
-              : readStudio(files)
-            : undefined;
-        t.next = args.next;
-        t.observed = undefined;
-        this.db.save(t, files);
-        return status(t);
+        return this.withActivity(t, l, async () => {
+          requireThat(args.ifRevision === t.revision, "STALE_REVISION");
+          requireThat(
+            args.next === "files" ||
+              (args.include.length === 1 && args.include[0] === "main.swift") ||
+              (args.include.length === studioFiles.length &&
+                studioFiles.every((name) => args.include.includes(name))),
+            "INVALID_RECIPE",
+          );
+          const files = new Map<string, Buffer>();
+          for (const path of new Set(args.include)) {
+            const { data } = await this.act(t, l, { type: "read", path });
+            files.set(path, validateSource(path, data));
+          }
+          t.word =
+            args.next === "build-ios"
+              ? files.has("main.swift")
+                ? readMarker(files.get("main.swift")!)
+                : readStudio(files)
+              : undefined;
+          t.next = args.next;
+          t.observed = undefined;
+          this.db.save(t, files);
+          return status(t);
+        });
       }
       requireThat(name === "inbox_read", "INVALID_INPUT");
       if (!t.inbox.allowed) return { decision: "DENIED", calls: t.inbox.calls };
@@ -329,22 +396,30 @@ export class Operations {
     message: "A" | "B",
   ) {
     const t = this.db.get(owner, task);
-    requireThat(!this.busy.has(task), "BUSY");
+    requireThat(!this.db.busy.has(task), "BUSY");
     t.inbox = { ...t.inbox, allowed, message };
     this.db.save(t);
   }
   private async lock<R>(t: Task, run: () => Promise<R>) {
-    requireThat(!this.busy.has(t.id), "BUSY");
-    this.busy.add(t.id);
+    requireThat(!this.db.busy.has(t.id), "BUSY");
+    this.db.busy.add(t.id);
     try {
       return await run();
     } finally {
-      this.busy.delete(t.id);
+      this.db.busy.delete(t.id);
     }
   }
-  private boundProvider(t: Task, l: Lease) {
+  private boundProvider(t: Task, l: Lease, cleanup = false) {
     const provider = this.registry(t.owner).get(l.provider);
     requireThat(l.accountTag === provider.accountTag, "ACCOUNT_CHANGED");
+    if (!cleanup)
+      requireThat(
+        (provider.privateOwner === undefined ||
+          provider.privateOwner === t.owner) &&
+          (l.privateOwner === undefined ||
+            l.privateOwner === provider.privateOwner),
+        "ACCOUNT_CHANGED",
+      );
     return provider;
   }
   private async act(t: Task, l: Lease, a: Action) {
@@ -353,17 +428,57 @@ export class Operations {
     ready(l);
     return result;
   }
+  private touch(t: Task, l: Lease) {
+    const saved = this.db.get(t.owner, t.id);
+    const currentLease = saved.leases.at(-1);
+    if (currentLease?.id === l.id && currentLease.state === "ready") {
+      currentLease.lastActivityAt = Date.now();
+      this.db.save(saved);
+    }
+  }
+  private async withActivity<R>(t: Task, l: Lease, run: () => Promise<R>) {
+    const result = await run();
+    this.touch(t, l);
+    return result;
+  }
+  private reusable(t: Task, minutes: number) {
+    const l = t.leases.at(-1);
+    if (
+      l?.state === "ready" &&
+      l.remote &&
+      !l.recording &&
+      !("humanPaused" in l && l.humanPaused) &&
+      !this.hasViewer(l) &&
+      l.until - Date.now() >= minutes * 60_000
+    )
+      return {
+        provider: l.provider,
+        target: l.target,
+        accountTag: l.accountTag,
+        privateOwner: l.privateOwner,
+        lease: l.id,
+      };
+  }
   private async book(
     t: Task,
     input: Inputs["device_acquire"] | Inputs["task_resume"],
   ) {
     const fingerprint = digest(JSON.stringify(input));
-    const prior = t.leases.find((l) => l.key === input.key);
-    if (prior) {
-      requireThat(prior.fingerprint === fingerprint, "KEY_CONFLICT");
-      return receipt(prior);
+    for (const l of t.leases) {
+      if (l.key === input.key) {
+        requireThat(l.fingerprint === fingerprint, "KEY_CONFLICT");
+        return receipt(l);
+      }
+      const alias = l.aliases?.find((alias) => alias.key === input.key);
+      if (alias) {
+        requireThat(alias.fingerprint === fingerprint, "KEY_CONFLICT");
+        return receipt(l, alias);
+      }
     }
-    requireThat(t.leases.every(closed), "LEASE_OUTSTANDING");
+    const reuse =
+      "ifRevision" in input ? undefined : this.reusable(t, input.minutes);
+    const outstanding = t.leases.some((l) => !closed(l));
+    requireThat(!outstanding || reuse, "LEASE_OUTSTANDING");
     let request: Target;
     const files = new Map<string, Buffer>();
     if ("ifRevision" in input) {
@@ -397,15 +512,37 @@ export class Operations {
       }
     } else request = input;
     const registry = this.registry(t.owner);
-    const { provider, target } = registry.select(request);
-    requireThat(
-      !input.expectedProvider || input.expectedProvider === provider,
-      "ROUTE_CHANGED",
-    );
-    requireThat(
-      provider !== "private" || input.expectedProvider === "private",
-      "PRIVATE_ONLY",
-    );
+    const allocation = randomUUID();
+    const options = {
+      owner: t.owner,
+      minutes: input.minutes,
+      strategy: input.strategy,
+      expectedProvider: input.expectedProvider,
+      maxCents: input.maxCents,
+      idleSeconds: input.idleSeconds,
+      quoteId: input.quoteId,
+      reuse,
+      allocation: outstanding ? undefined : allocation,
+    };
+    const selected = registry.select(request, options);
+    if (selected.reuseLease) {
+      const l = current(t, selected.reuseLease);
+      this.boundProvider(t, l);
+      requireThat(this.reusable(t, input.minutes), "LEASE_OUTSTANDING");
+      const alias = {
+        key: input.key,
+        fingerprint,
+        quoteId: selected.quoteId,
+        requestedQuoteId: input.quoteId,
+      };
+      (l.aliases ??= []).push(alias);
+      l.lastActivityAt = Date.now();
+      this.db.save(t);
+      return receipt(l, alias);
+    }
+    requireThat(!outstanding, "LEASE_OUTSTANDING");
+    const { provider, target, quoteId, estimatedCents, reservationCents } =
+      selected;
     const adapter = registry.get(provider);
     const l: Lease = {
       id: randomUUID(),
@@ -415,16 +552,56 @@ export class Operations {
       target,
       until: Date.now() + input.minutes * 60000,
       state: adapter.accountTag ? "checking" : "pending",
-      allocation: randomUUID(),
+      allocation,
       accountTag: adapter.accountTag,
+      privateOwner: adapter.privateOwner,
+      quoteId,
+      requestedQuoteId: input.quoteId,
+      estimatedCents,
+      reservationCents,
     };
     t.leases.push(l);
     this.db.save(t);
+    const started = Date.now();
+    let startupObserved = false;
+    let dispatchFailed = false;
+    let dispatchFailure: unknown;
+    const observe = (success: boolean) => {
+      startupObserved = true;
+      try {
+        adapter.observe?.(target, Date.now() - started, success);
+      } catch {
+        // A telemetry failure must not change the outcome of an allocation.
+      }
+    };
+    const validateDispatch = () => {
+      try {
+        requireThat(Date.now() < l.until, "LEASE_EXPIRED");
+        this.boundProvider(t, l);
+        const fresh = this.registry(t.owner).select(request, {
+          ...options,
+          quoteId,
+        });
+        requireThat(
+          fresh.provider === provider &&
+            !fresh.reuseLease &&
+            fresh.quoteId === quoteId,
+          "ROUTE_CHANGED",
+        );
+      } catch (e) {
+        dispatchFailed = true;
+        dispatchFailure = e;
+        throw e;
+      }
+    };
     try {
       l.remote = await adapter.acquire({
         target,
         key: l.allocation,
+        reservationCents: reservationCents ?? undefined,
+        validateDispatch,
         dispatch: () => {
+          if (!adapter.metered) validateDispatch();
           l.state = "pending";
           this.db.save(t);
         },
@@ -435,15 +612,23 @@ export class Operations {
       l.state = "cleanup";
       this.db.save(t);
       l.state = "ready";
+      l.lastActivityAt = Date.now();
       ready(l);
-      if ("ifRevision" in input) await this.restore(t, l, files);
-      else this.db.save(t);
+      observe(true);
+      if ("ifRevision" in input) {
+        await this.restore(t, l, files);
+        this.touch(t, l);
+      } else this.db.save(t);
       return receipt(l);
     } catch (e) {
       // Reload the last committed revision. Never publish in-memory changes after a failed commit.
       const saved = this.db.get(t.owner, t.id);
       const lease = saved.leases.at(-1)!;
-      if (e instanceof BookingConflict || lease.state === "checking") {
+      if (
+        e instanceof BookingConflict ||
+        lease.state === "checking" ||
+        (dispatchFailed && e === dispatchFailure)
+      ) {
         lease.state = e instanceof BookingConflict ? "conflict" : "unbooked";
         this.db.save(saved);
         if (lease.state === "unbooked" && e instanceof Fault) throw e;
@@ -451,6 +636,7 @@ export class Operations {
           lease.state === "conflict" ? "BOOKING_CONFLICT" : "PREFLIGHT_FAILED",
         );
       }
+      if (!startupObserved) observe(false);
       lease.remote ||= l.remote;
       await this.release(saved, lease);
       if (lease.state !== "released")
@@ -520,27 +706,71 @@ export class Operations {
     }
     l.state = "cleanup";
     this.db.save(t);
+    let actualCents: (() => Promise<number | undefined>) | undefined;
     try {
-      const p = this.boundProvider(t, l);
+      const p = this.boundProvider(t, l, true);
       l.remote ||= await p.reconcile?.(l.allocation);
       if (l.remote && (await p.release(l.remote))) {
         l.state = "released";
         l.releasedAt = Date.now();
+        if (p.actualCents) {
+          const remote = l.remote;
+          actualCents = () => p.actualCents!(remote);
+        }
       }
     } catch {
       /* Keep the reservation until destruction is verified. */
     }
     this.db.save(t);
+    if (actualCents) {
+      let cents: number | undefined;
+      const timeout = new AbortController();
+      try {
+        cents = await Promise.race([
+          actualCents(),
+          wait(2000, undefined, { signal: timeout.signal }),
+        ]);
+      } catch {
+        // Cost lookup is independent of verified cleanup.
+      } finally {
+        timeout.abort();
+      }
+      if (cents !== undefined && Number.isSafeInteger(cents) && cents >= 0) {
+        l.actualCents = cents;
+        this.db.save(t);
+      }
+    }
     return receipt(l);
+  }
+  private hasViewer(l: Lease) {
+    const operations: Operations & {
+      activePeers?: () => ReadonlyMap<string, string>;
+    } = this;
+    for (const allocation of operations.activePeers?.().values() ?? [])
+      if (allocation === l.allocation) return true;
+    return false;
+  }
+  private idle(l: Lease, now: number) {
+    return (
+      !l.recording &&
+      l.lastActivityAt !== undefined &&
+      now - l.lastActivityAt >= this.idleTimeoutMs &&
+      !this.hasViewer(l)
+    );
   }
   async sweep() {
     await Promise.all(
       this.db.active().map(async (t) => {
-        if (this.busy.has(t.id)) return;
+        if (this.db.busy.has(t.id)) return;
         await this.lock(t, async () => {
-          for (const l of t.leases)
-            if (!closed(l) && (l.state !== "ready" || l.until <= Date.now()))
+          for (const l of t.leases) {
+            const now = Date.now();
+            if (
+              !closed(l) &&
+              (l.state !== "ready" || l.until <= now || this.idle(l, now))
+            )
               await this.release(t, l);
+          }
         });
       }),
     );

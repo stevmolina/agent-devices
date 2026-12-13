@@ -11,7 +11,7 @@
     "devices": "dist/src/cli.js"
   },
   "scripts": {
-    "build": "tsc && mkdir -p dist/studio && cp studio/Offset.swift dist/studio/ && cp -R studio/preview dist/studio/",
+    "build": "tsc && cp studio/Offset.swift dist/studio/ && cp studio/preview/*.css studio/preview/*.html studio/preview/vercel.json dist/studio/preview/ && cp -R studio/preview/assets dist/studio/preview/",
     "test": "tsx --test test/*.test.ts examples/*.test.mjs",
     "start": "tsx src/start.ts",
     "devices": "tsx src/cli.ts",
@@ -20,7 +20,9 @@
     "qa": "tsx src/qa/cli.ts",
     "qa:mcp": "tsx src/qa/mcp.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "check": "tsc --noEmit && pnpm test"
+    "check": "tsc --noEmit && pnpm test",
+    "dev": "tsx watch src/studio-server.ts",
+    "studio": "node dist/src/studio-server.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

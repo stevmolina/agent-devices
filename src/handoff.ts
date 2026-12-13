@@ -22,19 +22,21 @@ export async function handoff(
       capabilities: ["install", "inspect", "screen"],
     },
   ];
-  const providers: string[] = [];
+  const choices: ({ provider: string; quoteId?: string } | null)[] = [];
   for (const target of targets) {
-    const { offers } = await call("device_plan", target);
+    const plan = await call("device_plan", target);
+    const { offers } = plan;
     const selected =
-      Array.isArray(offers) && offers.find((o) => o.reason === null);
-    requireThat(selected, "UNSUPPORTED_TARGET");
-    providers.push(selected.provider);
+      "selected" in plan
+        ? plan.selected
+        : Array.isArray(offers) && offers.find((o) => o.reason === null);
+    choices.push(selected || null);
     requireThat(
-      allowCharges || selected.provider === "fixture",
+      allowCharges || !selected || selected.provider === "fixture",
       "Live bookings require --allow-charges",
     );
   }
-  const { task } = await call("task_create", {
+  const { task, leases } = await call("task_create", {
     goal:
       (recipe === "studio" ? "Open Offset with " : "Show ") +
       word +
@@ -45,11 +47,25 @@ export async function handoff(
   const status = () => call("task_status", { task });
   for (let i = 0; i < 3; i++) {
     // Replay just our own operation key after a disconnect, never release a different lease.
+    const step = "step-" + i;
+    const saved = Array.isArray(leases)
+      ? leases.find((l) => l.key === step)
+      : undefined;
+    // A prior reservation may have consumed the remaining budget.
+    // Always permit recovery of that step before checking new bookings.
+    if (!saved)
+      requireThat(choices.slice(i).every(Boolean), "UNSUPPORTED_TARGET");
+    const expectedProvider = saved?.provider ?? choices[i]!.provider;
+    requireThat(
+      allowCharges || expectedProvider === "fixture",
+      "Live bookings require --allow-charges",
+    );
     const args = {
       task,
-      key: "step-" + i,
+      key: step,
       minutes: 5,
-      expectedProvider: providers[i],
+      expectedProvider,
+      quoteId: saved ? saved.requestedQuoteId : choices[i]!.quoteId,
     };
     const booked =
       i === 0
@@ -80,7 +96,7 @@ export async function handoff(
       if (
         i === 2 &&
         recipe === "studio" &&
-        providers[i] === "limrun" &&
+        expectedProvider === "limrun" &&
         tryStudio
       ) {
         // No new booking or extension. Leave time to request verified release.

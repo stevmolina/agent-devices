@@ -1,10 +1,10 @@
 import { privateFleet } from "./private.js";
 import { googlePipes } from "./google.js";
-import { z } from "zod";
+import { catalogs } from "./catalog.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Budget } from "./budget.js";
-import { metered, alertSender } from "./spending.js";
+import { alertSender } from "./spending.js";
 import { workOS } from "./auth.js";
 import { computer } from "./computer.js";
 import { serverConfig } from "./config.js";
@@ -12,7 +12,7 @@ import { http } from "./http.js";
 import { installedLimrun } from "./limrun.js";
 import { offline } from "./offline.js";
 import { Operations } from "./operations.js";
-import { Fault, Registry, requireThat, type Provider } from "./provider.js";
+import { Fault, requireThat, type Provider } from "./provider.js";
 import { Store, digest } from "./store.js";
 
 async function main() {
@@ -88,11 +88,10 @@ async function main() {
     void deliver();
     setInterval(deliver, 30_000).unref();
   }
-  const registry = new Registry(
-    budget ? providers.map((provider) => metered(provider, budget)) : providers,
-    z
-      .record(z.string(), z.string().min(1))
-      .parse(JSON.parse(env.DEVICES_ROUTES ?? "{}")),
+  const { registry, publicCatalog, idleTimeoutMs } = catalogs(
+    providers,
+    env,
+    budget,
   );
 
   const ops = new Operations(
@@ -104,13 +103,14 @@ async function main() {
       return registry;
     },
     registry,
+    idleTimeoutMs,
   );
   const restrictedOps = new Operations(
     db,
     () => {
       throw new Fault("PROVIDER_UNAVAILABLE");
     },
-    registry,
+    publicCatalog,
   );
   const app = http(ops, {
     fleet,

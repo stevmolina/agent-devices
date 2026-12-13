@@ -1,6 +1,8 @@
-const liveMode = location.pathname === "/live";
+import { interactiveSlots, remoteScreen } from "./remote.js";
+import { get } from "./ui.js";
+export const liveMode = location.pathname === "/live";
 let viewKey;
-function setupViewer() {
+export function setupViewer() {
   viewKey = location.hash.slice(1) || sessionStorage.getItem("viewKey");
   if (viewKey) sessionStorage.setItem("viewKey", viewKey);
   history.replaceState(null, "", "/live");
@@ -19,9 +21,9 @@ function setupViewer() {
     "Frames represent device families. Check the session label for the actual environment. A tap goes to the linked session only when control is enabled. Hiding a device or closing this page does not release it.";
   get("help").append(p);
 }
-function mountScreen(device, view) {
+export function mountScreen(device, view) {
   if (interactiveSlots().includes(device.model))
-    return remoteScreen(device, view);
+    return remoteScreen(device, view, viewKey);
   device.stopView?.();
   const card = device.card;
   const label = card.querySelector("small");

@@ -105,4 +105,7 @@ function exampleRun(fixed) {
     ],
   };
 }
-const example = { demo: true, runs: [exampleRun(false), exampleRun(true)] };
+export const example = {
+  demo: true,
+  runs: [exampleRun(false), exampleRun(true)],
+};

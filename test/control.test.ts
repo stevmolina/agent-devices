@@ -1,3 +1,4 @@
+import { catalogs } from "../src/catalog.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -21,6 +22,7 @@ test("owner, watch, direct frames, exclusive control, old grant and expiry", asy
   const actions: string[] = [];
   const p: Provider = {
     id: "test",
+    rate: () => ({ fixedCents: 0, source: "Test fixture" }),
     targets: [target],
     async acquire() {
       return "opaque";
@@ -148,7 +150,8 @@ test("private routes fail closed, bind runner identity and require a matching ch
   });
   const device = "android.emulator";
   const fleet = privateFleet(JSON.stringify({ [device]: digest("test") }), db);
-  const ops = new Operations(db, () => new Registry([fleet.provider]));
+  const { registry } = catalogs([fleet.provider], { DEVICES_OWNER: "x" });
+  const ops = new Operations(db, () => registry);
   const poll = (extra = {}) =>
     fleet.poll("Bearer test", { device, ...extra }, ops.activePeers());
   assert.throws(() => poll({ device: "android.physical" }));
