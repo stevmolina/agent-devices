@@ -135,6 +135,8 @@ async def run(device, target, url, token, network):
                     if reply:
                         body["reply"] = reply
                     r = await client.post(url + "/runner", json=body)
+                    if r.status_code == 413 and reply:
+                        reply = {"id": reply["id"], "ok": False}
                     r.raise_for_status()
                     state = r.json()
                     reply = None
@@ -147,7 +149,8 @@ async def run(device, target, url, token, network):
                         reply = {"id": cmd["id"], "ok": False}
                         try:
                             value = await execute(cmd)
-                            reply.update(ok=True, value=value)
+                            if len(value) <= 11 * 1024 * 1024:
+                                reply.update(ok=True, value=value)
                         except Exception:
                             print("Device request failed", flush=True)
                     else:

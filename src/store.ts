@@ -24,6 +24,7 @@ export type Lease = {
     | "cleanup"
     | "released";
   releasedAt?: number;
+  humanPaused?: boolean;
 };
 export function closed(l: Lease) {
   return (

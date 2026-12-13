@@ -68,7 +68,7 @@ class Device:
                     "enter": 66,
                     "backspace": 67,
                     "tab": 61,
-                    "escape": 111,
+                    "escape": 4,
                     "left": 21,
                     "up": 19,
                     "down": 20,

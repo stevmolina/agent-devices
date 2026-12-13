@@ -115,3 +115,43 @@ test("private loopback viewer isolates browser from service credentials", async 
   );
   assert.ok(text.includes(base64));
 });
+
+test("Mac watch link pins its role and cannot use legacy taps or another session", async (t) => {
+  const session = randomUUID();
+  const seen: object[] = [];
+  const { server, origin, key } = await serveViewer(
+    { mac: { ...phone, role: "watch" } },
+    async () => assert.fail(),
+    async (input) => {
+      seen.push(input);
+      return { session, target: { os: "macos", kind: "vm" } };
+    },
+  );
+  t.after(() => {
+    server.close();
+  });
+  const post = (path: string, body: object) =>
+    fetch(origin + path, {
+      method: "POST",
+      headers: {
+        origin,
+        "x-view-key": key,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ slot: "mac", ...body }),
+    });
+  assert.equal(
+    (await post("/remote", { op: "open", role: "control" })).status,
+    200,
+  );
+  assert.deepEqual(seen, [
+    { task: phone.task, lease: phone.lease, role: "watch", op: "open" },
+  ]);
+  assert.equal((await post("/remote", { session, op: "take" })).status, 403);
+  assert.equal(
+    (await post("/remote", { session: randomUUID(), op: "frame" })).status,
+    403,
+  );
+  assert.equal((await post("/frame", { tap: [0.1, 0.2] })).status, 409);
+  assert.equal(seen.length, 1);
+});

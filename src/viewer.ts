@@ -79,7 +79,10 @@ export function linkedScreens(raw: unknown, call: Call) {
     );
     requireThat(capabilities.includes("screen"), "NO_SCREEN");
     const control =
-      !links[key]!.role && !!touch && capabilities.includes("tap");
+      !["macos", "android"].includes(os) &&
+      !links[key]!.role &&
+      !!touch &&
+      capabilities.includes("tap");
     if (tap) {
       requireThat(control && touch, "READ_ONLY");
       await call("device_act", {
@@ -122,7 +125,9 @@ export async function serveViewer(
   const links = bindings.parse(raw);
   const interactive = Object.entries(links)
     .filter(
-      ([slot, l]) => l.role && ["mac", "pixel", "galaxy", "tab"].includes(slot),
+      ([slot, l]) =>
+        (remote || l.role || l.touch) &&
+        ["mac", "pixel", "galaxy", "tab"].includes(slot),
     )
     .map(([slot]) => slot);
   const sessions = new Map<string, string>();
@@ -167,7 +172,11 @@ export async function serveViewer(
     try {
       const { slot, ...input } = req.body;
       requireThat(interactive.includes(slot), "DENIED");
-      const { task, lease, role } = links[slot as keyof typeof slots]!;
+      const {
+        task,
+        lease,
+        role = links[slot as keyof typeof slots]!.touch ? "control" : "watch",
+      } = links[slot as keyof typeof slots]!;
       if (input.op === "open") {
         const result = await remote({ task, lease, role, op: "open" });
         const [os, , profile] = slots[slot as keyof typeof slots];

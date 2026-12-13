@@ -83,6 +83,14 @@ test("owner, watch, direct frames, exclusive control, old grant and expiry", asy
   await view(a.session, "take");
   await assert.rejects(view(a.session, "input", input));
   await view(a.session, "close");
+  await assert.rejects(agent(), /HUMAN_CONTROL/);
+  const restarted = new Operations(db, () => new Registry([p]));
+  await assert.rejects(
+    restarted.call(owner, "device_act", { ...link, action }),
+    /HUMAN_CONTROL/,
+  );
+  const again = (await view(b.session, "take")) as any;
+  await view(b.session, "resume", { epoch: again.epoch });
   await agent();
   assert.deepEqual(actions, ["tap", "tap", "tap"]);
   const app = http(ops, {

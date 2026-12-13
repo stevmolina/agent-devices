@@ -1,4 +1,19 @@
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { studio, studioFiles, readStudio, studioId } from "./studio.js";
+import { appId, marker, readMarker } from "./marker.js";
+import {
+  Fault,
+  BookingConflict,
+  Registry,
+  needs,
+  requireThat,
+  type Target,
+  type Action,
+} from "./provider.js";
+import { schemas, type Command, type Inputs } from "./schema.js";
+import { closed, Store, digest, type Lease, type Task } from "./store.js";
+
 const base = { task: z.uuid(), lease: z.uuid() };
 const linked = { ...base, session: z.uuid() };
 const viewRequest = z.discriminatedUnion("op", [
@@ -22,20 +37,6 @@ const viewRequest = z.discriminatedUnion("op", [
     action: z.unknown(),
   }),
 ]);
-import { randomUUID } from "node:crypto";
-import { studio, studioFiles, readStudio, studioId } from "./studio.js";
-import { appId, marker, readMarker } from "./marker.js";
-import {
-  Fault,
-  BookingConflict,
-  Registry,
-  needs,
-  requireThat,
-  type Target,
-  type Action,
-} from "./provider.js";
-import { schemas, type Command, type Inputs } from "./schema.js";
-import { closed, Store, digest, type Lease, type Task } from "./store.js";
 
 function receipt(l: Lease) {
   const { id, provider, target, state, until, releasedAt } = l;
@@ -137,6 +138,7 @@ export class Operations {
         target: l.target,
         provider: p.id,
         rtc: !!p.connect,
+        paused: !!l.humanPaused,
       };
     }
     const s = this.viewers.get(q.session);
@@ -150,7 +152,11 @@ export class Operations {
     }
     if (q.op === "beat") {
       s.expires = Math.min(l.until, Date.now() + 12000);
-      return { held: !!this.controller(l.id), mine: !!s.epoch };
+      return {
+        held: !!this.controller(l.id),
+        mine: !!s.epoch,
+        paused: !!l.humanPaused,
+      };
     }
     if (q.op === "offer") {
       requireThat(p.connect, "UNSUPPORTED_TARGET");
@@ -170,11 +176,15 @@ export class Operations {
     return this.lock(t, async () => {
       if (q.op === "take") {
         requireThat(!this.controller(l.id), "BUSY");
+        l.humanPaused = true;
+        this.db.save(t);
         s.epoch = randomUUID();
         return { epoch: s.epoch };
       }
       requireThat("epoch" in q && q.epoch === s.epoch && s.epoch, "DENIED");
       if (q.op === "resume") {
+        delete l.humanPaused;
+        this.db.save(t);
         delete s.epoch;
         return {};
       }
@@ -247,7 +257,7 @@ export class Operations {
         return this.release(t, l);
       }
       const l = current(t, args.lease);
-      requireThat(!this.controller(l.id), "HUMAN_CONTROL");
+      requireThat(!l.humanPaused, "HUMAN_CONTROL");
       if ("action" in args) {
         const a = args.action;
         if (a.type === "poster-png") {

@@ -55,9 +55,10 @@ async function main() {
   const db = new Store(
     resolve(dataDir, live ? "live" : "fixture", digest(issuer)),
   );
-  const fleet = env.DEVICES_PRIVATE_RUNNERS
-    ? privateFleet(env.DEVICES_PRIVATE_RUNNERS, db)
-    : undefined;
+  const fleet =
+    env.DEVICES_PRIVATE_RUNNERS !== undefined
+      ? privateFleet(env.DEVICES_PRIVATE_RUNNERS, db)
+      : undefined;
   if (fleet) {
     requireThat(
       live &&

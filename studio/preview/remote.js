@@ -33,7 +33,8 @@ function remoteScreen(device, view) {
     video,
     beat,
     expiry,
-    draw,
+    stale,
+    paused = false,
     active = true,
     rec,
     url,
@@ -61,7 +62,7 @@ function remoteScreen(device, view) {
     epoch = null;
     clearInterval(beat);
     clearTimeout(expiry);
-    cancelAnimationFrame(draw);
+    clearTimeout(stale);
     if (rec?.state === "recording") rec.stop();
     pc?.close();
     if (video) video.srcObject = null;
@@ -82,7 +83,13 @@ function remoteScreen(device, view) {
     label.textContent =
       description +
       " · " +
-      (epoch ? "You control" : held ? "Watching" : "Agent active");
+      (epoch
+        ? "You control"
+        : held
+          ? "Watching"
+          : paused
+            ? "Agent paused"
+            : "Agent active");
     take.disabled = !ready || !!(held && !epoch);
     take.textContent = epoch ? "Resume agent" : "Take control";
     canvas.style.touchAction = epoch ? "none" : "auto";
@@ -93,6 +100,7 @@ function remoteScreen(device, view) {
     try {
       if (epoch) {
         await post("resume", { epoch });
+        paused = false;
         epoch = null;
       } else {
         epoch = (await post("take")).epoch;
@@ -233,6 +241,7 @@ function remoteScreen(device, view) {
     const data = await post("open");
     session = data.session;
     if (!active) return post("close");
+    paused = data.paused;
     description = [data.provider, data.target.os, data.target.kind].join(" · ");
     take.hidden = !data.control;
     update(false);
@@ -247,6 +256,7 @@ function remoteScreen(device, view) {
           b = await post("beat");
         if (!active || epoch !== grant) return;
         if (!b.mine) epoch = null;
+        paused = b.paused;
         update(b.held);
       } catch {
         stop();
@@ -285,9 +295,12 @@ function remoteScreen(device, view) {
         if (!active) return;
         if (video.readyState >= 2 && dc.readyState === "open")
           paint(video, video.videoWidth, video.videoHeight);
-        draw = requestAnimationFrame(frame);
+        clearTimeout(stale);
+        stale = setTimeout(() => stop("Video stalled"), 6000);
+        video.requestVideoFrameCallback(frame);
       }
-      frame();
+      track.onended = end;
+      video.requestVideoFrameCallback(frame);
     };
     await pc.setLocalDescription(await pc.createOffer());
     if (pc.iceGatheringState !== "complete")

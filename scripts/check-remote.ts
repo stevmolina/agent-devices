@@ -58,7 +58,7 @@ try {
     key: "check",
     goal: "isolated",
   })) as any;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 50; i++) {
     await wait(500);
     try {
       const { lease } = (await ops.call(owner, "device_acquire", {
@@ -125,6 +125,7 @@ try {
       action: { type: "press-key", key: "escape" },
     });
   await assert.rejects(agent(), /HUMAN_CONTROL/);
+  console.log("Agent input rejected during takeover");
   await wait(1100);
   const box = (await canvas.boundingBox())!;
   const x = box.x + box.width * 0.5,
@@ -145,6 +146,7 @@ try {
   await page.getByText("Resume agent", { exact: true }).click();
   await page.getByText("Take control", { exact: true }).waitFor();
   await agent();
+  console.log("Agent input accepted after resume");
   await wait(1400);
   await shot("resumed");
   await page.getByText("Stop recording").click();

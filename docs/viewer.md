@@ -22,7 +22,7 @@ Open the private loopback URL printed in the terminal. Treat it as a temporary k
 
 Frames are visual labels. The backend reports a device family, without guaranteeing a particular retail model. Each visible screen requests a fresh PNG or JPEG three seconds after the last response. The viewer checks the latest lease, expiry, OS, model, kind and capabilities. A changed lease requires a new link. A missing or invalid frame never displays the sample store. Local fixture frames are text and will be rejected.
 
-The default is read-only. To enable single taps on a capable lease, add a touch array to its binding, for example "touch":[393,852]. Use the provider's actual tap coordinate dimensions in the current orientation. Restart with updated dimensions after rotation. Letterboxing is excluded. Keyboard input, dragging and continuous streaming are outside this viewer.
+The default is read-only. To enable single taps on a capable lease, add a touch array to its binding, for example "touch":[393,852]. Use the provider's actual tap coordinate dimensions in the current orientation. Restart with updated dimensions after rotation. Letterboxing is excluded. For Mac and Android, follow the [interactive viewer guide](remote.md). These frames now use explicit takeover, keyboard, gestures and private replay. The three-second refresh above describes the other frames.
 
 ## Pull requests
 
