@@ -58,7 +58,14 @@ export function http(
       requireThat(!shared, "UNAUTHORIZED");
       return { subject, role: "owner" };
     }
-    if (subject === config.allowedOwner) return { subject, role: "owner" };
+    // In public mode the verified list is authoritative, including for the
+    // provider owner. Removing an address must revoke admin on the next call.
+    if (
+      subject === config.allowedOwner &&
+      !config.publicAccess &&
+      !config.adminEmails?.size
+    )
+      return { subject, role: "owner" };
     requireThat(shared && config.allowedOwner.trim(), "UNAUTHORIZED");
     const email = await verifiedEmail(config.issuer, token, subject);
     if (config.adminEmails?.has(email)) return { subject, role: "admin" };

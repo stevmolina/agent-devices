@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Budget } from "./budget.js";
 import { metered, alertSender } from "./spending.js";
@@ -53,13 +54,16 @@ async function main() {
     if (env.LIM_API_KEY)
       providers.push((await import("./limrun.js")).limrun(env.LIM_API_KEY));
   } else providers.push(offline());
-  const shared = live && (publicAccess || adminEmails.size > 0);
-  const budget = shared
-    ? new Budget(resolve(dataDir, "spending.sqlite"))
-    : undefined;
-  if (budget && allowBookings) {
-    requireThat(env.DEVICES_SPENDING_WEBHOOK, "Missing spending webhook");
-    const deliver = alertSender(budget, env.DEVICES_SPENDING_WEBHOOK);
+  // A rollback to private access must not reset the budget, prevent cleanup
+  // of an existing admin's lease or strand an undelivered notice.
+  const file = resolve(dataDir, "spending.sqlite");
+  const budget =
+    live && (publicAccess || adminEmails.size > 0 || existsSync(file))
+      ? new Budget(file)
+      : undefined;
+  const webhook = env.DEVICES_SPENDING_WEBHOOK;
+  if (budget && webhook) {
+    const deliver = alertSender(budget, webhook);
     void deliver();
     setInterval(deliver, 30_000).unref();
   }
@@ -100,7 +104,7 @@ async function main() {
     teamEmails,
     adminEmails,
     publicAccess,
-    allowBookings,
+    allowBookings: allowBookings && (!budget || !!webhook),
     revision,
   });
   const sweep = () =>

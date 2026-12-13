@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -286,6 +288,13 @@ test("public tasks are private, four admins share one spending limit across REST
     (await post("one", "device_plan", linux)).spending.daily.warnings,
     [50, 80],
   );
+  const cli = await promisify(execFile)(
+    process.execPath,
+    ["--import", "tsx", "src/cli.ts", "device_plan", JSON.stringify(linux)],
+    { env: { ...process.env, DEVICES_URL: base, DEVICES_TOKEN: "one" } },
+  );
+  assert.match(cli.stderr, /Spending alert.*daily.*10.00/);
+  assert.equal(JSON.parse(cli.stdout).spending.daily.remainingCents, 0);
   config.adminEmails.delete("two@example.org");
   assert.equal((await client.listTools()).tools.length, 3);
   assert.equal(
@@ -297,4 +306,9 @@ test("public tasks are private, four admins share one spending limit across REST
     (await post("owner", "device_acquire", args)).error,
     "BOOKINGS_DISABLED",
   );
+  config.adminEmails.delete("owner@example.org");
+  assert.deepEqual(await post("owner", "device_acquire", args), {
+    error: "TEAM_ACCESS_RESTRICTED",
+  });
+  assert.equal((await post("owner", "device_plan", linux)).spending, undefined);
 });

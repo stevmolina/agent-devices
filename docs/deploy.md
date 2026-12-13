@@ -30,8 +30,9 @@ runtime settings. Change permissions by redeploying. Never share an account.
 - `DEVICES_ADMIN_EMAILS` grants the full MCP and CLI toolset to exact addresses.
   Admins can use the configured provider accounts when spending is enabled.
   They cannot read one another's tasks, billing credentials or private files.
-  All sign-ins require a signed token for this service. On each non-owner
-  request WorkOS UserInfo must confirm a matching subject and verified email.
+  In public mode, include the owner address too. All sign-ins require a signed
+  token for this service. Every public request requires matching WorkOS
+  UserInfo with a verified email, including for the owner.
 
 ## Shared booking limits
 
