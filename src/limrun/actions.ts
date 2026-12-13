@@ -374,6 +374,8 @@ export async function act(
     case "type":
     case "press-key":
     case "scroll":
+      if (platform === "android" && action.type === "type")
+        return android(call, file, lease, action);
       if (platform === "ios") return automate(call, file, action);
       if (platform !== "android" && platform !== "macos") throw Error();
       if (platform === "android" && action.type === "type")

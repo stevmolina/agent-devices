@@ -379,3 +379,50 @@ test("two tasks cannot both take the last reservation during concurrent prefligh
     /SPENDING_LIMIT_REACHED/,
   );
 });
+
+test("Android failed or repeated recording starts never suppress idle cleanup", async (t) => {
+  const p = offline();
+  const target: Target = {
+    os: "android",
+    kind: "emulator",
+    capabilities: ["record"],
+  };
+  p.targets = [target];
+  const { db, operations } = setup(t, p, 1000);
+  const ops = operations();
+  let starts = 0;
+  p.act = async (_, action) => {
+    if (action.type === "record" && action.state === "start" && ++starts === 1)
+      throw Error("start failed");
+    return {};
+  };
+  for (const key of ["failed", "completed"]) {
+    const task = await create(ops, key);
+    const booked = await ops.call(owner, "device_acquire", {
+      task,
+      key,
+      minutes: 2,
+      ...target,
+    });
+    assert("lease" in booked);
+    const record = (state: "start" | "stop") =>
+      ops.call(owner, "device_act", {
+        task,
+        lease: booked.lease,
+        action: { type: "record", state },
+      });
+    if (key === "failed") await assert.rejects(record("start"), /start failed/);
+    else {
+      await record("start");
+      await record("stop");
+    }
+    await assert.rejects(record("start"), /RECORDING_ALREADY_ATTEMPTED/);
+    const saved = db.get(owner, task);
+    assert.equal(saved.leases[0].recording, false);
+    saved.leases[0].lastActivityAt = Date.now() - 1500;
+    db.save(saved);
+    await operations().sweep();
+    assert.equal(db.get(owner, task).leases[0].state, "released");
+  }
+  assert.equal(starts, 2);
+});

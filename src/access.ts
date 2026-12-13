@@ -9,6 +9,7 @@ export type Caller = {
 };
 const free = new Set<Command>(["device_plan", "task_create", "task_status"]);
 const execution = new Set<Command>([
+  "task_run",
   "device_acquire",
   "task_resume",
   "device_release",
@@ -67,6 +68,10 @@ export function guidance(
   )
     return step(
       "Wait for shared budget to reset. Check task_status before retrying with a new booking key.",
+    );
+  if (error === "CHARGES_NOT_ALLOWED")
+    return step(
+      "Check device_plan and obtain spending approval before setting allowCharges on task_run.",
     );
   if (error === "MEMBER_LEASE_OUTSTANDING")
     return step("Call device_release on your other task and confirm released.");

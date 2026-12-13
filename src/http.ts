@@ -5,18 +5,21 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { verifiedEmail } from "./auth.js";
 import { Fault, requireThat } from "./provider.js";
+import { guided } from "./guided.js";
 import { schemas, type Command } from "./schema.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 const descriptions: Record<Command, string> = {
   device_plan:
     "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, exclusions and USD estimates. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
+  task_run:
+    "Plan and run 1–8 steps on a new task, then verify release. Use a unique key. Live runs require explicit allowCharges. Set maxCents to cap the reservation. Only completed means success.",
   task_create: "Create a task. Reuse the same key for a retry.",
   task_status: "Read revision, next step, leases and release receipts.",
   device_acquire:
     "Reuse this task’s compatible lease or book the cheapest eligible device by default. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries.",
   device_act:
-    "Run one supported action. For build-ios, marker writes main.swift and studio writes Offset.swift and Seed.swift. Both take a word. On the verified studio simulator, poster-png reads the latest exported frame as base64. An iPhone or iPad simulator also takes elements, info, install-url, launch, open-url, type, press-key, scroll and record. Elements, info and record stop return base64.",
+    "Run one supported action. For build-ios, marker writes main.swift and studio writes Offset.swift and Seed.swift. Both take a word. On the verified studio simulator, poster-png reads the latest exported frame as base64. An iPhone or iPad simulator also takes elements, info, install-url, launch, open-url, type, press-key, scroll and record. Elements, info and record stop return base64. On Android check input for type on a focused field and record for start and stop on the same lease. Stop returns a base64 MP4 up to 64 MiB. Use test data only.",
   task_checkpoint:
     "Save the listed source files at the current revision. For build-ios include main.swift alone or Offset.swift and Seed.swift together.",
   task_resume:
@@ -28,7 +31,7 @@ const descriptions: Record<Command, string> = {
 const safe = (e: unknown) =>
   e instanceof Fault ? e.message : "OPERATION_FAILED";
 const booksDevice = (name: Command) =>
-  name === "device_acquire" || name === "task_resume";
+  name === "device_acquire" || name === "task_resume" || name === "task_run";
 
 export function http(
   ops: Operations,
@@ -123,8 +126,20 @@ export function http(
       ? guidance(caller, bookingsDisabled("device_acquire"), {}, safe(e))
       : {}),
   });
-  const dispatch = async (caller: Caller, name: Command, args: unknown) => {
+  const dispatch = async (
+    caller: Caller,
+    name: Command,
+    args: unknown,
+    freshOnly: boolean,
+  ): Promise<Record<string, unknown>> => {
     requireThat(permitted(caller, name), "TEAM_ACCESS_RESTRICTED");
+    const run =
+      name === "task_run" ? schemas.task_run.safeParse(args) : undefined;
+    if (run) {
+      requireThat(run.success, "INVALID_INPUT");
+      const prior = ops.priorRun(caller.subject, run.data);
+      if (prior) return { ...prior, ...spending(caller) };
+    }
     requireThat(!bookingsDisabled(name), "BOOKINGS_DISABLED");
     if (!privileged(caller) && name === "task_create" && config.checkFreeTask) {
       const input = schemas.task_create.safeParse(args);
@@ -137,12 +152,25 @@ export function http(
         throw new Fault("BUDGET_UNAVAILABLE");
       }
     }
+    if (run?.success) {
+      const result = await guided(
+        (op, body) => call(caller, op, body, op === "device_acquire"),
+        run.data,
+      );
+      return { ...result, ...spending(caller) };
+    }
     const service = !permitted(caller, "device_act")
       ? (config.restrictedOps ?? ops)
       : ops;
     const member =
       caller.role === "member" ? { budget: config.budget } : undefined;
-    const result = await service.call(caller.subject, name, args, member);
+    const result = await service.call(
+      caller.subject,
+      name,
+      args,
+      member,
+      freshOnly,
+    );
     if (member && "offers" in result && result.offers) {
       const request = schemas.device_plan.parse(args);
       result.offers = result.offers.map((o) => ({
@@ -165,11 +193,16 @@ export function http(
         : {};
     return { ...result, ...spending(caller), ...advice };
   };
-  const call = async (caller: Caller, name: Command, args: unknown) => {
+  const call = async (
+    caller: Caller,
+    name: Command,
+    args: unknown,
+    freshOnly = false,
+  ) => {
     let outcome = "OK";
     try {
-      const result = await dispatch(caller, name, args);
-      if ("state" in result) outcome = result.state;
+      const result = await dispatch(caller, name, args, freshOnly);
+      if (typeof result.state === "string") outcome = result.state;
       return result;
     } catch (e) {
       outcome = safe(e);
@@ -358,6 +391,9 @@ export function http(
                 { type: "text" as const, text: JSON.stringify(result) },
               ],
               structuredContent: { ...result },
+              ...(name === "task_run" && result.state !== "completed"
+                ? { isError: true }
+                : {}),
             };
           } catch (e) {
             const content = [{ type: "text" as const, text: safe(e) }];

@@ -42,15 +42,7 @@ const defaults = {
     os: "android",
     model: "phone",
     kind: "emulator",
-    capabilities: [
-      "exec",
-      "files",
-      "install",
-      "screen",
-      "inspect",
-      "tap",
-      "input",
-    ],
+    capabilities: ["exec", "files", "install", "screen", "inspect", "tap"],
   },
   macos: {
     os: "macos",
@@ -273,10 +265,7 @@ export function limrun(
           platform === "android" && options?.actions
             ? {
                 ...target,
-                capabilities: [
-                  ...target.capabilities.filter((c) => c !== "input"),
-                  ...options.actions,
-                ],
+                capabilities: [...target.capabilities, ...options.actions],
               }
             : target,
       })),
