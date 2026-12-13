@@ -1,0 +1,133 @@
+{
+  "id": "search-keeps-position",
+  "appId": "t3code",
+  "title": "La lista mantiene su posici\u00f3n al borrar la b\u00fasqueda",
+  "goal": "Volver al mismo chat despu\u00e9s de una b\u00fasqueda sin resultados.",
+  "data": {
+    "pairing": ""
+  },
+  "steps": [
+    {
+      "id": "open-list",
+      "title": "Abrir la lista"
+    },
+    {
+      "id": "scroll-list",
+      "title": "Desplazarse hasta Chat 20"
+    },
+    {
+      "id": "search-no-matches",
+      "title": "Buscar un texto sin resultados"
+    },
+    {
+      "id": "clear-search",
+      "title": "Borrar la b\u00fasqueda"
+    }
+  ],
+  "checks": [
+    {
+      "id": "first-thread",
+      "title": "Primer chat visible",
+      "afterStep": "clear-search",
+      "expected": "Chat 20"
+    }
+  ],
+  "recipes": {
+    "android": {
+      "steps": {
+        "open-list": [
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "label",
+              "value": "Add environment",
+              "exact": false
+            },
+            "state": "visible",
+            "timeoutMs": 30000
+          },
+          {
+            "type": "goto",
+            "path": "${data.pairing}"
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "label",
+              "value": "Chat 00",
+              "exact": false
+            },
+            "state": "visible",
+            "timeoutMs": 30000
+          }
+        ],
+        "scroll-list": [
+          {
+            "type": "scroll",
+            "direction": "down",
+            "screens": 2
+          }
+        ],
+        "search-no-matches": [
+          {
+            "type": "tap",
+            "on": {
+              "by": "label",
+              "value": "Search",
+              "exact": false
+            }
+          },
+          {
+            "type": "fill",
+            "on": {
+              "by": "role",
+              "value": "textbox",
+              "exact": false
+            },
+            "text": "zznomatch"
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "label",
+              "value": "No threads matching",
+              "exact": false
+            },
+            "state": "visible",
+            "timeoutMs": 30000
+          }
+        ],
+        "clear-search": [
+          {
+            "type": "tap",
+            "on": {
+              "by": "label",
+              "value": "Clear search",
+              "exact": false
+            }
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "label",
+              "value": "Chat ",
+              "exact": false
+            },
+            "state": "visible",
+            "timeoutMs": 30000
+          }
+        ]
+      },
+      "checks": {
+        "first-thread": {
+          "type": "firstInView",
+          "on": {
+            "by": "label",
+            "value": "Chat ",
+            "exact": false
+          }
+        }
+      }
+    }
+  }
+}
