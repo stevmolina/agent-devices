@@ -17,10 +17,17 @@ export function verifyWith(
     requireThat(
       typeof payload.sub === "string" &&
         payload.sub.trim() &&
-        !payload.sub.startsWith("pokebots:"),
+        !payload.sub.startsWith("pokebots:") &&
+        !payload.sub.startsWith("org-scope:"),
       "INVALID_SUBJECT",
     );
-    return payload.sub;
+    const org = payload.org_id;
+    requireThat(
+      org === undefined ||
+        (typeof org === "string" && /^org_[A-Za-z0-9_-]+$/.test(org)),
+      "INVALID_ORGANIZATION",
+    );
+    return { subject: payload.sub, org };
   };
 }
 export async function verifiedEmail(

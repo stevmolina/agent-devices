@@ -58,7 +58,7 @@ test("Google Pipes HTTP flow with simulated providers: owner only, repeated chec
       issuer: "https://example.invalid",
       resource: base + "/mcp",
       allowedOwner: "owner",
-      verify: async (token) => token,
+      verify: async (token) => ({ subject: token, org: "org_A" }),
       google,
     }),
   );
