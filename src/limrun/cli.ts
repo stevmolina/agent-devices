@@ -1,0 +1,91 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+
+export type Runner = (
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv },
+) => Promise<{ code: number; stdout: string }>;
+
+export const runLim: Runner = (args, options) =>
+  new Promise((resolve, reject) => {
+    const child = execFile(
+      "lim",
+      args,
+      {
+        ...options,
+        timeout: 180_000,
+        killSignal: "SIGKILL",
+        maxBuffer: 16 * 1024 * 1024,
+      },
+      (error, stdout) => {
+        // A failed remote command can still have a structured execution result.
+        if (error && (error.killed || typeof error.code !== "number")) {
+          reject(new Error("Limrun process failed"));
+        } else {
+          resolve({ code: Number(error?.code ?? 0), stdout });
+        }
+      },
+    );
+    child.stdin?.end();
+  });
+
+export type Call = (verb: string, ...args: string[]) => Promise<unknown>;
+
+export function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid Limrun response");
+  return value as Record<string, unknown>;
+}
+
+export function client(apiKey: string, run: Runner) {
+  if (!apiKey.trim()) throw new Error("Missing Limrun API key");
+  return async function isolated<T>(
+    platform: string,
+    id: string | undefined,
+    action: (call: Call, cwd: string) => Promise<T>,
+  ): Promise<T> {
+    const home = await mkdtemp(join(tmpdir(), "agent-devices-"));
+    try {
+      const cwd = join(home, "work");
+      await mkdir(cwd);
+      const env = {
+        HOME: home,
+        TMPDIR: home,
+        LIM_API_KEY: apiKey,
+        PATH: [dirname(process.execPath), process.env.PATH].join(delimiter),
+      };
+      const call: Call = async (verb, ...args) => {
+        const argv = [
+          platform,
+          verb,
+          "--json",
+          "--quiet",
+          "--no-daemon",
+          "--no-create",
+        ];
+        if (id) argv.push("--id", id);
+        try {
+          const { code, stdout } = await run([...argv, ...args], { cwd, env });
+          const value: unknown = JSON.parse(stdout);
+          if (
+            code !== 0 &&
+            !(
+              (verb === "run" || verb === "adb-shell") &&
+              object(value).exitCode === code
+            )
+          )
+            throw new Error();
+          return value;
+        } catch {
+          // CLI exceptions, JSON parse errors and diagnostics may include signed links or tokens.
+          throw new Error(`Limrun ${platform} ${verb} failed`);
+        }
+      };
+      return await action(call, cwd);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  };
+}

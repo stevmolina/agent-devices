@@ -1,0 +1,392 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { limrun } from "../src/limrun.js";
+import type { Runner } from "../src/limrun/cli.js";
+
+const key = "allocation-key";
+const secret = "synthetic-key";
+const appId = "dev.agentdevices.Marker";
+const archive = Buffer.from([80, 75, 3, 4, 8, 0]);
+const jpeg = Buffer.from([255, 216, 255, 217]);
+const response = (value: unknown, code = 0) => ({
+  code,
+  stdout: JSON.stringify(value),
+});
+const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
+
+function stub(handler?: Runner) {
+  const calls: string[][] = [];
+  const homes = new Set<string>();
+  let state = "";
+  let platform = "";
+  let label = "";
+  const resource = () => ({
+    metadata: { id: platform + "_one", labels: { agentdevices: label } },
+    status: { state, token: secret },
+    consoleUrl: "private",
+  });
+  const run: Runner = async (args, options) => {
+    calls.push(args);
+    const { cwd, env } = options;
+    homes.add(env.HOME!);
+    assert.deepEqual(Object.keys(env).sort(), [
+      "HOME",
+      "LIM_API_KEY",
+      "PATH",
+      "TMPDIR",
+    ]);
+    assert.equal(env.LIM_API_KEY, secret);
+    assert.equal(env.TMPDIR, env.HOME);
+    assert.equal(cwd, join(env.HOME!, "work"));
+    assert.notEqual(env.HOME, process.env.HOME);
+    assert(!args.join(" ").includes(secret));
+    for (const f of ["--json", "--no-create", "--no-daemon"])
+      assert(args.includes(f));
+    if (handler) return handler(args, options);
+    switch (args[1]) {
+      case "list":
+        assert(args.includes("--all"));
+        return response(
+          state &&
+            args[0] === platform &&
+            flag(args, "--label-selector") === "agentdevices=" + label
+            ? [resource()]
+            : [],
+        );
+      case "create":
+        platform = args[0];
+        label = flag(args, "--label").split("=")[1];
+        state = "ready";
+        return response(resource());
+      case "delete":
+        return response({ ok: true, id: args.at(-1) });
+      default:
+        throw new Error("Unexpected action");
+    }
+  };
+  const provider = limrun(secret, run);
+  function book(kind = "simulator", minutes = 5) {
+    return provider.acquire({
+      target: provider.targets.find((t) => t.kind === kind)!,
+      key,
+      minutes,
+    });
+  }
+  return {
+    provider,
+    run,
+    book,
+    calls,
+    homes,
+    status: (value: string) => {
+      state = value;
+    },
+  };
+}
+
+test("an allocation key gets one bounded booking, including concurrent callers and recovery", async () => {
+  const s = stub();
+  const [a, b] = await Promise.all([s.book(), s.book()]);
+  assert.equal(a, b);
+  assert.match(a, /^ios:ios_one:[a-f0-9]{32}$/);
+  assert(!a.includes(secret));
+  assert.equal(s.calls.length, 2);
+  const args = s.calls[1];
+  assert(args.includes("--reuse-if-exists") && args.includes("--no-open"));
+  assert(!args.join(" ").includes(key));
+  assert.equal(flag(args, "--hard-timeout"), "5m");
+  assert.equal(flag(args, "--model"), "iphone");
+  await assert.rejects(s.book("emulator"), /conflict/);
+  await assert.rejects(s.book("simulator", 6), /conflict/);
+  const fresh = limrun(secret, s.run);
+  assert.equal(await fresh.reconcile!(key), a);
+  assert.equal(
+    await fresh.acquire({
+      target: fresh.targets.find((t) => t.os === "ios")!,
+      key,
+      minutes: 5,
+    }),
+    a,
+  );
+  assert.equal(s.calls.filter((c) => c[1] === "create").length, 1);
+  for (const home of s.homes) assert(!existsSync(home));
+});
+
+test("a lost allocation reply is recovered by label without another create", async () => {
+  const s = stub();
+  const p = limrun(secret, async (args, opts) => {
+    const out = await s.run(args, opts);
+    if (args[1] === "create") throw new Error(secret);
+    return out;
+  });
+  const id = await p.acquire({
+    target: p.targets.find((t) => t.os === "android")!,
+    key,
+    minutes: 4,
+  });
+  assert.match(id, /^android:android_one:/);
+  assert.deepEqual(
+    s.calls.map((a) => a[1]),
+    ["list", "create", "list"],
+  );
+  assert(s.calls[1].includes("--no-connect"));
+});
+
+test("a timeout with no status stays unknown and cannot replay a create", async () => {
+  const s = stub(async (args) =>
+    args[1] === "create" ? { code: 1, stdout: secret } : response([]),
+  );
+  await assert.rejects(s.book(), /unconfirmed/);
+  await assert.rejects(s.book(), /unconfirmed/);
+  assert.equal(s.calls.filter((a) => a[1] === "create").length, 1);
+  for (const home of s.homes) assert(!existsSync(home));
+});
+
+test("release requires terminal or absent status, including after restart", async () => {
+  const s = stub();
+  const lease = await s.book();
+  const fresh = limrun(secret, s.run);
+  for (const state of ["ready", "terminating", "terminated", ""]) {
+    s.status(state);
+    assert.equal(await fresh.release(lease), state === "terminated" || !state);
+    assert.deepEqual(
+      s.calls.slice(-2).map((a) => a[1]),
+      ["delete", "list"],
+    );
+    assert.equal(s.calls.at(-2)!.at(-1), "ios_one");
+  }
+  for (const bad of [null, {}, [{ metadata: { id: "other" } }]]) {
+    const broken = limrun(secret, async (args) =>
+      args[1] === "list"
+        ? response(bad)
+        : response({ ok: true, id: "ios_one" }),
+    );
+    assert.equal(await broken.release(lease), false);
+  }
+});
+
+test("Xcode stages only main.swift and pulls a standalone arm64 simulator zip", async () => {
+  const lease = await stub().book("sandbox");
+  const source = Buffer.from("import UIKit\nprint(42)");
+  let dir = "";
+  const s = stub(async (args, { cwd }) => {
+    assert.equal(flag(args, "--id"), "xcode_one");
+    if (args[1] === "sync") {
+      [dir] = await readdir(cwd);
+      assert.deepEqual(await readdir(cwd), [dir]);
+      assert.deepEqual(await readdir(join(cwd, dir)), ["main.swift"]);
+      assert.deepEqual(await readFile(join(cwd, dir, "main.swift")), source);
+      assert(args.includes("--no-install"));
+    } else if (args[1] === "run") {
+      assert(args.includes("--no-sync"));
+      const cmd = args.at(-1)!;
+      for (const part of [
+        "swiftc",
+        "iphonesimulator",
+        "arm64-apple-ios16.0-simulator",
+        appId,
+        "Marker.app/Marker",
+        "--keepParent Marker.app Marker.zip",
+      ])
+        assert(cmd.includes(part));
+      assert(!cmd.includes(source.toString()));
+      return response({ exitCode: 0, stdout: "", stderr: "" });
+    } else {
+      assert.equal(args.at(-2), dir + "/Marker.zip");
+      await writeFile(args.at(-1)!, archive);
+    }
+    return response({});
+  });
+  assert.deepEqual(await s.provider.act(lease, { type: "build-ios", source }), {
+    data: archive,
+  });
+  assert.deepEqual(
+    s.calls.map((a) => a[1]),
+    ["sync", "run", "pull-file"],
+  );
+  for (const home of s.homes) assert(!existsSync(home));
+});
+
+test("iOS install, launch, accessibility inspection and screen use the leased simulator", async () => {
+  const lease = await stub().book();
+  const s = stub(async (args) => {
+    assert.equal(flag(args, "--id"), "ios_one");
+    switch (args[1]) {
+      case "install":
+        assert.deepEqual(await readFile(args.at(-3)!), archive);
+        assert.equal(flag(args, "--asset-ttl"), "10m");
+        return response({ bundleId: appId });
+      case "launch-app":
+        assert.deepEqual(args.slice(-2), [appId, "--detach"]);
+        return response({ ok: true });
+      case "element-tree":
+        assert(args.includes("--visible-only"));
+        return response([
+          {
+            AXLabel: "Window",
+            AXValue: "decoy",
+            children: [{ AXLabel: "Actual UI", AXUniqueId: "decoy" }],
+          },
+        ]);
+      case "screenshot":
+        await writeFile(args.at(-1)!, jpeg);
+        return response({});
+      default:
+        throw new Error();
+    }
+  });
+  await s.provider.act(lease, { type: "install", appId, bundle: archive });
+  assert.deepEqual(await s.provider.act(lease, { type: "inspect" }), {
+    text: "Window\nActual UI",
+  });
+  assert.deepEqual(await s.provider.act(lease, { type: "screen" }), {
+    data: jpeg,
+  });
+  assert.deepEqual(
+    s.calls.map((a) => a[1]),
+    ["install", "launch-app", "element-tree", "screenshot"],
+  );
+  for (const home of s.homes) assert(!existsSync(home));
+});
+
+test("Android supports shell results, files, UI labels, tapping and APK launch", async () => {
+  const lease = await stub().book("emulator");
+  const data = Buffer.from([0, 255, 136]);
+  const s = stub(async (args) => {
+    assert.equal(flag(args, "--id"), "android_one");
+    if (args[1] === "adb-shell") {
+      assert.deepEqual(args.slice(-4), ["--", "sh", "-c", "exit 9"]);
+      return response({ exitCode: 9, stdout: "", stderr: "failed" }, 9);
+    }
+    if (args[1] === "element-tree")
+      return response({
+        xml: "hidden",
+        nodes: [{ contentDesc: "Search" }, { text: "Text" }],
+      });
+    if (args[1] === "tap") assert.deepEqual(args.slice(-2), ["1", "2"]);
+    if (args[1] === "push-file") {
+      assert.equal(args.at(-1), "/data/local/tmp/a.txt");
+      assert.deepEqual(await readFile(args.at(-2)!), data);
+    }
+    if (args[1] === "pull-file") await writeFile(args.at(-1)!, data);
+    if (args[1] === "install") assert(args.at(-3)!.endsWith(".apk"));
+    return response({ ok: true });
+  });
+  const act = s.provider.act.bind(s.provider, lease);
+  assert.deepEqual(await act({ type: "exec", cmd: "exit 9" }), {
+    exitCode: 9,
+    text: "failed",
+  });
+  assert.deepEqual(await act({ type: "inspect" }), { text: "Search\nText" });
+  await act({ type: "tap", x: 1, y: 2 });
+  await act({ type: "write", path: "a.txt", data });
+  assert.deepEqual(await act({ type: "read", path: "a.txt" }), { data });
+  await act({ type: "install", bundle: archive, appId: "dev.example.app" });
+  assert.equal(s.calls.at(-1)![1], "launch-app");
+});
+
+test("macOS VM uses its own commands and rejects sandbox and mobile-only actions", async () => {
+  const lease = await stub().book("vm");
+  const s = stub(async (args) => {
+    assert.equal(args[0], "macos");
+    assert.equal(flag(args, "--id"), "macos_one");
+    if (args[1] === "run")
+      return response({
+        exitCode: 0,
+        stdout: secret + " https" + "://private.invalid/path",
+        stderr: "",
+      });
+    if (args[1] === "launch-app") assert(!args.includes("--detach"));
+    return response({ bundleId: appId });
+  });
+  assert.deepEqual(
+    await s.provider.act(lease, { type: "exec", cmd: "echo hi" }),
+    { exitCode: 0, text: "[redacted] [redacted]" },
+  );
+  await s.provider.act(lease, { type: "install", bundle: archive, appId });
+  await assert.rejects(s.provider.act(lease, { type: "inspect" }));
+  await assert.rejects(
+    s.provider.act(lease, { type: "build-ios", source: archive }),
+  );
+  assert.deepEqual(
+    s.calls.map((a) => a[1]),
+    ["run", "install", "launch-app"],
+  );
+});
+
+test("malformed targets and unsafe paths fail before dispatch, CLI errors stay private", async () => {
+  const s = stub(async () => {
+    throw new Error(secret);
+  });
+  const lease = await stub().book();
+  await assert.rejects(s.book("vm", 0));
+  await assert.rejects(
+    s.provider.acquire({
+      target: { os: "ios", kind: "physical", capabilities: [] },
+      minutes: 5,
+      key,
+    }),
+  );
+  await assert.rejects(s.provider.act(lease, { type: "read", path: "../a" }));
+  await assert.rejects(s.provider.act(lease, { type: "tap", x: -1, y: 0 }));
+  await assert.rejects(s.provider.act("ios:--help", { type: "screen" }));
+  await assert.rejects(s.provider.act(lease, { type: "exec", cmd: "ls" }));
+  assert.equal(s.calls.length, 0);
+  await assert.rejects(
+    s.provider.act(lease, { type: "install", appId, bundle: archive }),
+    { message: "Limrun ios install failed" },
+  );
+  assert.equal(s.calls.length, 1);
+  for (const home of s.homes) assert(!existsSync(home));
+});
+
+test("a failed compile never pulls an old archive, and a wrong bundle never launches", async () => {
+  const builder = await stub().book("sandbox");
+  const phone = await stub().book();
+  const s = stub(async (args) => {
+    if (args[1] === "run")
+      return response({ stdout: "", stderr: secret, exitCode: 1 }, 1);
+    if (args[1] === "install") return response({ bundleId: "dev.other.app" });
+    return response({});
+  });
+  await assert.rejects(
+    s.provider.act(builder, {
+      type: "build-ios",
+      source: Buffer.from("invalid"),
+    }),
+    { message: "Limrun Xcode command failed" },
+  );
+  await assert.rejects(
+    s.provider.act(phone, { type: "install", appId, bundle: archive }),
+    /mismatch/,
+  );
+  assert.deepEqual(
+    s.calls.map((a) => a[1]),
+    ["sync", "run", "install"],
+  );
+  for (const home of s.homes) assert(!existsSync(home));
+});
+
+test("a creating or ambiguous booking is never replaced", async () => {
+  const s = stub();
+  const lease = await s.book();
+  s.status("creating");
+  const fresh = limrun(secret, s.run);
+  const request = {
+    target: fresh.targets.find((t) => t.os === "ios")!,
+    key,
+    minutes: 5,
+  };
+  await assert.rejects(fresh.acquire(request), /unconfirmed/);
+  assert.equal(await fresh.reconcile!(key), lease);
+  const ambiguous = limrun(secret, async (args, opts) => {
+    const out = await s.run(args, opts);
+    const items = JSON.parse(out.stdout);
+    return response([...items, ...items]);
+  });
+  await assert.rejects(ambiguous.reconcile!(key), /Ambiguous/);
+  assert.equal(s.calls.filter((c) => c[1] === "create").length, 1);
+});

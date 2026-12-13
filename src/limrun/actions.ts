@@ -1,0 +1,178 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Platform } from "../limrun.js";
+import type { Action, Result } from "../provider.js";
+import { object, type Call } from "./cli.js";
+
+// The server supplies one source file. No Xcode project, signing identity or
+// simulator is required in the build sandbox.
+function buildScript(dir: string) {
+  return `set -eu
+cd ${dir}
+mkdir Marker.app
+cat > Marker.app/Info.plist <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.agentdevices.Marker</string>
+<key>CFBundleExecutable</key><string>Marker</string>
+<key>CFBundleName</key><string>Marker</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
+<key>MinimumOSVersion</key><string>16.0</string>
+<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UILaunchScreen</key><dict/>
+</dict></plist>
+PLIST
+xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios16.0-simulator main.swift -o Marker.app/Marker
+codesign --force --sign - Marker.app
+ditto -c -k --norsrc --keepParent Marker.app Marker.zip`;
+}
+
+async function execute(platform: Platform, call: Call, cmd: string) {
+  const result = object(
+    await (platform === "android"
+      ? call("adb-shell", "--", "sh", "-c", cmd)
+      : call("run", ...(platform === "xcode" ? ["--no-sync"] : []), "--", cmd)),
+  );
+  const { stdout, stderr, exitCode } = result;
+  if (
+    typeof stdout !== "string" ||
+    typeof stderr !== "string" ||
+    typeof exitCode !== "number" ||
+    !Number.isInteger(exitCode) ||
+    result.timedOut ||
+    result.incomplete ||
+    result.truncated
+  )
+    throw new Error("Incomplete Limrun execution");
+  return { text: stdout + stderr, exitCode };
+}
+
+async function xcode(call: Call, cmd: string) {
+  if ((await execute("xcode", call, cmd)).exitCode !== 0)
+    throw new Error("Limrun Xcode command failed");
+}
+
+function labels(platform: Platform, tree: unknown) {
+  const out: string[] = [];
+  const roots = platform === "ios" ? tree : object(tree).nodes;
+  if (!Array.isArray(roots)) throw new Error("Invalid Limrun element tree");
+  const pending: unknown[] = [...roots].reverse();
+  while (pending.length) {
+    const node = object(pending.pop());
+    const values =
+      platform === "ios" ? [node.AXLabel] : [node.contentDesc, node.text];
+    for (const value of values) {
+      if (typeof value === "string" && value.trim()) out.push(value);
+    }
+    if (Array.isArray(node.children))
+      pending.push(...[...node.children].reverse());
+  }
+  return out.join("\n");
+}
+
+function filename(platform: Platform, name: string) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(name))
+    throw new Error("Expected a simple filename");
+  return platform === "android" ? `/data/local/tmp/${name}` : name;
+}
+
+export async function act(
+  platform: Platform,
+  call: Call,
+  cwd: string,
+  action: Action,
+): Promise<Result> {
+  const file = join(cwd, "download");
+  switch (action.type) {
+    case "exec":
+      return execute(platform, call, action.cmd);
+    case "write": {
+      const dest = filename(platform, action.path);
+      if (platform === "xcode") {
+        // Xcode only offers whole-project sync. Avoid replacing other workspace
+        // files and keep the encoded argument below Linux's 128 KiB limit.
+        if (action.data.length > 80 * 1024)
+          throw new Error("Xcode file too large");
+        await xcode(
+          call,
+          `printf '%s' '${action.data.toString("base64")}' | base64 -D > ${dest}`,
+        );
+      } else {
+        await writeFile(file, action.data);
+        await call("push-file", file, dest);
+      }
+      return {};
+    }
+    case "read":
+      await call(
+        platform === "macos" ? "pull" : "pull-file",
+        filename(platform, action.path),
+        file,
+      );
+      return { data: await readFile(file) };
+    case "build-ios": {
+      const dir = "build-" + randomUUID();
+      // Only the explicitly staged source directory is synced. HOME and the
+      // CLI cache live outside this directory.
+      await mkdir(join(cwd, dir));
+      await writeFile(join(cwd, dir, "main.swift"), action.source);
+      await call("sync", cwd, "--no-install");
+      await xcode(call, buildScript(dir));
+      await call("pull-file", `${dir}/Marker.zip`, file);
+      const data = await readFile(file);
+      if (!data.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4])))
+        throw new Error("Invalid simulator archive");
+      return { data };
+    }
+    case "install": {
+      if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(action.appId))
+        throw new Error("Invalid app identifier");
+      const path = join(
+        cwd,
+        randomUUID() + (platform === "android" ? ".apk" : ".zip"),
+      );
+      await writeFile(path, action.bundle);
+      const install = await call("install", path, "--asset-ttl", "10m");
+      const bundleId = install && object(install).bundleId;
+      if (bundleId && bundleId !== action.appId)
+        throw new Error("Installed app ID mismatch");
+      await call(
+        "launch-app",
+        action.appId,
+        ...(platform === "macos" ? [] : ["--detach"]),
+      );
+      return {};
+    }
+    case "screen": {
+      await call("screenshot", file);
+      const data = await readFile(file);
+      if (
+        !data
+          .subarray(0, 8)
+          .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+        !data.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+      )
+        throw new Error("Invalid Limrun screenshot");
+      return { data };
+    }
+    case "inspect":
+      return {
+        text: labels(
+          platform,
+          await call(
+            "element-tree",
+            ...(platform === "ios" ? ["--visible-only"] : []),
+          ),
+        ),
+      };
+    case "tap":
+      if (![action.x, action.y].every((n) => Number.isSafeInteger(n) && n >= 0))
+        throw new Error("Invalid tap coordinates");
+      await call("tap", String(action.x), String(action.y));
+      return {};
+  }
+}
