@@ -42,6 +42,7 @@ export function http(
     checkFreeTask?: (subject: string, key: string) => void;
     allowBookings?: boolean;
     budget?: Pick<Budget, "status">;
+    studio?: express.Router;
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
   },
@@ -114,6 +115,15 @@ export function http(
     return { ...result, ...spending(caller) };
   };
   app.disable("x-powered-by");
+  if (config.studio)
+    app.use(
+      "/studio-api",
+      (req, res, next) => {
+        if (req.headers.host !== root.host) return res.sendStatus(403);
+        next();
+      },
+      config.studio,
+    );
   app.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
     if (

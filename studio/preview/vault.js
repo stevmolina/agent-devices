@@ -11,7 +11,7 @@ function encode(buffer) {
   return btoa(result);
 }
 const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-async function read(id, key) {
+async function read(id, key, retain = true) {
   const raw = localStorage.getItem(id);
   const { salt, iv, body } = JSON.parse(raw);
   const plain = await crypto.subtle.decrypt(
@@ -19,7 +19,7 @@ async function read(id, key) {
     key,
     decode(body),
   );
-  current = { id, key, salt, raw };
+  if (retain) current = { id, key, salt, raw };
   return JSON.parse(new TextDecoder().decode(plain));
 }
 export async function save(state) {
@@ -36,7 +36,7 @@ export async function save(state) {
   localStorage.setItem(id, value);
   current.raw = value;
 }
-export async function unlock(email, password, initial) {
+export async function unlock(email, password, initial, retain = true) {
   const id = prefix + email.trim().toLowerCase();
   const raw = localStorage.getItem(id);
   if (initial && raw)
@@ -65,19 +65,20 @@ export async function unlock(email, password, initial) {
     await save(state);
   } else {
     try {
-      state = await read(id, key);
+      state = await read(id, key, retain);
     } catch {
       throw Error("Unable to unlock this profile. Check your password.");
     }
   }
-  sessionStorage.setItem(
-    "studio.ticket",
-    JSON.stringify({
-      id,
-      expires: Date.now() + 8 * 3600000,
-      key: encode(await crypto.subtle.exportKey("raw", key)),
-    }),
-  );
+  if (retain)
+    sessionStorage.setItem(
+      "studio.ticket",
+      JSON.stringify({
+        id,
+        expires: Date.now() + 8 * 3600000,
+        key: encode(await crypto.subtle.exportKey("raw", key)),
+      }),
+    );
   return state;
 }
 export async function restore() {

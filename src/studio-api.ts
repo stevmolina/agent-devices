@@ -1,0 +1,263 @@
+import express from "express";
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
+import type { AuthKit, Identity } from "./studio-auth.js";
+import { workspace, selection } from "./studio-state.js";
+
+const nonce = () => randomBytes(32).toString("base64url");
+const hash = (value: string) =>
+  createHash("sha256").update(value).digest("base64url");
+const cookie = (req: express.Request, key: string) =>
+  req.headers.cookie
+    ?.split(/; */)
+    .find((pair) => pair.startsWith(key + "="))
+    ?.slice(key.length + 1) ?? "";
+const MB = 1024 * 1024;
+
+export function studioApi(origin: string, file: string, auth: AuthKit) {
+  const url = new URL(origin);
+  const secure = url.protocol === "https:";
+  if (url.origin !== origin || (!secure && url.hostname !== "127.0.0.1"))
+    throw Error("Invalid Studio origin");
+  const prefix = secure ? "__Host-ad-" : "ad-";
+  const options = {
+    secure,
+    httpOnly: true,
+    sameSite: "lax" as const,
+    path: "/",
+  };
+  const session = prefix + "session",
+    flow = prefix + "flow";
+  const db = new DatabaseSync(file);
+  db.exec(`
+ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,identity TEXT,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS states(scope TEXT PRIMARY KEY,rev INTEGER,body TEXT);
+ CREATE TABLE IF NOT EXISTS devices(scope TEXT PRIMARY KEY,models TEXT);
+ CREATE TABLE IF NOT EXISTS clips(scope TEXT,id TEXT,kind TEXT,created INTEGER,body BLOB,PRIMARY KEY(scope,id));
+ `);
+  const router = express.Router();
+  router.use((req, res, next) => {
+    res.set({
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    });
+    if (req.method !== "GET" && req.headers.origin !== origin)
+      return res.sendStatus(403);
+    next();
+  });
+  router.get("/login", (_req, res) => {
+    const verifier = nonce();
+    res.cookie(flow, verifier, { ...options, maxAge: 600000 });
+    res.redirect(
+      "https://api.workos.com/user_management/authorize?" +
+        new URLSearchParams({
+          response_type: "code",
+          client_id: auth.client,
+          provider: "authkit",
+          redirect_uri: origin + "/auth/callback",
+          state: hash("state:" + verifier),
+          code_challenge: hash(verifier),
+          code_challenge_method: "S256",
+        }),
+    );
+  });
+  router.get("/callback", async (req, res) => {
+    const verifier = cookie(req, flow);
+    res.clearCookie(flow, options);
+    if (
+      !verifier ||
+      req.query.state !== hash("state:" + verifier) ||
+      typeof req.query.code !== "string"
+    )
+      return res.sendStatus(400);
+    const identity = await auth.exchange(req.query.code, verifier);
+    if (!(await auth.member(identity))) return res.sendStatus(403);
+    const token = nonce();
+    db.prepare("DELETE FROM sessions WHERE expires<=? OR token=?").run(
+      Date.now(),
+      hash(cookie(req, session)),
+    );
+    db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(
+      hash(token),
+      JSON.stringify(identity),
+      identity.expires,
+    );
+    res.cookie(session, token, {
+      ...options,
+      maxAge: identity.expires - Date.now(),
+    });
+    res.redirect(303, origin + "/dashboard");
+  });
+  const find = (token: string) =>
+    db
+      .prepare("SELECT identity FROM sessions WHERE token=? AND expires>?")
+      .get(token, Date.now());
+  router.post("/logout", async (req, res) => {
+    const token = hash(cookie(req, session));
+    const row = find(token);
+    db.prepare("DELETE FROM sessions WHERE token=?").run(token);
+    res.clearCookie(session, options);
+    if (row) await auth.revoke(JSON.parse(String(row.identity)).sid);
+    res.sendStatus(204);
+  });
+  router.use(async (req, res, next) => {
+    const token = hash(cookie(req, session));
+    const row = find(token);
+    if (!row) return res.sendStatus(401);
+    const identity: Identity = JSON.parse(String(row.identity));
+    const member = await auth.member(identity);
+    if (!member || !find(token)) return res.sendStatus(403);
+    // Private to a person even within an organization, like the device store.
+    res.locals.scope = hash(
+      JSON.stringify([auth.client, identity.org, identity.subject]),
+    );
+    res.locals.member = member;
+    res.locals.binding = hash("tab:" + token);
+    if (
+      req.method !== "GET" &&
+      (member.role === "viewer" || req.get("X-Studio") !== res.locals.binding)
+    )
+      return res.sendStatus(403);
+    res.locals.token = token;
+    next();
+  });
+  router.get("/devices", (_req, res) => {
+    const { scope, binding, member } = res.locals;
+    const row = db
+      .prepare("SELECT models FROM devices WHERE scope=?")
+      .get(scope);
+    res.json({
+      binding,
+      role: member.role,
+      models: row ? JSON.parse(String(row.models)) : null,
+    });
+  });
+  router.put("/devices", express.json({ limit: "1kb" }), (req, res) => {
+    const models = selection.safeParse(req.body?.models);
+    if (!models.success) return res.sendStatus(400);
+    if (!find(res.locals.token)) return res.sendStatus(401);
+    db.prepare("INSERT OR REPLACE INTO devices VALUES(?,?)").run(
+      res.locals.scope,
+      JSON.stringify(models.data),
+    );
+    res.sendStatus(204);
+  });
+  router.get("/workspace", (_req, res) => {
+    const { scope, member, binding } = res.locals;
+    const row = db
+      .prepare("SELECT rev,body FROM states WHERE scope=?")
+      .get(scope);
+    res.json({
+      ...member,
+      binding,
+      revision: row?.rev ?? 0,
+      state: row ? JSON.parse(String(row.body)) : null,
+    });
+  });
+  router.put("/workspace", express.json({ limit: "2mb" }), (req, res) => {
+    const { scope, token } = res.locals;
+    if (!find(token)) return res.sendStatus(401);
+    const result = workspace.safeParse(req.body?.state);
+    const revision = req.body?.revision;
+    if (!result.success || !Number.isSafeInteger(revision) || revision < 0)
+      return res.sendStatus(400);
+    const owned = db.prepare("SELECT 1 FROM clips WHERE scope=? AND id=?");
+    for (const p of result.data.projects)
+      for (const clip of p.clips ?? [])
+        if (!owned.get(scope, clip.id)) return res.sendStatus(404);
+    const body = JSON.stringify(result.data);
+    const saved =
+      revision === 0
+        ? db
+            .prepare("INSERT OR IGNORE INTO states VALUES(?,1,?)")
+            .run(scope, body)
+        : db
+            .prepare(
+              "UPDATE states SET rev=rev+1,body=? WHERE scope=? AND rev=?",
+            )
+            .run(body, scope, revision);
+    if (!saved.changes) return res.sendStatus(409);
+    res.json({ revision: revision + 1 });
+  });
+  router.post(
+    "/clips",
+    express.raw({
+      type: ["video/mp4", "video/webm"],
+      limit: "32mb",
+      inflate: false,
+    }),
+    (req, res) => {
+      const { scope, token } = res.locals;
+      if (!find(token)) return res.sendStatus(401);
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || buf.length < 12) return res.sendStatus(400);
+      const mp4 = req.is("video/mp4");
+      if (
+        mp4
+          ? buf.toString("ascii", 4, 8) !== "ftyp"
+          : buf.readUInt32BE(0) !== 0x1a45dfa3
+      )
+        return res.sendStatus(415);
+      const usage = db
+        .prepare(
+          "SELECT sum(length(body)) AS total, sum(CASE WHEN scope=? THEN length(body) ELSE 0 END) AS personal FROM clips",
+        )
+        .get(scope)!;
+      if (
+        Number(usage.personal) + buf.length > 256 * MB ||
+        Number(usage.total) + buf.length > 4096 * MB
+      )
+        return res.sendStatus(413);
+      const id = randomUUID();
+      db.prepare("INSERT INTO clips VALUES(?,?,?,?,?)").run(
+        scope,
+        id,
+        mp4 ? "video/mp4" : "video/webm",
+        Date.now(),
+        buf,
+      );
+      res.status(201).json({ id });
+    },
+  );
+  router.get("/clips/:id", (req, res) => {
+    const { scope } = res.locals;
+    const info = db
+      .prepare(
+        "SELECT kind,length(body) AS size FROM clips WHERE scope=? AND id=?",
+      )
+      .get(scope, req.params.id);
+    if (!info) return res.sendStatus(404);
+    const size = Number(info.size);
+    const ranges = req.range(size);
+    let start = 0,
+      end = size - 1;
+    if (ranges !== undefined) {
+      if (
+        typeof ranges === "number" ||
+        ranges.type !== "bytes" ||
+        ranges.length !== 1
+      )
+        return res
+          .status(416)
+          .set("Content-Range", "bytes */" + size)
+          .end();
+      ({ start, end } = ranges[0]);
+      res.status(206).set("Content-Range", `bytes ${start}-${end}/${size}`);
+    }
+    const bytes = db
+      .prepare(
+        "SELECT substr(body,?,?) AS data FROM clips WHERE scope=? AND id=?",
+      )
+      .get(start + 1, end - start + 1, scope, req.params.id)!;
+    res.set("Accept-Ranges", "bytes").type(String(info.kind)).end(bytes.data);
+  });
+  router.use((_req, res) => res.sendStatus(404));
+  router.use(((err, _req, res, _next) =>
+    res.sendStatus(
+      err.status === 413 ? 413 : err.status === 400 ? 400 : 503,
+    )) as express.ErrorRequestHandler);
+  return router;
+}

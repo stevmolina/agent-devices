@@ -1,8 +1,18 @@
+import {
+  connect,
+  checkSession,
+  importedProject,
+  persist,
+  upload,
+  endSession,
+} from "./sync.js";
+const cloud = location.pathname === "/dashboard";
+const local = location.pathname === "/local";
+import { activity, elapsed } from "./activity.js";
 import { loadReport } from "./report.js";
 import { restore, save, signOut, unlock } from "./vault.js";
 import { createDevices } from "./profiles.js";
 import { icon } from "./ui.js";
-
 const $ = (id) => document.getElementById(id);
 const pages = {
   sandboxes: ["Sandboxes", "M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10"],
@@ -26,7 +36,14 @@ const pages = {
     "M3 21v-2a6 6 0 0 1 12 0v2M9 3a4 4 0 1 0 .1 0M16 4a4 4 0 0 1 0 7m1 3q5 0 5 7",
   ],
 };
+if (cloud)
+  for (const key of ["keys", "hooks", "secrets", "members"]) delete pages[key];
 const icons = {
+  desktop: "M3 4h18v13H3zM8 21h8m-4-4v4",
+  phone: "M7 2h10q1 0 1 1v18q0 1-1 1H7q-1 0-1-1V3q0-1 1-1M11 19h2",
+  tablet: "M4 2h16v20H4zM11 19h2",
+  arrow: "M5 19 19 5M6 5h13v13",
+  filter: "M3 6h18M6 12h12m-9 6h6",
   search: "M10 3a7 7 0 1 0 .01 0M15 15l6 6",
   folder: "M2 5h8l2 2h10v13H2z",
   menu: "M3 6h18M3 12h18M3 18h18",
@@ -62,10 +79,7 @@ const project = (name) => ({
   })),
   builds: [],
   sandboxes: [],
-  secrets: [],
-  hooks: [],
-  keys: [],
-  members: [],
+  ...(cloud ? {} : { secrets: [], hooks: [], keys: [], members: [] }),
   max: 6,
   budget: 0,
 });
@@ -73,8 +87,7 @@ const sheet = $("sheet"),
   section = $("section");
 let account, active, route, toastTimer, run, loaded;
 const requested = () =>
-  location.hash.slice(1) ||
-  (location.pathname === "/dashboard" ? "sandboxes" : "qa");
+  location.hash.slice(1) || (cloud || local ? "sandboxes" : "qa");
 const showError = (e) =>
   e.name === "QuotaExceededError"
     ? "Browser storage is full. Export your data and make space."
@@ -153,9 +166,11 @@ function auth(create = false) {
   };
 }
 function logout() {
+  if (cloud) return endSession().catch((e) => toast(e.message));
+
   signOut();
   sessionStorage.removeItem("studio.signed");
-  location.replace("/dashboard");
+  location.replace("/local");
 }
 function menu(open) {
   document.body.classList.toggle("menu", open);
@@ -190,13 +205,16 @@ function jump() {
   $("query").focus();
 }
 function shell() {
+  const brand =
+    '<a href="/" class="brand"><span class="mark"></span>Agent Devices</a>';
   $("top").innerHTML =
-    `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button><a href="/" class="brand"><span class="mark"></span>Agent Devices</a>
- <div class="crumb"><span class="slash">/</span><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
+    `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
+ <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
  ${account ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">+ New project</option></select>` : "Demo project"}</div>
  <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
- ${account ? `<button id="account" aria-label="Profile">${esc(account.email[0].toUpperCase())}</button>` : '<a class="primary action" href="/dashboard">Sign in</a>'}`;
+ ${account ? "" : '<a class="primary action" href="/studio-api/login">Sign in</a>'}`;
   $("rail").innerHTML =
+    brand +
     Object.entries(pages)
       .map(
         ([k, [name]]) =>
@@ -208,22 +226,56 @@ function shell() {
           `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" class="${route === k ? "active" : ""}" ${route === k ? 'aria-current="page"' : ""}>${glyph(k)}${name}</a>`,
       )
       .join("") +
-    `<div class="bottom"><a href="/">${glyph("back")}Device preview</a>${account ? '<button id="logout">Sign out</button>' : ""}</div>`;
+    `<div class="bottom"><a href="/">${glyph("back")}Device preview</a>${account ? `<button id="account" aria-label="Profile"><span class="avatar">${esc(account.email[0].toUpperCase())}</span><span>${esc(account.email.split("@")[0])}<small>${esc(account.workspace)}</small></span></button>` : ""}</div>`;
   $("hamburger").onclick = () =>
     menu(!document.body.classList.contains("menu"));
   $("veil").onclick = () => menu(false);
   $("rail").onclick = () => menu(false);
   $("jump").onclick = jump;
   if (!account) return;
-  $("logout").onclick = logout;
   $("account").onclick = () => {
-    ask(
-      "Local profile",
-      `<p>${esc(account.email)}</p><p>Stored on this browser. Sign out to lock your workspace.</p><button type="button" id="lock" class="outline">Sign out</button>`,
-    );
+    if (cloud) {
+      ask(
+        "Personal workspace",
+        `<p>${esc(account.email)} · ${esc(account.role)}</p><p>Private to your account. Browser previews use no paid devices.</p><div class="inline"><button type="button" class="outline" id="importLocal">Import local profile</button><button type="button" id="lock" class="outline">Sign out</button></div><a href="/local">Open encrypted local profiles</a>`,
+      );
+      $("importLocal").disabled = account.role === "viewer";
+      $("importLocal").onclick = () =>
+        ask(
+          "Import local profile",
+          field("Local profile email", "email", account.email, "email") +
+            field(
+              "Local password",
+              "password",
+              "",
+              "password",
+              'autocomplete="off"',
+            ) +
+            `<p>Copy all projects, device settings, preview URLs and reports to ${esc(account.email)}. Local originals stay here. Passwords, secrets, keys, members and webhooks stay on this browser.</p>`,
+          "Copy to my workspace",
+          async ({ email, password }) => {
+            const old = await unlock(email, password, null, false);
+            await commit(() => {
+              account.projects.push(...old.projects.map(importedProject));
+              account.current = account.projects.length - old.projects.length;
+            }, "Projects imported");
+          },
+        );
+    } else
+      ask(
+        "Local profile",
+        `<p>${esc(account.email)}</p><p>Stored on this browser. Sign out to lock your workspace.</p><button type="button" id="lock" class="outline">Sign out</button>`,
+      );
     $("lock").onclick = logout;
   };
+  if (cloud && account.role === "viewer")
+    $("projects").lastElementChild.disabled = true;
   $("projects").onchange = (e) => {
+    if (cloud && account.role === "viewer") {
+      account.current = Number(e.target.value);
+      draw();
+      return;
+    }
     if (e.target.value === "new") {
       e.target.value = String(account.current);
       ask(
@@ -248,12 +300,14 @@ function cleanName(s) {
 }
 let busy = false;
 async function commit(change, message) {
+  if (cloud && account.role === "viewer") throw Error("Read-only access.");
   if (busy) throw Error("Save in progress. Try again.");
   busy = true;
   const backup = structuredClone(account);
   try {
     change();
-    await save(account);
+    if (cloud) await persist(account);
+    else await save(account);
   } catch (e) {
     account = backup;
     active = account.projects[account.current];
@@ -266,19 +320,21 @@ async function commit(change, message) {
 }
 function draw() {
   menu(false);
+  clearInterval(refreshActivity);
   route = Object.hasOwn(pages, requested()) ? requested() : "sandboxes";
-  if (!account && (route !== "qa" || location.pathname === "/dashboard"))
-    return auth();
+  if (!account && (route !== "qa" || cloud || local))
+    return local ? auth() : location.replace("/studio-api/login");
   document.body.classList.remove("locked");
   active = account?.projects[account.current];
   document.title = pages[route][0] + " · Agent Devices";
   shell();
   if (loaded !== active?.id || !run) {
     loaded = active?.id;
-    loadReport(active?.report);
+    loadReport(active?.report, cloud ? active?.clips : undefined);
   }
   $("qa").hidden = route !== "qa";
   section.hidden = route === "qa";
+  section.dataset.page = route;
   section.innerHTML = "";
   if (route !== "qa") views[route]();
 }
@@ -307,11 +363,18 @@ function table(
     const q = $("search").value.toLowerCase();
     const visible = rows.filter(
       (r) =>
-        [r.name, r.id].join(" ").toLowerCase().includes(q) &&
+        [r.name, r.id, r.platform, r.browser]
+          .join(" ")
+          .toLowerCase()
+          .includes(q) &&
         (!$("scope")?.value || r.category === $("scope").value),
     );
     if (sortDirection)
-      visible.sort((a, b) => sortDirection * a.name.localeCompare(b.name));
+      visible.sort(
+        (a, b) =>
+          sortDirection *
+          (a.platform || a.name).localeCompare(b.platform || b.name),
+      );
     $("count").textContent = visible.length + " of " + rows.length;
     $("rows").innerHTML = visible.length
       ? `<div class="scroll"><table><thead><tr>${columns.map((c, i) => `<th>${i ? c : `<button id="sort">${c} ${sortDirection === 1 ? "↑" : sortDirection === -1 ? "↓" : "↕"}</button>`}</th>`).join("")}</tr></thead><tbody>${visible
@@ -475,6 +538,7 @@ function launch(template = active.templates[0]) {
         url: validURL(url),
         id: uid(),
         started: Date.now(),
+        browser: localBrowser(),
       };
       await commit(() => {
         if (active.sandboxes.filter((s) => !s.ended).length >= active.max)
@@ -522,45 +586,135 @@ function preview(s) {
     { once: true },
   );
 }
+function localBrowser() {
+  const ua = navigator.userAgent;
+  if (/Edg(A|iOS)?\//.test(ua)) return "Edge";
+  if (/Firefox|FxiOS/.test(ua)) return "Firefox";
+  if (/OPR\//.test(ua)) return "Opera";
+  if (/Chrome|CriOS/.test(ua)) return "Chrome";
+  return ua.includes("Safari") ? "Safari" : "Local";
+}
+let refreshActivity;
+function renderActivity() {
+  const now = Date.now();
+  const { open, peak, path, minutes } = activity(
+    active.sandboxes,
+    now,
+    active.max,
+  );
+  const labels = [1, 0.75, 0.5, 0.25, 0].map((fraction) =>
+    new Date(now - fraction * minutes * 60000).toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: minutes === 1 ? "2-digit" : undefined,
+    }),
+  );
+  $("activity").innerHTML =
+    `<div><div class="cap">Concurrency</div><div class="total">${open}<span> / ${active.max}</span></div><p>Open sandboxes</p></div>
+ <div class="plot"><svg viewBox="0 -4 1000 110" preserveAspectRatio="none" role="img" aria-label="Local sandboxes over ${minutes} min, scale 0 to ${peak}, ${open} now">
+ <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#416afb" stop-opacity=".16"/><stop offset="1" stop-color="#416afb" stop-opacity=".01"/></linearGradient></defs>
+ <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="#8194a649" stroke-dasharray="3 4" />
+ <path d="${path}V100H0Z" fill="url(#area)" />
+ <path d="${path}" stroke="#3759ef" stroke-width="2" vector-effect="non-scaling-stroke" fill="none" />
+ </svg><div class="row">${labels.map((l) => `<span>${l}</span>`).join("")}</div></div>`;
+  for (const el of section.querySelectorAll("[data-start]"))
+    el.textContent = elapsed(Number(el.dataset.start), now);
+}
 function sandboxes() {
+  const rows = active.sandboxes.map((s) => ({
+    ...s,
+    platform: modelName(s.model),
+    category: s.ended ? "Closed" : "Open",
+  }));
+  const open = rows.filter((s) => !s.ended).length;
   heading(
-    "Local browser previews. Open any saved session to load its URL again.",
+    `${esc(active.name)} · ${open} open · ${rows.length - open} closed`,
     "New sandbox",
     () => launch(),
   );
-  const rows = active.sandboxes.map((s) => ({
-    ...s,
-    category: s.ended ? "Closed" : "Open",
-  }));
+  const buttons = document.createElement("div");
+  buttons.className = "inline";
+  buttons.innerHTML = `<button class="outline action" id="filters" aria-expanded="false" aria-controls="sandboxFilters">${glyph("filter")} Filter</button>`;
+  section.querySelector(".title").append(buttons);
+  buttons.append($("create"));
+  $("body").innerHTML = '<div id="activity"></div>';
+  if (!rows.length) {
+    $("filters").hidden = true;
+    $("body").insertAdjacentHTML(
+      "beforeend",
+      `<div id="rows"><div class="scroll"><table><thead><tr><th>Device</th><th>Viewport</th><th>Browser</th><th>Local preview</th></tr></thead>
+    <tbody>${profiles.map((p) => `<tr><td><div class="device-label">${glyph(p.type)}${esc(p.name)}</div></td><td><code>${p.width} × ${p.height}</code></td><td>${localBrowser()}</td><td><button class="action startPreview" data-model="${p.model}" aria-label="Launch ${p.name} preview">Launch ${glyph("arrow")}</button></td></tr>`).join("")}</tbody></table></div></div>`,
+    );
+    $("rows").onclick = (e) => {
+      const b = e.target.closest("[data-model]");
+      if (b)
+        launch({
+          name: modelName(b.dataset.model) + " browser",
+          model: b.dataset.model,
+        });
+    };
+    renderActivity();
+    return;
+  }
   table(
-    ["Name", "Platform", "Created", "Status", ""],
+    ["Device", "Sandbox ID", "Browser", "Status", "Duration", ""],
     rows,
-    (s) => [
-      esc(s.name),
-      modelName(s.model),
-      date(s.started),
-      badge(s.category, !s.ended),
-      s.ended
-        ? btn("again", "Relaunch")
-        : `<div class="inline">${btn("view", "Open")}${btn("close", "Close", true)}</div>`,
-    ],
-    (op, s) => {
-      if (op === "view") preview(s);
-      else if (op === "again") launch(s);
-      else
-        commit(
-          () =>
-            (active.sandboxes.find((x) => x.id === s.id).ended = Date.now()),
-        ).catch((e) => toast(showError(e)));
+    (s) => {
+      const profile = profiles.find((p) => p.model === s.model);
+      return [
+        `<div class="device-label">${glyph(profile.type)}<span>${esc(profile.name)}<small title="${esc(s.name)}">${esc(s.name)}</small></span></div>`,
+        `<code title="${esc(s.id)}">${esc(s.id.slice(0, 8))}</code>`,
+        esc(s.browser || "—"),
+        badge(s.category, !s.ended),
+        `<time title="Opened ${date(s.started)} · hours:minutes" ${s.ended ? "" : `data-start="${s.started}"`}>${elapsed(s.started, s.ended || Date.now())}</time>`,
+        `<button class="inspectBox" data-op="details" title="Sandbox details" aria-label="Details for ${esc(s.name)}">${glyph("arrow")}</button>`,
+      ];
     },
-    'No sandboxes yet. Launch a preview or <a href="#templates">choose a template</a>.',
+    (_, s) => {
+      ask(
+        s.name,
+        `<p>${esc(s.platform)} · ${esc(s.browser || "Local browser")} · ${s.category}</p><div class="mono">${esc(s.id)}</div><p>Opened ${date(s.started)}${s.ended ? " · Closed " + date(s.ended) : ""}</p><div class="inline">${s.ended ? "" : '<button id="stopBox" type="button" class="outline danger">Close sandbox</button>'}<button type="button" class="primary" id="openBox">${s.ended ? "Relaunch" : "Open"}</button></div>`,
+      );
+      $("openBox").onclick = () => (s.ended ? launch(s) : preview(s));
+      if (!s.ended)
+        $("stopBox").onclick = async () => {
+          try {
+            await commit(
+              () =>
+                (active.sandboxes.find((x) => x.id === s.id).ended =
+                  Date.now()),
+            );
+            sheet.close();
+          } catch (e) {
+            toast(showError(e));
+          }
+        };
+    },
+    undefined,
     ["Open", "Closed"],
   );
+  const toolbar = section.querySelector(".toolbar");
+  toolbar.id = "sandboxFilters";
+  toolbar.hidden = true;
+  $("scope").options[0].text = "All statuses";
+  $("filters").onclick = () => {
+    toolbar.hidden = !toolbar.hidden;
+    $("filters").setAttribute("aria-expanded", String(!toolbar.hidden));
+    if (!toolbar.hidden) $("search").focus();
+  };
+  toolbar.addEventListener("input", () =>
+    $("filters").classList.toggle(
+      "applied",
+      Boolean($("scope").value || $("search").value),
+    ),
+  );
+  renderActivity();
+  refreshActivity = setInterval(renderActivity, 5000);
 }
 function general() {
   heading("Workspace and project preferences.");
   $("body").innerHTML =
-    `<form class="panel stack formgrid">${field("Workspace", "workspace", account.workspace)}${field("Project", "name", active.name)}<p>Storage · Encrypted local profile on this browser.</p><div><button class="primary">Save changes</button></div></form>`;
+    `<form class="panel stack formgrid">${field("Workspace", "workspace", account.workspace)}${field("Project", "name", active.name)}<p>${cloud ? "Private synced workspace · " + esc(account.role) : "Storage · Encrypted local profile on this browser."}</p><div><button class="primary">Save changes</button></div></form>`;
   $("body").querySelector("form").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -586,7 +740,7 @@ function limits() {
 function usage() {
   const logs = active.sandboxes;
   const count = logs.filter((x) => !x.ended).length;
-  heading("Activity recorded by this browser for the selected project.");
+  heading("Activity for the selected project.");
   $("body").innerHTML =
     `<div class="summaryline"><div class="panel"><p>Sandbox launches</p><strong>${logs.length}</strong></div><div class="panel"><p>Open sandboxes</p><strong>${count} / ${active.max}</strong><progress max="${active.max}" value="${count}"></progress></div><div class="panel"><p>Imported QA runs</p><strong>${active.report?.runs.length || 0}</strong></div></div><div class="panel"><h2>Launches by platform</h2>${
       profiles
@@ -616,7 +770,7 @@ function billing() {
   const known = charges.filter((x) => Number.isFinite(x) && x >= 0);
   const total = known.reduce((a, b) => a + b, 0);
   $("body").innerHTML =
-    `<div class="panel"><h2>Local workspace</h2><p>No subscription or payment method is required for local previews.</p><h2>Reported QA costs</h2><strong>${known.length ? "$" + total.toFixed(2) : "Unavailable"}</strong><p>${known.length} of ${charges.length} sessions include costs in the imported report. This is not an invoice.</p>${active.budget && total >= active.budget ? '<p class="danger">Project cost warning reached.</p>' : ""}<div class="inline"><a class="outline action" href="#limits">Manage warnings</a><button id="costs" class="outline">Export costs</button></div></div>`;
+    `<div class="panel"><h2>Browser previews</h2><p>No subscription or payment method is required for local previews.</p><h2>Reported QA costs</h2><strong>${known.length ? "$" + total.toFixed(2) : "Unavailable"}</strong><p>${known.length} of ${charges.length} sessions include costs in the imported report. This is not an invoice.</p>${active.budget && total >= active.budget ? '<p class="danger">Project cost warning reached.</p>' : ""}<div class="inline"><a class="outline action" href="#limits">Manage warnings</a><button id="costs" class="outline">Export costs</button></div></div>`;
   $("costs").onclick = () =>
     download(
       "costs.json",
@@ -921,12 +1075,37 @@ const views = {
   members,
 };
 document.addEventListener("run-selected", (e) => (run = e.detail));
-document.addEventListener("qa-import", (e) => {
+document.addEventListener("qa-import", async (e) => {
   if (!account) return;
-  commit(
-    () => (active.report = e.detail),
-    "Report saved locally. Videos last until you leave this project.",
-  ).catch((e) => toast(showError(e)));
+  const { report, videos } = e.detail;
+  const target = active;
+  try {
+    if (cloud && account.role === "viewer") throw Error("Read-only access.");
+    const clips = cloud ? await upload(videos) : [];
+    if (target !== active)
+      throw Error("Project changed. Select the files again.");
+    await commit(
+      () => {
+        if (cloud && active.report) {
+          account.projects.push({
+            ...project("QA · " + report.runs[0].id.slice(0, 80)),
+            report,
+            clips,
+          });
+          account.current = account.projects.length - 1;
+        } else {
+          active.report = report;
+          if (cloud) active.clips = clips;
+        }
+      },
+      cloud
+        ? "Report saved to your workspace"
+        : "Report saved locally. Videos last until you leave this project.",
+    );
+  } catch (e) {
+    loadReport(active.report, active.clips);
+    toast(showError(e));
+  }
 });
 window.addEventListener("hashchange", () => {
   sheet.close();
@@ -951,17 +1130,64 @@ window.addEventListener("keydown", (e) => {
     $("search")
   ) {
     e.preventDefault();
+    if ($("sandboxFilters")?.hidden) $("filters").click();
     $("search").focus();
   }
 });
-try {
-  account = await restore();
-} catch {
-  signOut();
+async function boot() {
+  if (local) {
+    try {
+      account = await restore();
+    } catch {
+      signOut();
+    }
+  }
+  if (cloud) {
+    try {
+      const result = await connect();
+      if (!result) return location.replace("/studio-api/login");
+      account = {
+        ...(result.state ?? {
+          workspace: "Personal workspace",
+          current: 0,
+          projects: [project("My project")],
+        }),
+        email: result.email,
+        role: result.role,
+      };
+      const check = async () => {
+        if (document.hidden || busy) return;
+        try {
+          if (
+            (await checkSession()) &&
+            !busy &&
+            !document.querySelector(
+              "dialog[open], input:focus, select:focus",
+            )
+          )
+            location.reload();
+        } catch {
+          location.replace("/");
+        }
+      };
+      setInterval(check, 60000);
+      document.addEventListener("visibilitychange", check);
+    } catch (e) {
+      document.body.className = "locked";
+      section.hidden = false;
+      section.innerHTML =
+        '<div class="stack" id="auth"><h1>Workspace unavailable</h1><p>' +
+        esc(e.message) +
+        '</p><a href="/studio-api/login">Sign in again</a><a href="/qa">Explore the demo report</a><a href="/local">Open local profiles</a></div>';
+      return;
+    }
+  }
+  draw();
 }
-draw();
+await boot();
 setInterval(() => {
   if (
+    local &&
     account &&
     JSON.parse(sessionStorage.getItem("studio.ticket") || "null")?.expires <=
       Date.now()

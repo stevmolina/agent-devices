@@ -37,8 +37,8 @@ export function createStudio() {
     });
     next();
   });
-  app.get(["/qa", "/dashboard"], (_req, res) =>
-    res.sendFile(studioRoot + "report.html"),
+  app.get(["/qa", "/dashboard", "/local"], (_req, res) =>
+    res.sendFile("report.html", { root: studioRoot }),
   );
   app.use(studioAssets(true));
   return app;

@@ -1,3 +1,5 @@
+import { studioApi } from "./studio-api.js";
+import { authKit } from "./studio-auth.js";
 import { googlePipes } from "./google.js";
 import { z } from "zod";
 import { existsSync } from "node:fs";
@@ -95,6 +97,19 @@ async function main() {
     registry,
   );
   const app = http(ops, {
+    studio:
+      live && env.STUDIO_ORIGIN
+        ? studioApi(
+            env.STUDIO_ORIGIN,
+            resolve(dataDir, "studio.sqlite"),
+            authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
+              owner,
+              teamEmails,
+              adminEmails,
+              publicAccess,
+            }),
+          )
+        : undefined,
     google:
       live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY
         ? googlePipes(env.WORKOS_API_KEY)
