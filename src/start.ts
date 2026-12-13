@@ -1,5 +1,6 @@
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
+import { privateFleet } from "./private.js";
 import { googlePipes } from "./google.js";
 import { catalogs } from "./catalog.js";
 import { existsSync } from "node:fs";
@@ -55,7 +56,27 @@ async function main() {
   requireThat(issuer, "Set WORKOS_ISSUER to your AuthKit issuer");
   const verify = await workOS(issuer, resource);
   const providers: Provider[] = [];
-  if (live) {
+  const db = new Store(
+    resolve(dataDir, live ? "live" : "fixture", digest(issuer)),
+  );
+  const fleet =
+    env.DEVICES_PRIVATE_RUNNERS !== undefined
+      ? privateFleet(env.DEVICES_PRIVATE_RUNNERS, db)
+      : undefined;
+  if (fleet) {
+    requireThat(
+      live &&
+        owner &&
+        !publicAccess &&
+        !executorEmails.size &&
+        !teamEmails.size &&
+        !adminEmails.size &&
+        !env.LIM_API_KEY &&
+        !env.COMPUTER_API_KEY,
+      "PRIVATE_ONLY",
+    );
+    providers.push(fleet.provider);
+  } else if (live) {
     if (env.COMPUTER_API_KEY) providers.push(computer(env.COMPUTER_API_KEY));
     if (env.LIM_API_KEY) providers.push(await installedLimrun(env.LIM_API_KEY));
   } else providers.push(offline());
@@ -64,6 +85,7 @@ async function main() {
   const file = resolve(dataDir, "spending.sqlite");
   const budget =
     live &&
+    !fleet &&
     (publicAccess ||
       adminEmails.size > 0 ||
       executorEmails.size > 0 ||
@@ -81,9 +103,7 @@ async function main() {
     env,
     budget,
   );
-  const db = new Store(
-    resolve(dataDir, live ? "live" : "fixture", digest(issuer)),
-  );
+
   const ops = new Operations(
     db,
     (subject) => {
@@ -119,6 +139,7 @@ async function main() {
             db,
           )
         : undefined,
+    fleet,
     google:
       live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY
         ? googlePipes(env.WORKOS_API_KEY)

@@ -50,6 +50,7 @@ export function http(
     allowBookings?: boolean;
     budget?: Pick<Budget, "status">;
     studio?: express.Router;
+    fleet?: ReturnType<typeof import("./private.js").privateFleet>;
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
   },
@@ -242,6 +243,20 @@ export function http(
       resource_name: "Agent Devices",
     });
   });
+  if (config.fleet)
+    app.post("/runner", express.json({ limit: "12mb" }), (req, res) => {
+      try {
+        res.json(
+          config.fleet!.poll(
+            req.headers.authorization ?? "",
+            req.body,
+            ops.activePeers(),
+          ),
+        );
+      } catch {
+        res.sendStatus(403);
+      }
+    });
   app.use(async (req, res, next) => {
     try {
       const token = /^Bearer (\S+)$/i.exec(
@@ -262,6 +277,23 @@ export function http(
     next();
   });
   app.use(express.json({ limit: "256kb" }));
+  app.post("/viewer", async (req, res) => {
+    const caller: Caller = res.locals.caller;
+    try {
+      requireThat(privileged(caller), "DENIED");
+      res.json(
+        await ops.view(
+          caller.subject,
+          caller.role === "owner" || caller.account === config.allowedOwner,
+          req.body,
+        ),
+      );
+    } catch (e) {
+      res
+        .status(e instanceof Fault && e.message === "BUSY" ? 409 : 403)
+        .json({ error: "UNAVAILABLE" });
+    }
+  });
   if (config.google && config.allowedOwner) {
     const google = config.google;
     app.post("/api/v1/google/:action", async (req, res) => {

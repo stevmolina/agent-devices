@@ -42,12 +42,20 @@ const defaults = {
     os: "android",
     model: "phone",
     kind: "emulator",
-    capabilities: ["exec", "files", "install", "screen", "inspect", "tap"],
+    capabilities: [
+      "exec",
+      "files",
+      "install",
+      "screen",
+      "inspect",
+      "tap",
+      "input",
+    ],
   },
   macos: {
     os: "macos",
     kind: "vm",
-    capabilities: ["exec", "files", "install", "screen", "tap"],
+    capabilities: ["exec", "files", "install", "screen", "tap", "input"],
   },
 } satisfies Record<string, Target>;
 export type Platform = keyof typeof defaults;

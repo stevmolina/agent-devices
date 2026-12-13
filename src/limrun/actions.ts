@@ -341,6 +341,59 @@ export async function act(
           ),
         ),
       };
+    case "drag":
+      if (platform === "android") {
+        const result = object(
+          await call(
+            "adb-shell",
+            "--",
+            "input",
+            "swipe",
+            ...[
+              action.x,
+              action.y,
+              action.endX,
+              action.endY,
+              action.duration,
+            ].map(String),
+          ),
+        );
+        if (result.exitCode !== 0) throw Error();
+      } else if (platform === "macos") {
+        await call(
+          "drag",
+          "--from",
+          action.x + "," + action.y,
+          "--to",
+          action.endX + "," + action.endY,
+          "--duration",
+          String(action.duration),
+        );
+      } else throw Error();
+      return {};
+    case "type":
+    case "press-key":
+    case "scroll":
+      if (platform === "ios") return automate(call, file, action);
+      if (platform !== "android" && platform !== "macos") throw Error();
+      if (action.type === "type") await call("type", "--", action.text);
+      else if (action.type === "press-key")
+        await call(
+          "press-key",
+          action.key,
+          ...(action.modifier ? ["--modifier", action.modifier] : []),
+        );
+      else
+        await call(
+          "scroll",
+          action.direction,
+          "--amount",
+          String(action.amount),
+          ...(platform === "macos"
+            ? ["--coordinate", action.x + "," + action.y]
+            : ["--x", String(action.x), "--y", String(action.y)]),
+        );
+      return {};
     case "tap":
       if (![action.x, action.y].every((n) => Number.isSafeInteger(n) && n >= 0))
         throw new Error("Invalid tap coordinates");

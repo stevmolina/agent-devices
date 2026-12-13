@@ -75,6 +75,14 @@ export type Action =
   | { type: "poster-png" }
   | { type: "screen" }
   | { type: "inspect" }
+  | {
+      type: "drag";
+      x: number;
+      y: number;
+      endX: number;
+      endY: number;
+      duration: number;
+    }
   | { type: "tap"; x: number; y: number }
   // iPhone and iPad automation. Android also supports type and record when probed.
   | { type: "elements" }
@@ -120,6 +128,13 @@ export interface Provider {
     dispatch?: () => void;
   }): Promise<string>;
   act(id: string, action: Action): Promise<Result>;
+  connect?(id: string, session: string, sdp: string): Promise<string>;
+  interact?(
+    id: string,
+    session: string,
+    ticket: string,
+    action: Action,
+  ): Promise<void>;
   release(id: string): Promise<boolean>;
   reconcile?(key: string): Promise<string | undefined>;
 }
@@ -139,6 +154,7 @@ export function needs(a: Action): Capability {
       return "inspect";
     case "install-url":
       return "install";
+    case "drag":
     case "launch":
     case "open-url":
     case "type":
