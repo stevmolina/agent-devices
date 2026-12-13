@@ -75,6 +75,29 @@ const project = (name) => ({
   max: 6,
   budget: 0,
 });
+// A demo never opens or saves a vault, even in a tab with an existing ticket.
+const demo =
+  location.pathname === "/dashboard" &&
+  new URLSearchParams(location.search).get("demo") === "1";
+function demoAccount() {
+  const vista = project("Vista");
+  const now = Date.now();
+  vista.sandboxes = profiles.slice(0, 6).map((p, i) => ({
+    id: uid(),
+    name: ["Checkout", "Storefront", "Catalog", "Cart", "Studio", "Sign in"][i],
+    model: p.model,
+    browser: ["WebKit", "Edge", "Chrome", "WebKit", "WebKit", "Chrome"][i],
+    url: "",
+    started: now - [56, 48, 36, 17, 25, 9][i] * 60000,
+    ...(i === 4 ? { ended: now - 12 * 60000 } : {}),
+  }));
+  return {
+    email: "demo@example.com",
+    workspace: "Demo workspace",
+    projects: [vista],
+    current: 0,
+  };
+}
 const sheet = $("sheet"),
   section = $("section");
 let account, active, route, toastTimer, run, loaded;
@@ -125,6 +148,7 @@ function auth(create = false) {
  ${field("Password", "pass", "", "password", `minlength="10" autocomplete="${create ? "new" : "current"}-password" placeholder="At least 10 characters"`)}
  ${create ? field("Confirm password", "confirm", "", "password", 'autocomplete="new-password"') : ""}
  <p role="alert" class="danger"></p><button class="primary">${create ? "Create local profile" : "Sign in"}</button>
+ ${create ? "" : '<a class="outline action" id="demo" href="/dashboard?demo=1">Continue as demo</a>'}
  <button type="button" id="switch">${create ? "Already have a profile? Sign in" : "Create a local profile"}</button><a href="/qa">Explore the demo report →</a></form>`;
   $("switch").onclick = () => auth(!create);
   $("auth").onsubmit = async (e) => {
@@ -159,6 +183,7 @@ function auth(create = false) {
   };
 }
 function logout() {
+  if (demo) return location.replace("/dashboard");
   signOut();
   sessionStorage.removeItem("studio.signed");
   location.replace("/dashboard");
@@ -202,6 +227,7 @@ function shell() {
     `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
  <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
  ${account ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">+ New project</option></select>` : "Demo project"}</div>
+ ${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
  <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
  ${account ? "" : '<a class="primary action" href="/dashboard">Sign in</a>'}`;
   $("rail").innerHTML =
@@ -227,8 +253,8 @@ function shell() {
 
   $("account").onclick = () => {
     ask(
-      "Local profile",
-      `<p>${esc(account.email)}</p><p>Stored on this browser. Sign out to lock your workspace.</p><button type="button" id="lock" class="outline">Sign out</button>`,
+      demo ? "Demo profile" : "Local profile",
+      `<p>${esc(account.email)}</p><p>${demo ? "Sample data. Changes reset on reload." : "Stored on this browser. Sign out to lock your workspace."}</p><button type="button" id="lock" class="outline">${demo ? "Exit demo" : "Sign out"}</button>`,
     );
     $("lock").onclick = logout;
   };
@@ -262,7 +288,7 @@ async function commit(change, message) {
   const backup = structuredClone(account);
   try {
     change();
-    await save(account);
+    if (!demo) await save(account);
   } catch (e) {
     account = backup;
     active = account.projects[account.current];
@@ -670,7 +696,7 @@ function sandboxes() {
 function general() {
   heading("Workspace and project preferences.");
   $("body").innerHTML =
-    `<form class="panel stack formgrid">${field("Workspace", "workspace", account.workspace)}${field("Project", "name", active.name)}<p>Storage · Encrypted local profile on this browser.</p><div><button class="primary">Save changes</button></div></form>`;
+    `<form class="panel stack formgrid">${field("Workspace", "workspace", account.workspace)}${field("Project", "name", active.name)}<p>${demo ? "Demo changes reset on reload." : "Storage · Encrypted local profile on this browser."}</p><div><button class="primary">Save changes</button></div></form>`;
   $("body").querySelector("form").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -741,7 +767,9 @@ function billing() {
 }
 function secrets() {
   heading(
-    "Values are encrypted in your local profile. They are never injected into preview websites.",
+    demo
+      ? "Use sample values only. Changes reset on reload."
+      : "Values are encrypted in your local profile. They are never injected into preview websites.",
     "Add secret",
     () => {
       ask(
@@ -1035,7 +1063,9 @@ document.addEventListener("qa-import", (e) => {
   if (!account) return;
   commit(
     () => (active.report = e.detail),
-    "Report saved locally. Videos last until you leave this project.",
+    demo
+      ? "Report loaded for this demo."
+      : "Report saved locally. Videos last until you leave this project.",
   ).catch((e) => toast(showError(e)));
 });
 window.addEventListener("hashchange", () => {
@@ -1066,13 +1096,15 @@ window.addEventListener("keydown", (e) => {
   }
 });
 try {
-  account = await restore();
+  account = demo ? demoAccount() : await restore();
 } catch {
+  if (demo) throw new Error("Unable to load demo");
   signOut();
 }
 draw();
 setInterval(() => {
   if (
+    !demo &&
     account &&
     JSON.parse(sessionStorage.getItem("studio.ticket") || "null")?.expires <=
       Date.now()

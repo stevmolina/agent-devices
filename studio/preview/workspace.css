@@ -1225,3 +1225,15 @@ kbd {
     display: none;
   }
 }
+#auth #demo {
+  justify-content: center;
+  border-radius: 24px;
+}
+#auth #demo:hover {
+  background: white;
+}
+.demoExit {
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--blue);
+}
