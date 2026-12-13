@@ -1,0 +1,11 @@
+{
+  "id": "fossify-notes",
+  "name": "Fossify Notes 1.7.0",
+  "revision": "786fc41f68d1aed8d82144a6de0127ed4dbe8b61",
+  "launch": {
+    "android": {
+      "apk": "artifacts/notes.apk",
+      "packageName": "org.fossify.notes"
+    }
+  }
+}

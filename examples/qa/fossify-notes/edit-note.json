@@ -1,0 +1,74 @@
+{
+  "id": "edit-note",
+  "appId": "fossify-notes",
+  "title": "Escribir una nota y volver a abrir el editor",
+  "goal": "Comprobar el texto escrito y la apertura del editor tras reiniciar la aplicación.",
+  "steps": [
+    {
+      "id": "write",
+      "title": "Escribir una nota"
+    },
+    {
+      "id": "reopen",
+      "title": "Volver a abrir la aplicación"
+    }
+  ],
+  "checks": [
+    {
+      "id": "note-text",
+      "title": "Texto de la nota",
+      "afterStep": "write",
+      "expected": "QA note 42"
+    },
+    {
+      "id": "editor",
+      "title": "Editor visible",
+      "afterStep": "reopen",
+      "expected": true
+    }
+  ],
+  "recipes": {
+    "android": {
+      "steps": {
+        "write": [
+          {
+            "type": "tap",
+            "on": {
+              "by": "resourceId",
+              "value": "org.fossify.notes:id/text_note_view"
+            }
+          },
+          {
+            "type": "fill",
+            "on": {
+              "by": "resourceId",
+              "value": "org.fossify.notes:id/text_note_view"
+            },
+            "text": "QA note 42"
+          }
+        ],
+        "reopen": [
+          {
+            "type": "relaunch"
+          }
+        ]
+      },
+      "checks": {
+        "note-text": {
+          "type": "value",
+          "on": {
+            "by": "resourceId",
+            "value": "org.fossify.notes:id/text_note_view"
+          }
+        },
+        "editor": {
+          "type": "visible",
+          "on": {
+            "by": "resourceId",
+            "value": "org.fossify.notes:id/text_note_view"
+          }
+        }
+      }
+    }
+  }
+}
