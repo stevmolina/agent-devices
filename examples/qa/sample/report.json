@@ -1,0 +1,1488 @@
+{
+  "run": {
+    "id": "sample-before",
+    "status": "finished",
+    "startedAt": "2026-12-13T15:00:00.000Z",
+    "finishedAt": "2026-12-13T15:12:00.000Z",
+    "app": {
+      "id": "sample-chat",
+      "name": "Chat de ejemplo (datos inventados)",
+      "revision": "3f9c2a1b3f9c2a1b3f9c2a1b3f9c2a1b3f9c2a1b",
+      "launch": {
+        "web": {
+          "reset": [],
+          "url": "http://127.0.0.1:4173"
+        },
+        "android": {
+          "reset": [],
+          "apk": "sample-chat.apk",
+          "packageName": "com.example.samplechat",
+          "reversePorts": []
+        }
+      }
+    },
+    "targets": [
+      "web-chromium",
+      "web-webkit",
+      "web-pixel",
+      "android-emulator"
+    ]
+  },
+  "counts": {
+    "passed": 8,
+    "failed": 6,
+    "blocked": 1,
+    "skipped": 1,
+    "queued": 0,
+    "running": 0,
+    "incompleteEvidence": 1
+  },
+  "rows": [
+    {
+      "caseId": "keep-scroll",
+      "title": "Volver a la lista conserva la posición",
+      "cells": [
+        {
+          "caseId": "keep-scroll",
+          "target": "web-chromium",
+          "status": "finished",
+          "verdict": "passed",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "Chromium 143",
+            "device": "Desktop browser",
+            "kind": "browser",
+            "viewport": {
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-chromium/attempt-1/open-list.png"
+                },
+                {
+                  "id": "scroll-list",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-chromium/attempt-1/scroll-list.png"
+                },
+                {
+                  "id": "open-chat",
+                  "startMs": 7600,
+                  "endMs": 10600,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-chromium/attempt-1/open-chat.png"
+                },
+                {
+                  "id": "go-back",
+                  "startMs": 10800,
+                  "endMs": 13800,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-chromium/attempt-1/go-back.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "chat-opened",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 10600
+                },
+                {
+                  "id": "first-visible",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 13800
+                }
+              ],
+              "video": "keep-scroll/web-chromium/attempt-1/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "keep-scroll",
+          "target": "web-webkit",
+          "status": "finished",
+          "verdict": "passed",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "WebKit 26",
+            "device": "Desktop browser",
+            "kind": "browser",
+            "viewport": {
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-webkit/attempt-1/open-list.png"
+                },
+                {
+                  "id": "scroll-list",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-webkit/attempt-1/scroll-list.png"
+                },
+                {
+                  "id": "open-chat",
+                  "startMs": 7600,
+                  "endMs": 10600,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-webkit/attempt-1/open-chat.png"
+                },
+                {
+                  "id": "go-back",
+                  "startMs": 10800,
+                  "endMs": 13800,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-webkit/attempt-1/go-back.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "chat-opened",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 10600
+                },
+                {
+                  "id": "first-visible",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 13800
+                }
+              ],
+              "video": "keep-scroll/web-webkit/attempt-1/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "keep-scroll",
+          "target": "web-pixel",
+          "status": "finished",
+          "verdict": "failed",
+          "reproduction": "reproducible",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "Chromium 143",
+            "device": "Pixel profile in a desktop browser",
+            "kind": "browser-emulation",
+            "viewport": {
+              "width": 412,
+              "height": 839
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-1/open-list.png"
+                },
+                {
+                  "id": "scroll-list",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-1/scroll-list.png"
+                },
+                {
+                  "id": "open-chat",
+                  "startMs": 7600,
+                  "endMs": 10600,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-1/open-chat.png"
+                },
+                {
+                  "id": "go-back",
+                  "startMs": 10800,
+                  "endMs": 13800,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-1/go-back.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "chat-opened",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 10600
+                },
+                {
+                  "id": "first-visible",
+                  "expected": "Chat 20",
+                  "actual": "Chat 00",
+                  "status": "mismatched",
+                  "atMs": 13800
+                }
+              ],
+              "video": "keep-scroll/web-pixel/attempt-1/video.webm"
+            },
+            {
+              "number": 2,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:01:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-2/open-list.png"
+                },
+                {
+                  "id": "scroll-list",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-2/scroll-list.png"
+                },
+                {
+                  "id": "open-chat",
+                  "startMs": 7600,
+                  "endMs": 10600,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-2/open-chat.png"
+                },
+                {
+                  "id": "go-back",
+                  "startMs": 10800,
+                  "endMs": 13800,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-2/go-back.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "chat-opened",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 10600
+                },
+                {
+                  "id": "first-visible",
+                  "expected": "Chat 20",
+                  "actual": "Chat 00",
+                  "status": "mismatched",
+                  "atMs": 13800
+                }
+              ],
+              "video": "keep-scroll/web-pixel/attempt-2/video.webm"
+            },
+            {
+              "number": 3,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:02:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-3/open-list.png"
+                },
+                {
+                  "id": "scroll-list",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-3/scroll-list.png"
+                },
+                {
+                  "id": "open-chat",
+                  "startMs": 7600,
+                  "endMs": 10600,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-3/open-chat.png"
+                },
+                {
+                  "id": "go-back",
+                  "startMs": 10800,
+                  "endMs": 13800,
+                  "status": "done",
+                  "screenshot": "keep-scroll/web-pixel/attempt-3/go-back.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "chat-opened",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 10600
+                },
+                {
+                  "id": "first-visible",
+                  "expected": "Chat 20",
+                  "actual": "Chat 00",
+                  "status": "mismatched",
+                  "atMs": 13800
+                }
+              ],
+              "video": "keep-scroll/web-pixel/attempt-3/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "keep-scroll",
+          "target": "android-emulator",
+          "status": "finished",
+          "verdict": "failed",
+          "reproduction": "reproducible",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "android",
+            "os": "Android 16",
+            "engine": "Android 16",
+            "device": "Pixel emulator",
+            "kind": "emulator",
+            "viewport": {
+              "width": 412,
+              "height": 915
+            },
+            "locale": "es-AR"
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-1/open-list.png"
+                },
+                {
+                  "id": "scroll-list",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-1/scroll-list.png"
+                },
+                {
+                  "id": "open-chat",
+                  "startMs": 7600,
+                  "endMs": 10600,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-1/open-chat.png"
+                },
+                {
+                  "id": "go-back",
+                  "startMs": 10800,
+                  "endMs": 13800,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-1/go-back.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "chat-opened",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 10600
+                },
+                {
+                  "id": "first-visible",
+                  "expected": "Chat 20",
+                  "actual": "Chat 00",
+                  "status": "mismatched",
+                  "atMs": 13800
+                }
+              ],
+              "video": "keep-scroll/android-emulator/attempt-1/video.mp4"
+            },
+            {
+              "number": 2,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:01:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-2/open-list.png"
+                },
+                {
+                  "id": "scroll-list",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-2/scroll-list.png"
+                },
+                {
+                  "id": "open-chat",
+                  "startMs": 7600,
+                  "endMs": 10600,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-2/open-chat.png"
+                },
+                {
+                  "id": "go-back",
+                  "startMs": 10800,
+                  "endMs": 13800,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-2/go-back.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "chat-opened",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 10600
+                },
+                {
+                  "id": "first-visible",
+                  "expected": "Chat 20",
+                  "actual": "Chat 00",
+                  "status": "mismatched",
+                  "atMs": 13800
+                }
+              ],
+              "video": "keep-scroll/android-emulator/attempt-2/video.mp4"
+            },
+            {
+              "number": 3,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:02:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-3/open-list.png"
+                },
+                {
+                  "id": "scroll-list",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-3/scroll-list.png"
+                },
+                {
+                  "id": "open-chat",
+                  "startMs": 7600,
+                  "endMs": 10600,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-3/open-chat.png"
+                },
+                {
+                  "id": "go-back",
+                  "startMs": 10800,
+                  "endMs": 13800,
+                  "status": "done",
+                  "screenshot": "keep-scroll/android-emulator/attempt-3/go-back.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "chat-opened",
+                  "expected": "Chat 20",
+                  "actual": "Chat 20",
+                  "status": "matched",
+                  "atMs": 10600
+                },
+                {
+                  "id": "first-visible",
+                  "expected": "Chat 20",
+                  "actual": "Chat 00",
+                  "status": "mismatched",
+                  "atMs": 13800
+                }
+              ],
+              "video": "keep-scroll/android-emulator/attempt-3/video.mp4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "unread-total",
+      "title": "El contador baja al leer un mensaje",
+      "cells": [
+        {
+          "caseId": "unread-total",
+          "target": "web-chromium",
+          "status": "finished",
+          "verdict": "failed",
+          "reproduction": "reproducible",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "Chromium 143",
+            "device": "Desktop browser",
+            "kind": "browser",
+            "viewport": {
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-chromium/attempt-1/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-chromium/attempt-1/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-chromium/attempt-1/video.webm"
+            },
+            {
+              "number": 2,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:01:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-chromium/attempt-2/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-chromium/attempt-2/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-chromium/attempt-2/video.webm"
+            },
+            {
+              "number": 3,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:02:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-chromium/attempt-3/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-chromium/attempt-3/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-chromium/attempt-3/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "unread-total",
+          "target": "web-webkit",
+          "status": "finished",
+          "verdict": "failed",
+          "reproduction": "reproducible",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "WebKit 26",
+            "device": "Desktop browser",
+            "kind": "browser",
+            "viewport": {
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-webkit/attempt-1/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-webkit/attempt-1/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-webkit/attempt-1/video.webm"
+            },
+            {
+              "number": 2,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:01:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-webkit/attempt-2/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-webkit/attempt-2/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-webkit/attempt-2/video.webm"
+            },
+            {
+              "number": 3,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:02:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-webkit/attempt-3/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-webkit/attempt-3/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-webkit/attempt-3/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "unread-total",
+          "target": "web-pixel",
+          "status": "finished",
+          "verdict": "failed",
+          "reproduction": "reproducible",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "Chromium 143",
+            "device": "Pixel profile in a desktop browser",
+            "kind": "browser-emulation",
+            "viewport": {
+              "width": 412,
+              "height": 839
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-pixel/attempt-1/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-pixel/attempt-1/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-pixel/attempt-1/video.webm"
+            },
+            {
+              "number": 2,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:01:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-pixel/attempt-2/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-pixel/attempt-2/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-pixel/attempt-2/video.webm"
+            },
+            {
+              "number": 3,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:02:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/web-pixel/attempt-3/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/web-pixel/attempt-3/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/web-pixel/attempt-3/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "unread-total",
+          "target": "android-emulator",
+          "status": "finished",
+          "verdict": "failed",
+          "reproduction": "intermittent",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "android",
+            "os": "Android 16",
+            "engine": "Android 16",
+            "device": "Pixel emulator",
+            "kind": "emulator",
+            "viewport": {
+              "width": 412,
+              "height": 915
+            },
+            "locale": "es-AR"
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/android-emulator/attempt-1/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/android-emulator/attempt-1/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/android-emulator/attempt-1/video.mp4"
+            },
+            {
+              "number": 2,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:01:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/android-emulator/attempt-2/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/android-emulator/attempt-2/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 2,
+                  "status": "matched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/android-emulator/attempt-2/video.mp4"
+            },
+            {
+              "number": 3,
+              "verdict": "failed",
+              "startedAt": "2026-12-13T15:02:00.000Z",
+              "steps": [
+                {
+                  "id": "open-list",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "unread-total/android-emulator/attempt-3/open-list.png"
+                },
+                {
+                  "id": "read-chat",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "unread-total/android-emulator/attempt-3/read-chat.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "unread",
+                  "expected": 2,
+                  "actual": 3,
+                  "status": "mismatched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "unread-total/android-emulator/attempt-3/video.mp4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "search",
+      "title": "Buscar un contacto por nombre",
+      "cells": [
+        {
+          "caseId": "search",
+          "target": "web-chromium",
+          "status": "finished",
+          "verdict": "passed",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "Chromium 143",
+            "device": "Desktop browser",
+            "kind": "browser",
+            "viewport": {
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-search",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "search/web-chromium/attempt-1/open-search.png"
+                },
+                {
+                  "id": "type-name",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "search/web-chromium/attempt-1/type-name.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "result",
+                  "expected": "Ana Prueba",
+                  "actual": "Ana Prueba",
+                  "status": "matched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "search/web-chromium/attempt-1/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "search",
+          "target": "web-webkit",
+          "status": "finished",
+          "verdict": "passed",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "WebKit 26",
+            "device": "Desktop browser",
+            "kind": "browser",
+            "viewport": {
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-search",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "search/web-webkit/attempt-1/open-search.png"
+                },
+                {
+                  "id": "type-name",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "search/web-webkit/attempt-1/type-name.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "result",
+                  "expected": "Ana Prueba",
+                  "actual": "Ana Prueba",
+                  "status": "matched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "search/web-webkit/attempt-1/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "search",
+          "target": "web-pixel",
+          "status": "finished",
+          "verdict": "passed",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "Chromium 143",
+            "device": "Pixel profile in a desktop browser",
+            "kind": "browser-emulation",
+            "viewport": {
+              "width": 412,
+              "height": 839
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-search",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "search/web-pixel/attempt-1/open-search.png"
+                },
+                {
+                  "id": "type-name",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "search/web-pixel/attempt-1/type-name.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "result",
+                  "expected": "Ana Prueba",
+                  "actual": "Ana Prueba",
+                  "status": "matched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "search/web-pixel/attempt-1/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "search",
+          "target": "android-emulator",
+          "status": "finished",
+          "verdict": "passed",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "android",
+            "os": "Android 16",
+            "engine": "Android 16",
+            "device": "Pixel emulator",
+            "kind": "emulator",
+            "viewport": {
+              "width": 412,
+              "height": 915
+            },
+            "locale": "es-AR"
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-search",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "search/android-emulator/attempt-1/open-search.png"
+                },
+                {
+                  "id": "type-name",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "search/android-emulator/attempt-1/type-name.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "result",
+                  "expected": "Ana Prueba",
+                  "actual": "Ana Prueba",
+                  "status": "matched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "search/android-emulator/attempt-1/video.mp4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "export-chat",
+      "title": "Exportar un chat desde la web",
+      "cells": [
+        {
+          "caseId": "export-chat",
+          "target": "web-chromium",
+          "status": "finished",
+          "verdict": "passed",
+          "evidenceComplete": false,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "Chromium 143",
+            "device": "Desktop browser",
+            "kind": "browser",
+            "viewport": {
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-chat",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "export-chat/web-chromium/attempt-1/open-chat.png"
+                },
+                {
+                  "id": "export",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "export-chat/web-chromium/attempt-1/export.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "exported",
+                  "expected": "Archivo listo",
+                  "actual": "Archivo listo",
+                  "status": "matched",
+                  "atMs": 7400
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "caseId": "export-chat",
+          "target": "web-webkit",
+          "status": "finished",
+          "verdict": "blocked",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "WebKit 26",
+            "device": "Desktop browser",
+            "kind": "browser",
+            "viewport": {
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "blocked",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-chat",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "export-chat/web-webkit/attempt-1/open-chat.png"
+                },
+                {
+                  "id": "export",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "blocked",
+                  "error": "El botón Exportar no respondió en 15 segundos"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "exported",
+                  "expected": "Archivo listo",
+                  "status": "not-run"
+                }
+              ],
+              "video": "export-chat/web-webkit/attempt-1/video.webm",
+              "reason": "El botón Exportar no respondió en 15 segundos"
+            }
+          ],
+          "reason": "El botón Exportar no respondió en 15 segundos"
+        },
+        {
+          "caseId": "export-chat",
+          "target": "web-pixel",
+          "status": "finished",
+          "verdict": "passed",
+          "evidenceComplete": true,
+          "environment": {
+            "platform": "web",
+            "os": "macOS 26",
+            "locale": "es-AR",
+            "engine": "Chromium 143",
+            "device": "Pixel profile in a desktop browser",
+            "kind": "browser-emulation",
+            "viewport": {
+              "width": 412,
+              "height": 839
+            }
+          },
+          "attempts": [
+            {
+              "number": 1,
+              "verdict": "passed",
+              "startedAt": "2026-12-13T15:00:00.000Z",
+              "steps": [
+                {
+                  "id": "open-chat",
+                  "startMs": 1200,
+                  "endMs": 4200,
+                  "status": "done",
+                  "screenshot": "export-chat/web-pixel/attempt-1/open-chat.png"
+                },
+                {
+                  "id": "export",
+                  "startMs": 4400,
+                  "endMs": 7400,
+                  "status": "done",
+                  "screenshot": "export-chat/web-pixel/attempt-1/export.png"
+                }
+              ],
+              "checks": [
+                {
+                  "id": "exported",
+                  "expected": "Archivo listo",
+                  "actual": "Archivo listo",
+                  "status": "matched",
+                  "atMs": 7400
+                }
+              ],
+              "video": "export-chat/web-pixel/attempt-1/video.webm"
+            }
+          ]
+        },
+        {
+          "caseId": "export-chat",
+          "target": "android-emulator",
+          "status": "finished",
+          "verdict": "skipped",
+          "evidenceComplete": false,
+          "attempts": [],
+          "reason": "El caso no tiene pasos para Android"
+        }
+      ]
+    }
+  ],
+  "failures": [
+    {
+      "caseId": "keep-scroll",
+      "target": "web-pixel",
+      "reproduction": "reproducible",
+      "attempt": 1,
+      "stepId": "go-back",
+      "checkId": "first-visible",
+      "expected": "Chat 20",
+      "actual": "Chat 00",
+      "video": "keep-scroll/web-pixel/attempt-1/video.webm",
+      "atMs": 13800
+    },
+    {
+      "caseId": "keep-scroll",
+      "target": "android-emulator",
+      "reproduction": "reproducible",
+      "attempt": 1,
+      "stepId": "go-back",
+      "checkId": "first-visible",
+      "expected": "Chat 20",
+      "actual": "Chat 00",
+      "video": "keep-scroll/android-emulator/attempt-1/video.mp4",
+      "atMs": 13800
+    },
+    {
+      "caseId": "unread-total",
+      "target": "web-chromium",
+      "reproduction": "reproducible",
+      "attempt": 1,
+      "stepId": "read-chat",
+      "checkId": "unread",
+      "expected": 2,
+      "actual": 3,
+      "video": "unread-total/web-chromium/attempt-1/video.webm",
+      "atMs": 7400
+    },
+    {
+      "caseId": "unread-total",
+      "target": "web-webkit",
+      "reproduction": "reproducible",
+      "attempt": 1,
+      "stepId": "read-chat",
+      "checkId": "unread",
+      "expected": 2,
+      "actual": 3,
+      "video": "unread-total/web-webkit/attempt-1/video.webm",
+      "atMs": 7400
+    },
+    {
+      "caseId": "unread-total",
+      "target": "web-pixel",
+      "reproduction": "reproducible",
+      "attempt": 1,
+      "stepId": "read-chat",
+      "checkId": "unread",
+      "expected": 2,
+      "actual": 3,
+      "video": "unread-total/web-pixel/attempt-1/video.webm",
+      "atMs": 7400
+    },
+    {
+      "caseId": "unread-total",
+      "target": "android-emulator",
+      "reproduction": "intermittent",
+      "attempt": 1,
+      "stepId": "read-chat",
+      "checkId": "unread",
+      "expected": 2,
+      "actual": 3,
+      "video": "unread-total/android-emulator/attempt-1/video.mp4",
+      "atMs": 7400
+    }
+  ],
+  "differences": [
+    {
+      "caseId": "keep-scroll",
+      "passed": [
+        "web-chromium",
+        "web-webkit"
+      ],
+      "failed": [
+        "web-pixel",
+        "android-emulator"
+      ]
+    }
+  ],
+  "summary": "«Chat de ejemplo (datos inventados)», revisión 3f9c2a1: 16 pruebas (4 casos en 4 destinos). 8 pasaron, 6 fallaron, 1 bloqueada y 1 omitida.\nFalló «Volver a la lista conserva la posición» en Chromium con perfil Pixel (navegador). Primer chat visible: esperaba «Chat 20», apareció «Chat 00». Paso «Volver a la lista», minuto 0:13 del video del intento 1. Se repitió en 3 de 3 intentos.\nFalló «Volver a la lista conserva la posición» en emulador Android. Primer chat visible: esperaba «Chat 20», apareció «Chat 00». Paso «Volver a la lista», minuto 0:13 del video del intento 1. Se repitió en 3 de 3 intentos.\nPista: «Volver a la lista conserva la posición» falla en Chromium con perfil Pixel (navegador) y emulador Android, pero pasa en Chromium y WebKit. Puede ser una diferencia entre plataformas o navegadores. Falta confirmar la causa.\nFalló «El contador baja al leer un mensaje» en Chromium. Mensajes sin leer: esperaba 2, apareció 3. Paso «Leer un chat sin leer», minuto 0:07 del video del intento 1. Se repitió en 3 de 3 intentos.\nFalló «El contador baja al leer un mensaje» en WebKit. Mensajes sin leer: esperaba 2, apareció 3. Paso «Leer un chat sin leer», minuto 0:07 del video del intento 1. Se repitió en 3 de 3 intentos.\nFalló «El contador baja al leer un mensaje» en Chromium con perfil Pixel (navegador). Mensajes sin leer: esperaba 2, apareció 3. Paso «Leer un chat sin leer», minuto 0:07 del video del intento 1. Se repitió en 3 de 3 intentos.\nFalló «El contador baja al leer un mensaje» en emulador Android. Mensajes sin leer: esperaba 2, apareció 3. Paso «Leer un chat sin leer», minuto 0:07 del video del intento 1. Es intermitente: falló en 2 de 3 intentos.\nPista: «El contador baja al leer un mensaje» falla en los 4 destinos. Puede ser un error general de la app. Falta confirmar la causa.\nNo se pudo probar «Exportar un chat desde la web» en WebKit. Motivo: El botón Exportar no respondió en 15 segundos.\nSe omitió «Exportar un chat desde la web» en emulador Android. Motivo: El caso no tiene pasos para Android.\nEvidencia incompleta: falta al menos un video de «Exportar un chat desde la web» en Chromium."
+}
