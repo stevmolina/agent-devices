@@ -169,4 +169,17 @@ test("real Streamable HTTP client and CLI share signed identity, artifacts and t
   assert.equal(status.revision, 3);
   assert(status.leases.every((l: { state: string }) => l.state === "released"));
   assert(!result.stdout.includes(alice));
+  for (let i = 0; i < 2; i++) {
+    const run = await promisify(execFile)(
+      process.execPath,
+      ["--import", "tsx", "src/cli.ts", "handoff", "Cardenal", "same-key"],
+      { env: { ...process.env, DEVICES_URL: base, DEVICES_TOKEN: alice } },
+    );
+    const receipt = JSON.parse(run.stdout);
+    assert.equal(receipt.observed, "Cardenal");
+    assert.equal(receipt.leases.length, 3);
+    assert(
+      receipt.leases.every((l: { state: string }) => l.state === "released"),
+    );
+  }
 });

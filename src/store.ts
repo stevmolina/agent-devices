@@ -13,9 +13,23 @@ export type Lease = {
   target: Target;
   until: number;
   remote?: string;
-  state: "pending" | "ready" | "cleanup" | "released";
+  allocation: string;
+  accountTag?: string;
+  state:
+    | "checking"
+    | "unbooked"
+    | "conflict"
+    | "pending"
+    | "ready"
+    | "cleanup"
+    | "released";
   releasedAt?: number;
 };
+export function closed(l: Lease) {
+  return (
+    l.state === "released" || l.state === "unbooked" || l.state === "conflict"
+  );
+}
 export type Task = {
   id: string;
   owner: string;
@@ -64,7 +78,7 @@ export class Store {
       .prepare("SELECT body FROM tasks")
       .all()
       .map((r) => JSON.parse(String(r.body)) as Task)
-      .filter((t) => t.leases.some((l) => l.state !== "released"));
+      .filter((t) => t.leases.some((l) => !closed(l)));
   }
   save(t: Task, files?: Map<string, Buffer>) {
     this.db.exec("BEGIN IMMEDIATE");

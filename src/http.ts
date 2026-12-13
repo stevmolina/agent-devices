@@ -12,7 +12,7 @@ const descriptions: Record<Command, string> = {
   device_acquire:
     "Reserve a compatible device. May incur provider charges. Reuse the same key for retries.",
   device_act:
-    "Run one supported action on the current lease. Files and frames return base64.",
+    "Run one supported action. The marker action writes main.swift for build-ios. Files and frames return base64.",
   task_checkpoint:
     "Save the listed source files at the current revision. Use main.swift alone for build-ios.",
   task_resume:

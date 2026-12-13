@@ -25,9 +25,23 @@ export async function login(serverUrl: URL) {
     tokens: OAuthTokens | undefined,
     verifier = "";
   const code = Promise.withResolvers<string>();
-  const timer = setTimeout(() => code.reject(Error()), 120000);
+  // Start the callback deadline only when the browser is actually opened.
+  let timer: NodeJS.Timeout | undefined;
+  void code.promise.catch(() => {});
   callback.on("request", (req, res) => {
-    const url = new URL(req.url ?? "/", redirectUrl);
+    const url = URL.parse(req.url ?? "/", redirectUrl);
+    if (!url) {
+      res.writeHead(400).end();
+      return;
+    }
+    if (
+      url.searchParams.get("state") === state &&
+      url.searchParams.has("error")
+    ) {
+      res.writeHead(400).end("Authorization declined. Return to the CLI.");
+      code.reject(new Error());
+      return;
+    }
     const value = url.searchParams.get("code");
     if (
       req.method !== "GET" ||
@@ -70,6 +84,7 @@ export async function login(serverUrl: URL) {
     },
     redirectToAuthorization: (url) => {
       requireThat(url.protocol === "https:", "Unsafe authorization URL");
+      timer = setTimeout(() => code.reject(Error()), 120000);
       const mac = process.platform === "darwin";
       execFile(
         mac ? "/usr/bin/open" : "xdg-open",

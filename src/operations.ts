@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { appId, readMarker } from "./marker.js";
+import { appId, marker, readMarker } from "./marker.js";
 import {
   Fault,
+  BookingConflict,
   Registry,
   needs,
   requireThat,
@@ -9,7 +10,7 @@ import {
   type Action,
 } from "./provider.js";
 import { schemas, type Command, type Inputs } from "./schema.js";
-import { Store, digest, type Lease, type Task } from "./store.js";
+import { closed, Store, digest, type Lease, type Task } from "./store.js";
 
 function receipt(l: Lease) {
   const { id, provider, target, state, until, releasedAt } = l;
@@ -52,7 +53,7 @@ function validateSource(name: string, data: Buffer | undefined) {
       ),
     "UNSAFE_FILE",
   );
-  if (name === "main.swift") readMarker(data);
+
   return data;
 }
 export class Operations {
@@ -109,9 +110,11 @@ export class Operations {
         const result = await this.act(
           t,
           l,
-          a.type === "write"
-            ? { type: "write", path: a.path, data: Buffer.from(a.text) }
-            : a,
+          a.type === "marker"
+            ? { type: "write", path: "main.swift", data: marker(a.word) }
+            : a.type === "write"
+              ? { type: "write", path: a.path, data: Buffer.from(a.text) }
+              : a,
         );
         return {
           text: result.text,
@@ -168,11 +171,14 @@ export class Operations {
       this.busy.delete(t.id);
     }
   }
+  private boundProvider(t: Task, l: Lease) {
+    const provider = this.registry(t.owner).get(l.provider);
+    requireThat(l.accountTag === provider.accountTag, "ACCOUNT_CHANGED");
+    return provider;
+  }
   private async act(t: Task, l: Lease, a: Action) {
     requireThat(l.target.capabilities.includes(needs(a)), "UNSUPPORTED_ACTION");
-    const result = await this.registry(t.owner)
-      .get(l.provider)
-      .act(ready(l), a);
+    const result = await this.boundProvider(t, l).act(ready(l), a);
     ready(l);
     return result;
   }
@@ -186,10 +192,7 @@ export class Operations {
       requireThat(prior.fingerprint === fingerprint, "KEY_CONFLICT");
       return receipt(prior);
     }
-    requireThat(
-      !t.leases.some((l) => l.state !== "released"),
-      "LEASE_OUTSTANDING",
-    );
+    requireThat(t.leases.every(closed), "LEASE_OUTSTANDING");
     let request: Target;
     const files = new Map<string, Buffer>();
     if ("ifRevision" in input) {
@@ -214,6 +217,10 @@ export class Operations {
     } else request = input;
     const registry = this.registry(t.owner);
     const { provider, target } = registry.select(request);
+    requireThat(
+      !input.expectedProvider || input.expectedProvider === provider,
+      "ROUTE_CHANGED",
+    );
     const adapter = registry.get(provider);
     const l: Lease = {
       id: randomUUID(),
@@ -222,14 +229,20 @@ export class Operations {
       provider,
       target,
       until: Date.now() + input.minutes * 60000,
-      state: "pending",
+      state: adapter.accountTag ? "checking" : "pending",
+      allocation: randomUUID(),
+      accountTag: adapter.accountTag,
     };
     t.leases.push(l);
     this.db.save(t);
     try {
       l.remote = await adapter.acquire({
         target,
-        key: l.id,
+        key: l.allocation,
+        dispatch: () => {
+          l.state = "pending";
+          this.db.save(t);
+        },
         minutes: input.minutes,
       });
       requireThat(l.remote, "UNKNOWN_ALLOCATION");
@@ -245,6 +258,13 @@ export class Operations {
       // Reload the last committed revision. Never publish in-memory changes after a failed commit.
       const saved = this.db.get(t.owner, t.id);
       const lease = saved.leases.at(-1)!;
+      if (e instanceof BookingConflict || lease.state === "checking") {
+        lease.state = e instanceof BookingConflict ? "conflict" : "unbooked";
+        this.db.save(saved);
+        throw new Fault(
+          lease.state === "conflict" ? "BOOKING_CONFLICT" : "PREFLIGHT_FAILED",
+        );
+      }
       lease.remote ||= l.remote;
       await this.release(saved, lease);
       if (lease.state !== "released")
@@ -293,12 +313,17 @@ export class Operations {
     }
   }
   private async release(t: Task, l: Lease) {
-    if (l.state === "released") return receipt(l);
+    if (closed(l)) return receipt(l);
+    if (l.state === "checking") {
+      l.state = "unbooked";
+      this.db.save(t);
+      return receipt(l);
+    }
     l.state = "cleanup";
     this.db.save(t);
     try {
-      const p = this.registry(t.owner).get(l.provider);
-      l.remote ||= await p.reconcile?.(l.id);
+      const p = this.boundProvider(t, l);
+      l.remote ||= await p.reconcile?.(l.allocation);
       if (l.remote && (await p.release(l.remote))) {
         l.state = "released";
         l.releasedAt = Date.now();
@@ -315,10 +340,7 @@ export class Operations {
         if (this.busy.has(t.id)) return;
         await this.lock(t, async () => {
           for (const l of t.leases)
-            if (
-              l.state !== "released" &&
-              (l.state !== "ready" || l.until <= Date.now())
-            )
+            if (!closed(l) && (l.state !== "ready" || l.until <= Date.now()))
               await this.release(t, l);
         });
       }),

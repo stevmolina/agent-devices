@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Provider, Target } from "./provider.js";
+import { BookingConflict, type Provider, type Target } from "./provider.js";
 import { act } from "./limrun/actions.js";
 import {
   client,
@@ -78,8 +78,11 @@ async function book(
   platform: Platform,
   digest: string,
   minutes: number,
+  dispatch?: () => void,
 ) {
   let found = await lookup(call, digest);
+  if (dispatch && found.length)
+    throw new BookingConflict("Unexpected Limrun label");
   if (found.length === 0) {
     const flags = [
       "--hard-timeout",
@@ -91,6 +94,7 @@ async function book(
     if (platform !== "xcode") flags.push("--no-open");
     if (platform === "ios") flags.push("--model", "iphone");
     if (platform === "android") flags.push("--no-connect");
+    dispatch?.();
     try {
       // All four CLI create commands wait for readiness.
       found = [resource(await call("create", ...flags), digest)];
@@ -116,8 +120,9 @@ export function limrun(apiKey: string, run: Runner = runLim): Provider {
   >();
   return {
     id: "limrun",
+    accountTag: createHash("sha256").update(apiKey).digest("hex"),
     targets: structuredClone(Object.values(targets)),
-    async acquire({ target, key, minutes }) {
+    async acquire({ target, key, minutes, dispatch }) {
       const platform = platforms.find(
         (p) => targets[p].os === target.os && targets[p].kind === target.kind,
       );
@@ -138,7 +143,7 @@ export function limrun(apiKey: string, run: Runner = runLim): Provider {
         return booking.result;
       }
       const result = isolated(platform, undefined, (call) =>
-        book(call, platform, digest, minutes),
+        book(call, platform, digest, minutes, dispatch),
       );
       // Keep ambiguous outcomes fenced. The coordinator persists keys across restarts.
       bookings.set(digest, { platform, minutes, result });

@@ -17,6 +17,7 @@
     "devices": "tsx src/cli.ts",
     "native": "tsx scripts/native.ts",
     "demo": "tsx src/demo.ts",
+    "smoke": "tsx scripts/smoke.ts",
     "check": "tsc --noEmit && pnpm test"
   },
   "dependencies": {

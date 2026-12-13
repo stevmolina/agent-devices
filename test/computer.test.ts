@@ -228,3 +228,18 @@ test("file commands round-trip bytes, truncate safely and reject symlinks and ha
   assert.equal(readFileSync(original, "utf8"), "unchanged");
   assert.equal(readFileSync(join(dir, "second"), "utf8"), "other");
 });
+
+test("Linux screen is separate from input and requires an actual PNG", async (t) => {
+  const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const { p, calls } = setup(
+    t,
+    new Response(png, { headers: { "content-type": "image/png" } }),
+    new Response("not an image"),
+  );
+  assert.deepEqual(
+    (await p.act("m1", { type: "screen" })).data,
+    Buffer.from(png),
+  );
+  assert.equal(calls[0].url, api + "/m1/screenshot");
+  await assert.rejects(p.act("m1", { type: "screen" }));
+});

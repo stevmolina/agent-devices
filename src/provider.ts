@@ -34,15 +34,20 @@ export type Result = { data?: Buffer; text?: string; exitCode?: number };
 export interface Provider {
   id: string;
   targets: Target[];
+  // A live adapter binds its leases to one credential and calls dispatch
+  // immediately before sending create. Other adapters start as pending.
+  accountTag?: string;
   acquire(input: {
     target: Target;
     key: string;
     minutes: number;
+    dispatch?: () => void;
   }): Promise<string>;
   act(id: string, action: Action): Promise<Result>;
   release(id: string): Promise<boolean>;
   reconcile?(key: string): Promise<string | undefined>;
 }
+export class BookingConflict extends Error {}
 export class Fault extends Error {}
 export function requireThat(value: unknown, code: string): asserts value {
   if (!value) throw new Fault(code);

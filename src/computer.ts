@@ -1,5 +1,6 @@
-import type { Provider } from "./provider.js";
+import { BookingConflict, type Provider } from "./provider.js";
 
+import { createHash } from "node:crypto";
 const root = "https://computer.mcpbox.dev/api/v1/machines";
 const cwd = "/home/user";
 const maxBytes = 80 * 1024; // Leave room under Linux's 128 KiB per-argument limit.
@@ -89,12 +90,17 @@ export function computer(apiKey: string): Computer {
 
   return {
     id: "agent-computer",
-    targets: [{ os: "linux", kind: "vm", capabilities: ["exec", "files"] }],
-    async acquire({ target, key, minutes }) {
+    accountTag: createHash("sha256").update(apiKey).digest("hex"),
+    targets: [
+      { os: "linux", kind: "vm", capabilities: ["exec", "files", "screen"] },
+    ],
+    async acquire({ target, key, minutes, dispatch }) {
       if (
         target.os !== "linux" ||
         target.kind !== "vm" ||
-        target.capabilities.some((c) => c !== "exec" && c !== "files") ||
+        target.capabilities.some(
+          (c) => c !== "exec" && c !== "files" && c !== "screen",
+        ) ||
         !Number.isFinite(minutes) ||
         minutes <= 0
       )
@@ -106,10 +112,11 @@ export function computer(apiKey: string): Computer {
       const before = await list();
       if (before.some((m) => m.context === context)) {
         conflicts.add(context);
-        throw new Error("Agent Computer context already exists");
+        throw new BookingConflict("Agent Computer context already exists");
       }
       // The service reserves and bills standard time. It accepts no minutes
       // override. The coordinator must destroy at expiry, even after a timeout.
+      dispatch?.();
       const started = await request(
         "/start",
         { context, size: "standard" },
@@ -121,7 +128,9 @@ export function computer(apiKey: string): Computer {
         before.some((m) => m.id === started.id)
       ) {
         conflicts.add(context);
-        throw new Error("Refusing an existing Agent Computer machine");
+        throw new BookingConflict(
+          "Refusing an existing Agent Computer machine",
+        );
       }
       if (
         started.context !== context ||
@@ -144,6 +153,31 @@ export function computer(apiKey: string): Computer {
     },
 
     async act(id, action) {
+      if (action.type === "screen") {
+        const res = await fetch(root + "/" + machineId(id) + "/screenshot", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + apiKey,
+            "Content-Type": "application/json",
+          },
+          body: "{}",
+          redirect: "error",
+          signal: AbortSignal.timeout(30000),
+        });
+        if (
+          !res.ok ||
+          !res.headers.get("content-type")?.startsWith("image/png")
+        )
+          throw Error("Agent Computer screenshot failed");
+        const data = Buffer.from(await res.arrayBuffer());
+        if (
+          !data
+            .subarray(0, 8)
+            .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+        )
+          throw Error("Invalid screenshot");
+        return { data };
+      }
       if (
         action.type !== "exec" &&
         action.type !== "read" &&
