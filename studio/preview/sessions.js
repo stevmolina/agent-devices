@@ -229,18 +229,18 @@ export function sessions(body, ask, esc, toast) {
       );
       for (const id of watching.keys())
         if (!live.some((d) => d.lease === id)) disconnect(id);
-      root.innerHTML = `${data.fixture ? "<p><strong>Local test · No charges</strong> · Sample frames and replay. Taps switch frames. No emulator is running.</p>" : ""}${live.length ? "" : gallery()}${picker(book && execute)}<h2>My devices · ${devices.length}</h2>
-     ${
-       devices
-         .map((d, i) => {
-           const active = ready(d);
-           return `<div class="panel row"><div><strong>${esc(d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os)} ${esc(d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)} · until ${new Date(d.until).toLocaleTimeString()}</p></div><div class="inline" data-index="${i}">
+      root.innerHTML = `${data.fixture ? "<p><strong>Local test · No charges</strong> · Sample frames and replay. Taps switch frames. No emulator is running.</p>" : ""}${devices.length ? `<h2>My devices · ${devices.length}</h2>` : gallery()}
+     ${devices
+       .map((d, i) => {
+         const active = ready(d);
+         return `<div class="panel row"><div><strong>${esc(d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os)} ${esc(d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)} · until ${new Date(d.until).toLocaleTimeString()}</p></div><div class="inline" data-index="${i}">
        ${execute && active && d.capabilities.includes("record") ? `<button class="outline" data-action="record">${d.recording ? "Save recording" : "Record"}</button>` : ""}
        ${execute ? '<button class="outline danger" data-action="stop">Stop and release</button>' : ""}</div></div>`;
-         })
-         .join("") || "<p>Launch a device above to see its screen here.</p>"
-     }
-     <div class="deviceSlot"></div>${live.length ? gallery() : ""}<h2>Private recordings · ${clips.length}</h2>
+       })
+       .join("")}
+     <div class="deviceSlot"></div>${devices.length ? gallery() : ""}
+     <details class="cloudLaunch"><summary>Launch a cloud device</summary>${picker(book && execute)}</details>
+     <h2>Private recordings · ${clips.length}</h2>
      ${clips.map((c, i) => `<div class="row"><span>${esc(tasks.find((t) => t.task === c.task)?.goal || "Recording")} · ${new Date(c.created).toLocaleString()}</span><button class="outline" data-clip="${i}">Replay</button></div>`).join("")}
      <h2>My tasks · ${tasks.length}</h2>
      ${tasks.map((t) => `<div class="row"><span>${esc(t.goal)}</span><span>${t.leases.length ? "Active" : t.next === "done" ? "Complete" : "No active device"} · Revision ${t.revision}</span></div>`).join("") || "<p>Your tasks will appear here.</p>"}`;
@@ -266,25 +266,6 @@ export function sessions(body, ask, esc, toast) {
         pane.className = "deviceView saved";
         slot.append(pane);
         showSaved(pane, frame);
-      }
-      if (!live.length && !data.frames?.length && clips.length) {
-        const pane = document.createElement("section");
-        pane.className = "deviceView saved";
-        const video = document.createElement("video");
-        video.muted = true;
-        video.playsInline = true;
-        video.preload = "metadata";
-        video.onloadedmetadata = () => {
-          if (Number.isFinite(video.duration))
-            video.currentTime = Math.max(0, video.duration - 0.05);
-        };
-        video.onerror = () => pane.remove();
-        video.src = "/studio-api/clips/" + clips[0].id;
-        pane.append(
-          "Last recording · " + new Date(clips[0].created).toLocaleString(),
-          video,
-        );
-        slot.append(pane);
       }
       root.onclick = (e) => {
         const btn = e.target.closest("button");

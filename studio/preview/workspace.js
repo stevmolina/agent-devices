@@ -1,4 +1,4 @@
-import { sessions } from "./sessions.js";
+import { sessions } from "./sessions.js?v=humboldt2";
 import {
   connect,
   checkSession,
