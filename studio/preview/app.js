@@ -51,6 +51,13 @@ const devices = [
   index,
   selected: index < 6,
 }));
+if (liveMode) {
+  const slots = document.querySelector('meta[name="slots"]').content.split(",");
+  for (let i = devices.length - 1; i >= 0; i--) {
+    if (!slots.includes(devices[i].model)) devices.splice(i, 1);
+    else devices[i].selected = true;
+  }
+}
 const prints = [
   ["Dolomites", "lake3.jpg"],
   ["Alaska", "mount.jpg"],
@@ -134,6 +141,7 @@ get("screens").onclick = (event) => {
 };
 function loadView(device) {
   const view = device.card.querySelector(".view");
+  if (liveMode) return mountScreen(device, view);
   if (!site) {
     view.innerHTML = '<div class="shop"></div>';
     return;
@@ -268,10 +276,12 @@ function updateDevices() {
   get("count").textContent = selected;
   get("all").textContent =
     selected === devices.length ? "Reset selection" : "Select all";
+  get("all").hidden = liveMode && selected === devices.length;
   for (const d of devices) {
     d.check.checked = d.selected;
     d.check.disabled = d.selected && selected === 1;
     if (!d.selected) {
+      d.stopView?.();
       d.card?.remove();
       d.card = null;
     } else if (!d.card) {
@@ -295,7 +305,7 @@ for (const d of devices) {
 }
 get("all").onclick = () => {
   const reset = devices.every((d) => d.selected);
-  devices.forEach((d) => (d.selected = !reset || d.index < 6));
+  devices.forEach((d) => (d.selected = liveMode || !reset || d.index < 6));
   updateDevices();
 };
 function placePicker() {
@@ -384,6 +394,7 @@ window.onresize = () => {
   layout();
   placePicker();
 };
+if (liveMode) setupViewer();
 updateDevices();
 
 const endpoint = get("endpoint");
