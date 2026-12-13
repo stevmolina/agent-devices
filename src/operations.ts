@@ -108,6 +108,15 @@ export class Operations {
       const l = current(t, args.lease);
       if ("action" in args) {
         const a = args.action;
+        if (a.type === "poster-png") {
+          requireThat(
+            t.next === "done" &&
+              l.target.os === "ios" &&
+              l.target.kind === "simulator" &&
+              l.id === t.verifiedStudioLease,
+            "NO_STUDIO",
+          );
+        }
         if (a.type === "studio") {
           for (const [path, data] of studio(a.word))
             await this.act(t, l, { type: "write", path, data });
@@ -327,6 +336,7 @@ export class Operations {
       requireThat(observed, "MARKER_NOT_VISIBLE");
       const { data } = await this.act(t, l, { type: "screen" });
       requireThat(data?.length, "NO_FRAME");
+      t.verifiedStudioLease = files.has("Offset.zip") ? l.id : undefined;
       t.observed = t.word;
       t.next = "done";
       this.db.save(t, new Map([["screen", data]]));

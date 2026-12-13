@@ -1,3 +1,4 @@
+import { studioId } from "../studio.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -111,6 +112,31 @@ export async function act(
         await call("push-file", file, dest);
       }
       return {};
+    }
+    case "poster-png": {
+      if (platform !== "ios") throw new Error("Expected iOS");
+      // The only readable app file is our own explicit export.
+      await call(
+        "pull-file",
+        "Documents/Offset.png",
+        file,
+        "--bundle-id",
+        studioId,
+        "--container-type",
+        "data",
+      );
+      const data = await readFile(file);
+      if (
+        data.length < 24 ||
+        data.length > 16 * 1024 * 1024 ||
+        !data
+          .subarray(0, 8)
+          .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
+        data.readUInt32BE(16) !== 1600 ||
+        data.readUInt32BE(20) !== 2000
+      )
+        throw new Error("Invalid Offset export");
+      return { data };
     }
     case "read":
       await call(

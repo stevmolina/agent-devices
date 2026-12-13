@@ -362,3 +362,51 @@ test("a button named after the seed cannot attest to the poster", async (t) => {
   );
   assert.equal(inspections, 2);
 });
+
+test("only the current verified Offset lease can read the export", async (t) => {
+  const { handoff } = await import("../src/handoff.js");
+  const p = offline("limrun");
+  p.targets.find((t) => t.os === "ios")!.capabilities.push("files");
+  const act = p.act;
+  p.act = async (id, a) =>
+    a.type === "poster-png" ? { data: Buffer.from("test") } : act(id, a);
+  const { ops, db } = setup(t, p);
+  const read = (subject: string, task: string, lease: string) =>
+    ops.call(subject, "device_act", {
+      task,
+      lease,
+      action: { type: "poster-png" },
+    });
+  let task = "",
+    lease = "";
+  await handoff(
+    (name, body) => ops.call(owner, name, body),
+    "Faro",
+    "print",
+    true,
+    "studio",
+    async () => {
+      const saved = db.find(owner, "print")!;
+      task = saved.id;
+      lease = saved.leases.at(-1)!.id;
+      await assert.rejects(read("bob", task, lease), /NOT_FOUND/);
+      const res = await read(owner, task, lease);
+      assert(
+        "base64" in res &&
+          res.base64 === Buffer.from("test").toString("base64"),
+      );
+    },
+  );
+  await assert.rejects(read(owner, task, lease), /LEASE_NOT_READY/);
+  const other = await ops.call(owner, "device_acquire", {
+    os: "ios",
+    kind: "simulator",
+    capabilities: ["screen"],
+    task,
+    minutes: 1,
+    key: "other",
+  });
+  assert("lease" in other);
+  await assert.rejects(read(owner, task, other.lease), /NO_STUDIO/);
+  await ops.call(owner, "device_release", { task, lease: other.lease });
+});

@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { BookingConflict, type Provider, type Target } from "./provider.js";
+import {
+  BookingConflict,
+  needs,
+  type Provider,
+  type Target,
+} from "./provider.js";
 import { act } from "./limrun/actions.js";
 import {
   client,
@@ -169,10 +174,7 @@ export function limrun(apiKey: string, run: Runner = runLim): Provider {
     async act(lease, action) {
       const { platform, id } = parseLease(lease);
       const target: Target = targets[platform];
-      const cap =
-        action.type === "read" || action.type === "write"
-          ? "files"
-          : action.type;
+      const cap = needs(action);
       if (!target.capabilities.includes(cap))
         throw new Error("Unsupported Limrun action");
       const result = await isolated(platform, id, (call, cwd) =>

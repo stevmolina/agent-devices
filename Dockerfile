@@ -14,6 +14,7 @@ FROM base AS build
 RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
+COPY studio/Offset.swift ./studio/
 RUN pnpm build
 
 FROM base AS deps
@@ -24,6 +25,7 @@ WORKDIR /app
 COPY --from=lim /opt/lim/node_modules /opt/lim/node_modules
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist/src ./dist/src
+COPY --from=build /app/dist/studio ./dist/studio
 COPY package.json ./
 ENV PATH="/opt/lim/node_modules/.bin:${PATH}" NODE_ENV=production \
     PORT=8080 DEVICES_BIND=0.0.0.0 DEVICES_DATA=/data DEVICES_ALLOW_BOOKINGS=0

@@ -40,6 +40,7 @@ export type Task = {
   next: "files" | "build-ios" | "verify-ios" | "done";
   files: Record<string, string>;
   word?: string;
+  verifiedStudioLease?: string;
   observed?: string;
   inbox: { allowed: boolean; message: string; calls: number };
 };

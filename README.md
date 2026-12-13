@@ -6,7 +6,7 @@ Give an agent the computer or phone it needs for the next step. Let it keep work
 
 ## Try Offset
 
-[Open the private browser preview](studio/Offset.html) from your checkout. Type a word, bend it, save a print and export a PNG. [Run the SwiftUI handoff](docs/offset.md) through the CLI or MCP. The browser preview works independently of the native build.
+[Open the private browser preview](studio/Offset.html) from your checkout. Type a word, bend it, save a print and export a PNG. [Run the SwiftUI handoff](docs/offset.md) through the CLI or MCP. The browser preview works independently of the native build. [See the cloud iPhone screenshots](docs/offset.md#live-proof--december-13-2026).
 
 ## Quick start
 

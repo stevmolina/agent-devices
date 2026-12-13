@@ -56,5 +56,4 @@ list. A terminating instance still needs cleanup.
 Run `pnpm exec tsx --test test/limrun.test.ts`. The stub runner exercises lifecycle
 and action contracts without a key, device or booking. A separate local Xcode
 check compiled the UIKit fixture and verified the signature of the unpacked arm64
-simulator app. Remote compilation, capacity, billing and device behavior remain
-unverified.
+simulator app. The [Offset run](offset.md#live-proof--december-13-2026) verified a separate remote Xcode build, iOS session, PNG export and release. Capacity and overage depend on the account.

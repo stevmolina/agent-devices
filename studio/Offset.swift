@@ -169,8 +169,7 @@ struct Studio: View {
             .frame(width: 400, height: 500))
         renderer.scale = 4
         guard let data = renderer.uiImage?.pngData() else { error = true; return }
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Offset-" + UUID().uuidString + ".png")
+        let url = URL.documentsDirectory.appendingPathComponent("Offset.png")
         do {
             try data.write(to: url, options: .atomic)
             share = Export(url: url)
@@ -290,7 +289,7 @@ struct Studio: View {
             }.preferredColorScheme(.dark)
         }
         .sheet(item: $share) { item in
-            ShareSheet(url: item.url).onDisappear { try? FileManager.default.removeItem(at: item.url) }
+            ShareSheet(url: item.url)
         }
         .alert("Couldn’t write the print", isPresented: $error) { Button("OK") {} }
     }

@@ -424,3 +424,28 @@ test("Offset stages only the fixed pair and compiles an @main SwiftUI app", asyn
     { data: archive },
   );
 });
+
+test("Offset reads only the 1600 by 2000 app export", async () => {
+  const lease = await stub().book();
+  const bytes = Buffer.alloc(24);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes);
+  bytes.writeUInt32BE(1600, 16);
+  bytes.writeUInt32BE(2000, 20);
+  const s = stub(async (args, { cwd }) => {
+    assert.equal(args[1], "pull-file");
+    assert.deepEqual(args.slice(-6), [
+      "Documents/Offset.png",
+      join(cwd, "download"),
+      "--bundle-id",
+      "dev.agentdevices.Offset",
+      "--container-type",
+      "data",
+    ]);
+    await writeFile(join(cwd, "download"), bytes);
+    return response({});
+  });
+  const read = () => s.provider.act(lease, { type: "poster-png" });
+  assert.deepEqual((await read()).data, bytes);
+  bytes.writeUInt32BE(1, 16);
+  await assert.rejects(read(), /Invalid Offset/);
+});
