@@ -30,22 +30,24 @@ document.querySelectorAll("[data-icon]").forEach((el) => {
   if (el.title) el.setAttribute("aria-label", el.title);
 });
 const devices = [
-  ["MacBook Air", 1280, 800, "desktop", "mac"],
-  ["iPhone 15", 393, 852, "phone", "iphone"],
-  ["iPad Air", 820, 1180, "tablet", "ipad"],
-  ["Samsung Galaxy S23", 360, 780, "phone", "galaxy"],
-  ["Lenovo ThinkPad", 1440, 900, "desktop", "thinkpad"],
-  ["Galaxy Tab", 800, 1280, "tablet", "tab"],
-  ["Pixel 8", 412, 915, "phone", "pixel"],
-  ["iPhone SE", 375, 667, "phone", "se"],
-].map(([name, width, height, type, model], index) => ({
+  ["MacBook Air", 1280, 800, "desktop", "mac", "macOS"],
+  ["Dell XPS 15", 1536, 960, "desktop", "dell", "Windows 11"],
+  ["Lenovo ThinkPad", 1440, 900, "desktop", "thinkpad", "Linux"],
+  ["iPhone 15", 393, 852, "phone", "iphone", "iOS"],
+  ["iPad Air", 820, 1180, "tablet", "ipad", "iPadOS"],
+  ["Samsung Galaxy S23", 360, 780, "phone", "galaxy", "Android"],
+  ["Galaxy Tab", 800, 1280, "tablet", "tab", "Android"],
+  ["Pixel 8", 412, 915, "phone", "pixel", "Android"],
+  ["iPhone SE", 375, 667, "phone", "se", "iOS"],
+].map(([name, width, height, type, model, system], index) => ({
   model,
   name,
   width,
   height,
   type,
+  system,
   index,
-  selected: index < 5,
+  selected: index < 6,
 }));
 const prints = [
   ["Dolomites", "lake3.jpg"],
@@ -148,7 +150,7 @@ function makeCard(device) {
   card.className = "device " + device.type + " " + device.model;
   card.innerHTML = `<div class="shell"><div class="view"></div><span aria-hidden="true"></span></div>
     <div class="device-head"><button title="Focus ${device.name}"><span>${device.name.replace("Samsung Galaxy", "Samsung")} </span>${icon("focus")}</button>
-    <small>${device.width} × ${device.height}</small></div>`;
+    <small>${device.system} · ${device.width} × ${device.height}</small></div>`;
   card.querySelector(".device-head button").onclick = () => {
     focused = focused === device ? null : device;
     zoom = 1;
@@ -157,52 +159,88 @@ function makeCard(device) {
   device.card = card;
   loadView(device);
 }
+let slide;
+function mobileDevices() {
+  return devices
+    .filter((d) => d.selected)
+    .sort(
+      (a, b) => Number(a.type === "desktop") - Number(b.type === "desktop"),
+    );
+}
+function moveSlide(direction) {
+  const items = mobileDevices();
+  slide =
+    items[(items.indexOf(slide) + direction + items.length) % items.length];
+  zoom = 1;
+  layout();
+}
+get("prev").onclick = () => moveSlide(-1);
+get("next").onclick = () => moveSlide(1);
+let touchStart;
+get("scroller").addEventListener(
+  "touchstart",
+  (e) => {
+    touchStart = e.touches.length === 1 ? e.touches[0] : null;
+  },
+  { passive: true },
+);
+get("scroller").addEventListener("touchend", (e) => {
+  if (!touchStart || get("pager").hidden || zoom > 1) return;
+  const dx = e.changedTouches[0].clientX - touchStart.clientX;
+  const dy = e.changedTouches[0].clientY - touchStart.clientY;
+  if (Math.abs(dx) > Math.max(48, Math.abs(dy) * 1.5))
+    moveSlide(dx < 0 ? 1 : -1);
+  touchStart = null;
+});
 function layout() {
-  const shown = devices.filter(
-    (d) => d.selected && (!focused || focused === d),
-  );
-  const full = get("stage").classList.contains("active");
   const mobile = innerWidth <= 700;
-  const space = document.documentElement.clientWidth * 0.92;
-  const gap = Math.min(44, Math.max(20, innerWidth * 0.023));
+  const items = mobileDevices();
+  if (!items.includes(slide)) slide = items[0];
+  get("pager").hidden = !mobile || !!focused || items.length < 2;
+  get("position").textContent = items.indexOf(slide) + 1 + " / " + items.length;
+  const shown = focused
+    ? [focused]
+    : mobile
+      ? [slide]
+      : devices.filter((d) => d.selected);
+  const full = get("stage").classList.contains("active");
   const screens = get("screens");
-  screens.style.columnGap = gap + "px";
-  // Include the bezel and the laptop base in each device's footprint.
+  const space = Math.min(
+    document.documentElement.clientWidth * 0.92,
+    full || focused ? 1880 : 1560,
+  );
+  const gap = Math.min(52, innerWidth * 0.032);
+  const columns = Math.min(
+    shown.length,
+    innerWidth < 960 || shown.length === 4 ? 2 : 3,
+  );
+  const cell = (space - gap * (columns - 1)) / columns;
+  const rows = Math.ceil(shown.length / columns);
+  const limit = Math.max(
+    mobile ? 300 : rows > 1 ? 202 : 350,
+    (innerHeight - get("scroller").offsetTop - 118) / rows - 96,
+  );
   const footprint = (d) =>
     d.width / d.height + { desktop: 0.34, phone: 0.054, tablet: 0.09 }[d.type];
-  const fit =
-    (space - gap * (shown.length - 1)) /
-    shown.reduce((sum, d) => sum + footprint(d), 0);
-  const limit = Math.max(
-    295,
-    innerHeight - get("scroller").offsetTop - (site ? 240 : 200),
-  );
-  const baseHeight = Math.min(
-    full || focused ? 950 : 540,
-    limit,
-    Math.max(158, fit),
-  );
   const heights = shown.map((d) =>
     Math.floor(
-      zoom *
-        Math.min(
-          space / footprint(d),
-          mobile ? Math.max(410, limit) : baseHeight,
-        ),
+      zoom * Math.min(cell / footprint(d), limit, full || focused ? 950 : 540),
     ),
   );
   const widest = Math.max(...shown.map((d, i) => heights[i] * footprint(d)));
   screens.style.width = Math.max(space, widest) + "px";
+  screens.style.columnGap = gap + "px";
+  screens.style.gridTemplateColumns =
+    "repeat(" +
+    Math.min(columns, Math.floor((space + gap + 1) / (widest + gap)) || 1) +
+    ",1fr)";
   for (const d of devices) {
     if (!d.card) continue;
     d.card.hidden = !shown.includes(d);
     if (d.card.hidden) continue;
-    d.card.style.order = mobile
-      ? ["phone", "tablet", "desktop"].indexOf(d.type)
-      : 0;
     const h = heights[shown.indexOf(d)];
     const width = Math.round((h * d.width) / d.height);
-    d.card.style.width = h * footprint(d) + "px";
+    d.card.style.width = "100%";
     d.card.querySelector(".shell").style.fontSize = h + "px";
     const button = d.card.querySelector(".device-head button");
     button.title = focused === d ? "Show selected devices" : "Focus " + d.name;
@@ -255,7 +293,7 @@ for (const d of devices) {
 }
 get("all").onclick = () => {
   const reset = devices.every((d) => d.selected);
-  devices.forEach((d) => (d.selected = !reset || d.index < 5));
+  devices.forEach((d) => (d.selected = !reset || d.index < 6));
   updateDevices();
 };
 function placePicker() {

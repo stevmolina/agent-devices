@@ -54,6 +54,11 @@
         <div id="list"></div>
       </section>
       <div id="stage">
+        <div id="pager" hidden>
+          <button id="prev" data-icon="arrow" title="Previous device"></button>
+          <span id="position" aria-live="polite"></span>
+          <button id="next" data-icon="arrow" title="Next device"></button>
+        </div>
         <div id="scroller">
           <section id="screens" aria-label="Device previews"></section>
         </div>
@@ -98,8 +103,9 @@
         views. Some sites restrict embedding or sign-in.
       </p>
       <p>
-        These are browser viewports on this computer. They use your current
-        browser engine and do not book cloud devices.
+        System labels identify target platforms. These are browser viewports on
+        this computer. They use your current browser engine and do not book
+        cloud devices.
       </p>
       <p>
         Click the zoom percentage to fit the screens. Press Esc to leave focus

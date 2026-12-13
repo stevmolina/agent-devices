@@ -46,7 +46,6 @@ body {
     radial-gradient(ellipse 65% 62% at 15% 76%, var(--a), transparent),
     radial-gradient(ellipse 56% 70% at 88% 72%, var(--b), transparent),
     var(--bg);
-  background-attachment: fixed;
 }
 body:before {
   content: "";
@@ -163,7 +162,7 @@ h1 {
   letter-spacing: -0.061em;
   line-height: 1.12;
   text-align: center;
-  margin: clamp(24px, 7vh, 110px) 12px 28px;
+  margin: clamp(20px, 5vh, 86px) 12px 28px;
 }
 em {
   font:
@@ -238,7 +237,7 @@ form:focus-within {
   background: #224ee3;
 }
 #stage {
-  margin: clamp(38px, 9vh, 124px) auto 0;
+  margin: clamp(30px, 5vh, 78px) auto 0;
   padding-bottom: 24px;
 }
 #scroller {
@@ -247,13 +246,12 @@ form:focus-within {
   scrollbar-width: thin;
 }
 #screens {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   justify-content: center;
   align-items: end;
   width: max-content;
   margin: auto;
-  gap: 44px;
+  gap: 28px;
 }
 .device {
   flex: none;
@@ -261,7 +259,7 @@ form:focus-within {
 }
 .device-head {
   flex-direction: column;
-  margin-top: 24px;
+  margin-top: 16px;
   height: 45px;
   justify-content: start;
   gap: 2px;
@@ -738,4 +736,54 @@ dialog p {
   .shop article {
     margin-top: 35cqh;
   }
+}
+
+.dell .shell {
+  --radius: 0.022em;
+  --rim: 0.015em;
+  background: #16171b;
+  box-shadow:
+    0 0 0 0.004em #a9b2ba,
+    0 0 0 0.007em #636a73;
+}
+.dell .view {
+  border-radius: 0.005em;
+}
+.dell .shell span {
+  top: 0.001em;
+}
+.dell .shell:after {
+  content: "DELL";
+  bottom: 0.34em;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #d2d6dd;
+  font:
+    750 0.027em Inter,
+    sans-serif;
+  letter-spacing: 0.06em;
+}
+.dell .shell:before {
+  height: 0.041em;
+  bottom: -0.034em;
+  background: linear-gradient(
+    #f7fafc,
+    #b5bcc6 36%,
+    #717b89 46%,
+    #c7cdd4 65%,
+    #6b7280
+  );
+  border-radius: 0.003em 0.003em 0.035em 0.035em;
+}
+#pager:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#prev svg {
+  transform: rotate(180deg);
 }
