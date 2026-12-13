@@ -158,6 +158,7 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await page.goto("/dashboard#live");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
+  await page.locator(".cloudLaunch summary").click();
   await click("Launch Android emulator");
   await page.getByText("Launch Android emulator?").waitFor();
   assert.equal(stats.acquired, 0);
@@ -169,17 +170,18 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await click("Record");
   await page.getByText("Save recording").waitFor();
   await click("Stop and release");
-  await page.getByText("My devices · 0").waitFor();
+  await page.locator(".saved canvas").first().waitFor();
   await page.route("**/studio-api/live", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
     await route.fulfill({ response, json: { ...json, frames: [] } });
   });
   await page.reload();
-  await page.waitForFunction(() => {
-    const video = document.querySelector(".saved video") as HTMLVideoElement;
-    return video?.readyState >= 2 && video.currentTime > 0 && video.paused;
-  });
+  await page.locator(".humboldt img").first().waitFor();
+  assert.equal(await page.locator(".studioSessions video").count(), 0);
+  assert.equal(await page.getByText("My devices · 0").count(), 0);
+  assert.equal(await page.locator(".humboldt img").count(), 3);
+  assert.equal(await page.locator(".phonePicker").isVisible(), false);
   await click("Replay");
   await page.waitForFunction(
     () =>
@@ -228,12 +230,14 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await page.locator("#sheet .humboldtZoom").waitFor();
   await page.locator("#dismiss").click();
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(".cloudLaunch summary").click();
   await click("Launch iPhone simulator");
   await page.getByText("Launch iPhone simulator?").waitFor();
   assert.equal(stats.acquired, 0);
   await click("Confirm launch");
 
   await page.getByText("Click the screen to tap.").waitFor();
+  await page.locator(".cloudLaunch summary").click();
   await click("Launch Android emulator");
   await click("Confirm launch");
   await page.getByText("My devices · 2").waitFor();
@@ -247,7 +251,7 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
     .first()
     .waitFor();
   await click("Stop and release");
-  await page.getByText("My devices · 0").waitFor();
+  await page.locator(".saved canvas").first().waitFor();
   await page.reload();
   await page.locator(".saved canvas").nth(1).waitFor();
   assert.equal(await page.locator(".humboldt img").count(), 3);

@@ -1534,3 +1534,9 @@ kbd {
   width: min(94vw, 1200px);
   max-width: 94vw;
 }
+.cloudLaunch summary {
+  cursor: pointer;
+  color: #224797;
+  font-weight: 600;
+  padding: 12px 0;
+}
