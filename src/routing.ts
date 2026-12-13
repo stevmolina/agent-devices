@@ -414,6 +414,13 @@ export function selectOffer(
     )
   )
     throw new Fault("PRIVATE_ONLY");
+  if (
+    options.expectedProvider === "private" &&
+    offers.some(
+      (o) => o.provider === "private" && o.reason === "provider is unavailable",
+    )
+  )
+    throw new Fault("OFFLINE");
   if (options.quoteId || options.expectedProvider)
     throw new Fault("ROUTE_CHANGED");
   if (

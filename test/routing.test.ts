@@ -204,6 +204,12 @@ test("the private adapter requires an explicit fresh booking request", () => {
       .provider,
     "private",
   );
+  provider.availability = () => "unavailable";
+  assert.throws(
+    () =>
+      registry.select(linux, { owner: "alice", expectedProvider: "private" }),
+    /OFFLINE/,
+  );
 });
 
 test("quotes bind billing inputs, rate and provider identity without exposing credentials", () => {
