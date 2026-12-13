@@ -247,7 +247,7 @@ function shell() {
  ${account ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">+ New project</option></select>` : "Demo project"}</div>
  ${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
  <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
- ${account ? "" : '<a class="primary action" href="/studio-api/login">Sign in</a>'}`;
+ ${account ? "" : '<a class="primary action" href="/dashboard">Sign in</a>'}`;
   $("rail").innerHTML =
     brand +
     Object.entries(pages)
@@ -362,7 +362,7 @@ function draw() {
   clearInterval(refreshActivity);
   route = Object.hasOwn(pages, requested()) ? requested() : "sandboxes";
   if (!account && (route !== "qa" || cloud || local))
-    return local ? auth() : location.replace("/studio-api/login");
+    return local ? auth() : location.replace("/dashboard");
   document.body.classList.remove("locked");
   active = account?.projects[account.current];
   if (loaded !== active?.id) forgetViewer();
@@ -1243,7 +1243,7 @@ async function boot() {
       section.innerHTML =
         '<div class="stack" id="auth"><h1>Workspace unavailable</h1><p>' +
         esc(e.message) +
-        '</p><a href="/studio-api/login">Sign in again</a><a href="/qa">Explore the demo report</a><a href="/local">Open local profiles</a></div>';
+        '</p><a href="/dashboard">Retry hosted sign-in</a><a href="/local">Open local profiles</a><a href="/dashboard?demo=1">Continue as demo</a><a href="/qa">Explore the demo report</a></div>';
       return;
     }
   }

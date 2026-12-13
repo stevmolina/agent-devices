@@ -2,7 +2,9 @@ let revision, binding;
 const endpoint = "/studio-api/";
 export async function readWorkspace() {
   const res = await fetch(endpoint + "workspace", { cache: "no-store" });
-  if (res.status === 401) return null;
+  // An unconfigured coordinator also returns 401 from the MCP middleware.
+  if (res.status === 401 && res.headers.get("X-Studio-Auth") === "workos")
+    return null;
   if (!res.ok)
     throw Error(
       res.status === 403

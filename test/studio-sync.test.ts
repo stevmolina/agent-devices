@@ -88,6 +88,19 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   const hold = async () => {
     if (proof) await new Promise((r) => setTimeout(r, 1900));
   };
+  // Both a static site and a coordinator without Studio must keep local access.
+  for (const status of [404, 401]) {
+    await a.route("**/studio-api/workspace", (route) =>
+      route.fulfill({ status }),
+    );
+    await a.goto("/dashboard");
+    await a.getByRole("link", { name: "Open local profiles" }).waitFor();
+    await a.getByRole("link", { name: "Continue as demo" }).click();
+    await a.getByText("Exit demo", { exact: true }).waitFor();
+    await a.unroute("**/studio-api/workspace");
+  }
+  const anonymous = await first.request.get(workspace);
+  assert.equal(anonymous.headers()["x-studio-auth"], "workos");
   await a.goto("/qa");
   await a.getByText("Demo data", { exact: false }).first().waitFor();
   if (proof) await a.screenshot({ path: proof + "/demo.png" });

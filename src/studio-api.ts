@@ -113,7 +113,7 @@ export function studioApi(
   router.use(async (req, res, next) => {
     const token = hash(cookie(req, session));
     const row = find(token);
-    if (!row) return res.sendStatus(401);
+    if (!row) return res.set("X-Studio-Auth", "workos").sendStatus(401);
     const identity: Identity = JSON.parse(String(row.identity));
     const member = await auth.member(identity);
     if (!member || !find(token)) return res.sendStatus(403);

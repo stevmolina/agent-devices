@@ -614,7 +614,6 @@ if (liveMode) {
   document.querySelector<HTMLAnchorElement>('a[href="/qa"]')!.href =
     "report.html";
 } else {
-  loginLink.href = "/studio-api/login";
   void fetch("/studio-api/devices", { cache: "no-store" })
     .then(async (response) => {
       if (!response.ok) return;
