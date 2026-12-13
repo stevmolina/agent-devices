@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { limrun } from "../src/limrun.js";
+import { installedLimrun, limrun } from "../src/limrun.js";
 import type { Runner } from "../src/limrun/cli.js";
 
 const key = "allocation-key";
@@ -23,8 +23,12 @@ function stub(handler?: Runner) {
   let state = "";
   let platform = "";
   let label = "";
+  let requested: string | undefined;
   const resource = () => ({
-    metadata: { id: platform + "_one", labels: { agentdevices: label } },
+    metadata: {
+      id: platform + "_one",
+      labels: { agentdevices: label, agentdevicesmodel: requested },
+    },
     status: { state, token: secret },
     consoleUrl: "private",
   });
@@ -58,6 +62,9 @@ function stub(handler?: Runner) {
         );
       case "create":
         platform = args[0];
+        requested = args.includes("--model")
+          ? flag(args, "--model")
+          : undefined;
         label = flag(args, "--label").split("=")[1];
         state = "ready";
         return response(resource());
@@ -185,6 +192,7 @@ test("Xcode stages only main.swift and pulls a standalone arm64 simulator zip", 
       const cmd = args.at(-1)!;
       for (const part of [
         "swiftc",
+        "<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>",
         "iphonesimulator",
         "arm64-apple-ios16.0-simulator",
         appId,
@@ -448,4 +456,166 @@ test("Offset reads only the 1600 by 2000 app export", async () => {
   assert.deepEqual((await read()).data, bytes);
   bytes.writeUInt32BE(1, 16);
   await assert.rejects(read(), /Invalid Offset/);
+});
+
+test("a phone/tablet-only CLI cannot offer or dispatch a foldable", async () => {
+  const calls: string[][] = [];
+  const p = await installedLimrun(secret, async (args, { env }) => {
+    calls.push(args);
+    assert.equal(env.LIM_API_KEY, undefined);
+    assert.deepEqual(args.slice(1), ["create", "--help"]);
+    return {
+      code: 0,
+      stdout:
+        args[0] === "ios"
+          ? "[--model iphone|ipad|wa\n   tch]"
+          : "[--model phone|tablet]",
+    };
+  });
+  assert.deepEqual(p.targets.map((t) => t.model).filter(Boolean), [
+    "iphone",
+    "ipad",
+    "watch",
+    "phone",
+    "tablet",
+  ]);
+  await assert.rejects(
+    p.acquire({
+      target: {
+        os: "android",
+        kind: "emulator",
+        model: "foldable",
+        capabilities: [],
+      },
+      key,
+      minutes: 1,
+    }),
+    /Unsupported/,
+  );
+  assert.equal(calls.length, 2);
+});
+
+function androidInfo(
+  width: number,
+  height: number,
+  density: number,
+  states: string[],
+) {
+  return {
+    exitCode: 0,
+    stdout: [
+      "Physical size: " + width + "x" + height,
+      "Physical density: " + density,
+      "Supported states: [",
+      ...states.map(
+        (name, i) =>
+          "  DeviceState{identifier=" +
+          i +
+          ", name='" +
+          name +
+          "', app_accessible=true},",
+      ),
+      "]",
+    ].join("\n"),
+  };
+}
+
+const tablet = androidInfo(1920, 1200, 240, ["DEFAULT"]);
+const foldable = androidInfo(1248, 1296, 252, [
+  "CLOSED",
+  "HALF_OPENED",
+  "OPENED",
+]);
+const phone = androidInfo(1080, 2400, 420, ["DEFAULT"]);
+
+for (const [model, hardware] of [
+  ["ipad", { model: "iPad Pro 11-inch (M4)" }],
+  ["watch", { model: "Apple Watch Series 11 (46mm)" }],
+  ["tablet", tablet],
+  ["foldable", foldable],
+] as const)
+  test(
+    model + " verifies the ready guest and survives a lost reply and restart",
+    async () => {
+      const s = stub();
+      const run: Runner = async (args, opts) => {
+        if (["info", "adb-shell", "screenshot", "tap"].includes(args[1])) {
+          assert.equal(flag(args, "--id"), args[0] + "_one");
+          assert(args.includes("--no-create"));
+          if (args[1] === "screenshot") await writeFile(args.at(-1)!, jpeg);
+          return response(hardware);
+        }
+        const result = await s.run(args, opts);
+        if (args[1] === "create") throw Error("lost");
+        return result;
+      };
+      const p = limrun(secret, run);
+      const target = p.targets.find((t) => t.model === model)!;
+      const request = { target, key, minutes: 1 };
+      const [id, duplicate] = await Promise.all([
+        p.acquire(request),
+        p.acquire(request),
+      ]);
+      assert.equal(id, duplicate);
+      const creates = s.calls.filter((a) => a[1] === "create");
+      assert.equal(creates.length, 1);
+      assert.equal(flag(creates[0], "--model"), model);
+      assert.equal(
+        creates[0].includes("--no-connect"),
+        target.os === "android",
+      );
+      const other = p.targets.find(
+        (t) => t.os === target.os && t.model !== model,
+      )!;
+      await assert.rejects(
+        p.acquire({ ...request, target: other }),
+        /conflict/,
+      );
+      const fresh = limrun(secret, run);
+      assert.equal(await fresh.reconcile!(key), id);
+      await assert.rejects(
+        fresh.acquire({ ...request, target: other }),
+        /unconfirmed/,
+      );
+      assert.deepEqual(await fresh.act(id, { type: "screen" }), { data: jpeg });
+      await fresh.act(id, { type: "tap", x: 10, y: 20 });
+      if (model === "watch") {
+        assert.deepEqual(target.capabilities, ["screen", "tap"]);
+        await assert.rejects(fresh.act(id, { type: "inspect" }), /Unsupported/);
+        await assert.rejects(
+          fresh.act(id, { type: "install", bundle: archive, appId }),
+          /Unsupported/,
+        );
+      }
+      s.status("terminated");
+      assert.equal(await fresh.release(id), true);
+    },
+  );
+
+test("wrong or unconfirmed models never yield a usable booking and remain releasable", async () => {
+  for (const [model, hardware] of [
+    ["ipad", { model: "iPhone 16 Pro" }],
+    ["watch", {}],
+    ["tablet", phone],
+    ["tablet", foldable],
+    ["foldable", tablet],
+    ["foldable", { ...foldable, truncated: true }],
+  ] as const) {
+    const s = stub();
+    const p = limrun(secret, async (args, opts) =>
+      ["info", "adb-shell"].includes(args[1])
+        ? response(hardware)
+        : s.run(args, opts),
+    );
+    const target = p.targets.find((t) => t.model === model)!;
+    await assert.rejects(
+      p.acquire({ target, key, minutes: 1 }),
+      /model unconfirmed/,
+    );
+    const cleanup = await p.reconcile!(key);
+    assert(cleanup);
+    s.status("terminated");
+    assert(await p.release(cleanup));
+    assert.equal(s.calls.filter((a) => a[1] === "create").length, 1);
+  }
 });

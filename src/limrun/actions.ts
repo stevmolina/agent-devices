@@ -27,7 +27,7 @@ cat > ${app}.app/Info.plist <<'PLIST'
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
 <key>MinimumOSVersion</key><string>16.0</string>
-<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict/></dict>
 <key>UILaunchScreen</key><dict/>
 </dict></plist>

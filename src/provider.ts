@@ -8,6 +8,9 @@ export const kind = z.enum([
   "physical",
   "container",
 ]);
+const iosModels = ["iphone", "ipad", "watch"] as const;
+const androidModels = ["phone", "tablet", "foldable"] as const;
+export const model = z.enum([...iosModels, ...androidModels]);
 export const capability = z.enum([
   "exec",
   "files",
@@ -19,8 +22,39 @@ export const capability = z.enum([
 ]);
 export type OS = z.infer<typeof os>;
 export type Kind = z.infer<typeof kind>;
+export type Model = z.infer<typeof model>;
 export type Capability = z.infer<typeof capability>;
-export type Target = { os: OS; kind: Kind; capabilities: Capability[] };
+export type Target = {
+  os: OS;
+  kind: Kind;
+  model?: Model;
+  capabilities: Capability[];
+};
+
+function modelsFor({ os, kind }: Pick<Target, "os" | "kind">) {
+  if (os === "ios" && kind === "simulator") return iosModels;
+  if (os === "android" && kind === "emulator") return androidModels;
+  return [];
+}
+
+export function validTargetModel(
+  target: Pick<Target, "os" | "kind" | "model">,
+) {
+  return (
+    target.model === undefined ||
+    modelsFor(target).some((model) => model === target.model)
+  );
+}
+
+export function targetMatches(requested: Target, available: Target): boolean {
+  return (
+    requested.os === available.os &&
+    requested.kind === available.kind &&
+    (requested.model ?? modelsFor(requested)[0]) ===
+      (available.model ?? modelsFor(available)[0])
+  );
+}
+
 export type Action =
   | { type: "exec"; cmd: string }
   | { type: "write"; path: string; data: Buffer }
@@ -74,18 +108,21 @@ export class Registry {
     requireThat(p, "PROVIDER_UNAVAILABLE");
     return p;
   }
-  plan({ os, kind, capabilities }: Target) {
+  plan(requested: Target) {
+    const { os, kind, capabilities } = requested;
     const route = this.routes[os + "." + kind];
     return [...this.entries.values()].flatMap((p) =>
       p.targets.map((t) => {
         const reason =
           t.os !== os || t.kind !== kind
             ? "wrong OS or kind"
-            : route && p.id !== route
-              ? "disabled by route"
-              : capabilities.some((c) => !t.capabilities.includes(c))
-                ? "missing capability"
-                : null;
+            : !targetMatches(requested, t)
+              ? "wrong model"
+              : route && p.id !== route
+                ? "disabled by route"
+                : capabilities.some((c) => !t.capabilities.includes(c))
+                  ? "missing capability"
+                  : null;
         return { provider: p.id, target: t, reason };
       }),
     );

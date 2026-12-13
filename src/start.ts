@@ -52,7 +52,9 @@ async function main() {
   if (live) {
     if (env.COMPUTER_API_KEY) providers.push(computer(env.COMPUTER_API_KEY));
     if (env.LIM_API_KEY)
-      providers.push((await import("./limrun.js")).limrun(env.LIM_API_KEY));
+      providers.push(
+        await (await import("./limrun.js")).installedLimrun(env.LIM_API_KEY),
+      );
   } else providers.push(offline());
   // A rollback to private access must not reset the budget, prevent cleanup
   // of an existing admin's lease or strand an undelivered notice.
