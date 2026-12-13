@@ -239,6 +239,23 @@ export class Operations {
     private catalog?: Pick<Registry, "plan">,
     private idleTimeoutMs = 180_000,
   ) {}
+  // Read-only recovery must work even when new bookings are disabled or
+  // the last reservation exhausted the budget. Do not adopt a manual lease.
+  priorRun(owner: string, input: Inputs["task_run"]) {
+    const task = this.db.find(owner, input.key);
+    if (!task) return;
+    requireThat(task.goal === input.goal, "KEY_CONFLICT");
+    if (!task.leases.length && !task.revision) return;
+    const lease = task.leases.find((l) => l.key === input.key);
+    return {
+      task: task.id,
+      state: "not_replayed",
+      results: [],
+      priorLease: lease && receipt(lease),
+      nextStep:
+        "Check task_status for current leases and saved artifacts. Use device_release for a lease still awaiting cleanup.",
+    };
+  }
   async call<K extends Command>(
     owner: string,
     name: K,
@@ -356,13 +373,27 @@ export class Operations {
               await this.act(t, l, { type: "write", path, data });
             return { text: studioFiles.join(", ") };
           }
-          if (a.type === "record" && a.state === "start") {
+          if (a.type === "record") {
             requireThat(
-              l.target.capabilities.includes(needs(a)),
+              l.target.capabilities.includes("record"),
               "UNSUPPORTED_ACTION",
             );
-            l.recording = true;
-            this.db.save(t);
+            if (l.target.os === "android") {
+              // Android IDs cannot be reused. Persist the attempt first.
+              // Only a confirmed start suppresses idle cleanup, even if the
+              // start or stop reply is lost.
+              if (a.state === "start")
+                requireThat(
+                  l.recording === undefined,
+                  "RECORDING_ALREADY_ATTEMPTED",
+                );
+              else requireThat(l.recording !== undefined, "NO_RECORDING");
+              l.recording = false;
+              this.db.save(t);
+            } else if (a.state === "start") {
+              l.recording = true;
+              this.db.save(t);
+            }
           }
           const result = await this.act(
             t,
@@ -373,8 +404,11 @@ export class Operations {
                 ? { type: "write", path: a.path, data: Buffer.from(a.text) }
                 : a,
           );
-          if (a.type === "record" && a.state === "stop") {
-            l.recording = false;
+          if (
+            a.type === "record" &&
+            (a.state === "stop" || l.target.os === "android")
+          ) {
+            l.recording = a.state === "start";
             this.db.save(t);
           }
           return {

@@ -303,10 +303,34 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
   );
   const book = { ...input, task: other.task };
   delete config.budget;
-  await deny(token, "task_run", run, "BOOKINGS_DISABLED");
+  await deny(
+    token,
+    "task_run",
+    { ...run, key: "disabled" },
+    "BOOKINGS_DISABLED",
+  );
+  const recovered = await rpc(token, "task_run", run);
+  assert.equal(recovered.structuredContent.priorLease.state, "released");
   await deny(token, "device_acquire", book, "BOOKINGS_DISABLED");
   config.budget = budget;
-  budget.reserve("fill", budget.status().daily.remainingCents);
+  budget.reserve("fill", budget.status().daily.remainingCents - 25);
+  const release = providers[0].release;
+  providers[0].release = async () => false;
+  const finalRun = { ...run, key: "last" };
+  const pending = (await rpc(token, "task_run", finalRun)).structuredContent;
+  assert.equal(pending.state, "cleanup_pending");
+  assert.equal(budget.status().daily.remainingCents, 0);
+  const recoveredPending = (await rpc(token, "task_run", finalRun))
+    .structuredContent;
+  assert.equal(recoveredPending.task, pending.task);
+  assert.equal(recoveredPending.priorLease.state, "cleanup");
+  assert.equal(recoveredPending.priorLease.lease, pending.lease);
+  providers[0].release = release;
+  assert.equal(
+    (await call("device_release", { task: pending.task, lease: pending.lease }))
+      .state,
+    "released",
+  );
   await deny(token, "device_acquire", book, "SPENDING_LIMIT_REACHED");
   await deny(
     token,
@@ -314,8 +338,8 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
     { ...run, key: "blocked" },
     "SPENDING_LIMIT_REACHED",
   );
-  assert.equal(creates, 4);
-  assert.equal(destroys, 4);
+  assert.equal(creates, 5);
+  assert.equal(destroys, 5);
   assert.equal(db.active().length, 0);
   assert(events.some((e) => e.outcome === "SPENDING_LIMIT_REACHED"));
   assert(!JSON.stringify(events).includes("Tide"));

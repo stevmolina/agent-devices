@@ -126,6 +126,13 @@ export function http(
     freshOnly: boolean,
   ): Promise<Record<string, unknown>> => {
     requireThat(permitted(caller, name), "TEAM_ACCESS_RESTRICTED");
+    const run =
+      name === "task_run" ? schemas.task_run.safeParse(args) : undefined;
+    if (run) {
+      requireThat(run.success, "INVALID_INPUT");
+      const prior = ops.priorRun(caller.subject, run.data);
+      if (prior) return { ...prior, ...spending(caller) };
+    }
     requireThat(!bookingsDisabled(name), "BOOKINGS_DISABLED");
     if (!privileged(caller) && name === "task_create" && config.checkFreeTask) {
       const input = schemas.task_create.safeParse(args);
@@ -138,12 +145,10 @@ export function http(
         throw new Fault("BUDGET_UNAVAILABLE");
       }
     }
-    if (name === "task_run") {
-      const input = schemas.task_run.safeParse(args);
-      requireThat(input.success, "INVALID_INPUT");
+    if (run?.success) {
       const result = await guided(
         (op, body) => call(caller, op, body, op === "device_acquire"),
-        input.data,
+        run.data,
       );
       return { ...result, ...spending(caller) };
     }

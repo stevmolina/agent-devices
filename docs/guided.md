@@ -30,7 +30,7 @@ Only `state: "completed"` means all steps succeeded and the same lease was verif
 
 - `failed` includes the error, completed step results and verified release. A failed step may already have affected the device.
 - `cleanup_pending` means the runner could not verify release, even if the steps passed. Inspect `task_status` and retry `device_release` only for the returned lease. Check `stepError` for an earlier failure.
-- `not_replayed` returns the task ID and empty results. The task already had a lease or revision. The runner cannot establish ownership from status alone and leaves every existing lease alone. Check `task_status` to see what persisted. A retry cannot recover transient results or prove that earlier actions succeeded.
+- `not_replayed` returns the task ID and empty results. The task already had a lease or revision. The runner cannot establish ownership from status alone and leaves every existing lease alone. Check `task_status` to see what persisted. A retry returns the matching prior lease receipt even when bookings are disabled or the shared budget is exhausted. It cannot recover transient results or prove that earlier actions succeeded.
 - Planning, authorization and booking errors propagate before a ready receipt. A concurrent call can receive `BUSY`. If a booking reply is lost, retry with the original key. The coordinator reconciles uncertain allocations and sweeps expired leases. Avoid a new booking while cleanup is uncertain.
 
 The CLI exits with a failure code and MCP returns an error for incomplete runs. Check the structured result for the receipt. Release stays available without spare budget. The server refuses to adopt a manual booking that started between planning and acquisition.
