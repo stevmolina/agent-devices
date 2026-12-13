@@ -1,6 +1,6 @@
 body:has(.huerta-bar) {
   background:
-    linear-gradient(#ebf6ffab, #e0eefcb3),
+    linear-gradient(#f6fbffeb, #e5eff9d4 48%, #eff6fcf5 90%),
     url(assets/lake.jpg) center/cover fixed;
   color: #192c42;
   min-height: 100dvh;
@@ -8,7 +8,8 @@ body:has(.huerta-bar) {
 }
 .huerta-bar {
   justify-content: flex-start;
-  background: #ffffffbc;
+  background: transparent;
+  border: none;
   gap: 22px;
   font-size: 13px;
 }
@@ -16,7 +17,7 @@ body:has(.huerta-bar) {
   margin-left: auto;
 }
 main.huerta {
-  width: min(920px, 94%);
+  width: min(860px, 92%);
   margin: clamp(15px, 3vh, 35px) auto;
 }
 .huerta .h-title,
@@ -28,15 +29,21 @@ main.huerta {
   flex-wrap: wrap;
 }
 .huerta .h-tabs {
-  border-radius: 12px;
-  padding: 4px;
-  background: #ecf4fcce;
-  gap: 2px;
+  gap: 22px;
+}
+.huerta .h-tabs button {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #3f566d;
+  padding: 10px 0;
 }
 .huerta .h-tabs [aria-pressed="true"] {
-  background: white;
-  box-shadow: 0 1px 5px #1f385329;
-  color: #244998;
+  color: #183ea1;
+  box-shadow: inset 0 -2px currentColor;
+}
+.huerta .h-tabs button:hover {
+  color: #183ea1;
 }
 .huerta h1,
 .huerta h2 {
@@ -59,16 +66,31 @@ main.huerta {
 .huerta .h-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
-  gap: 18px;
-  margin: 16px 0;
+  gap: 36px;
+  margin: 26px 0;
 }
 .huerta article {
-  background: #f7fbfff2;
-  border: 1px solid white;
-  padding: 16px 20px;
-  border-radius: 22px;
-  box-shadow: 0 10px 36px #29486914;
+  text-align: center;
   min-width: 0;
+}
+.huerta article .h-title {
+  justify-content: center;
+  gap: 12px;
+}
+.huerta article b:before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  margin: 0 5px 2px 0;
+}
+.huerta article strong {
+  font-weight: 600;
+}
+.huerta article time {
+  font-variant-numeric: tabular-nums;
 }
 .huerta b {
   font-size: 13px;
@@ -85,15 +107,8 @@ main.huerta {
   display: grid;
   place-items: center;
   container-type: size;
-  height: clamp(300px, calc(100dvh - 412px), 610px);
+  height: clamp(300px, calc(100dvh - 385px), 610px);
   margin: 10px 0;
-  background: radial-gradient(
-    ellipse at 50% 40%,
-    #fff 0%,
-    #edf3fa 55%,
-    #dce7f2
-  );
-  border-radius: 16px;
 }
 .huerta .shell {
   font-size: min(90cqh, 168cqw);
@@ -196,12 +211,12 @@ main.huerta {
 .huerta .desktop .shell:before {
   width: 1.86em;
 }
-.huerta progress {
+.huerta progress:not([hidden]) {
   display: block;
-  width: 100%;
-  height: 6px;
+  width: 60%;
+  height: 4px;
   accent-color: #3759ef;
-  margin: 14px 0 8px;
+  margin: 14px auto 8px;
 }
 .huerta code {
   display: block;
@@ -209,7 +224,7 @@ main.huerta {
   overflow-wrap: anywhere;
 }
 .huerta article button:disabled {
-  background: #e4edf7;
+  background: transparent;
   color: #425a76;
   cursor: default;
 }
@@ -218,11 +233,21 @@ main.huerta {
   max-width: 94vw;
   border: none;
   padding: 16px;
-  border-radius: 18px;
+  border-radius: 0;
+  background: transparent;
+  color: white;
+  box-shadow: none;
   overflow-wrap: anywhere;
 }
 .huerta dialog::backdrop {
-  background: #132438a8;
+  background: #0d192ce8;
+  backdrop-filter: blur(8px);
+}
+.huerta dialog p {
+  color: white;
+}
+.huerta dialog button:hover {
+  background: #ffffff24;
 }
 .huerta dialog.desktop {
   width: min(94vw, 970px);
@@ -242,22 +267,35 @@ main.huerta {
     gap: 10px;
     font-size: 11px;
   }
-  .huerta .h-tabs button {
-    padding: 8px;
+  .huerta .h-tabs {
+    width: 100%;
+    gap: 10px;
   }
   .huerta article.phone .h-screen {
     height: 425px;
   }
 }
 .huerta article button:enabled {
-  background: #3254d1;
-  color: white;
-  padding: 8px 17px;
+  background: transparent;
+  color: #153fa9;
+  padding: 8px 4px;
+  font-weight: 650;
+}
+.huerta article button:enabled::before {
+  content: "";
+  display: inline-block;
+  border-block: 5px solid transparent;
+  border-left: 8px solid currentColor;
+  margin-right: 6px;
 }
 .huerta article button:enabled:hover {
-  background: #1d3ba7;
+  text-decoration: underline;
 }
 .huerta select {
   max-width: 100%;
-  width: 170px;
+  width: 154px;
+  color: #193b83;
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
