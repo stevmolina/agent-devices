@@ -194,9 +194,45 @@ main.huerta {
 .huerta .native .shell > span {
   display: none;
 }
+
 .huerta article.desktop {
-  grid-column: 1 / -1;
   order: -1;
+  grid-column: 1/-1;
+}
+.huerta article.mac {
+  order: -2;
+}
+main.huerta:is([data-tab="overview"], [data-tab="web"]) {
+  width: min(1120px, 94%);
+}
+.huerta:is([data-tab="overview"], [data-tab="web"]) {
+  container-type: inline-size;
+}
+@container (min-width: 690px) {
+  .huerta .h-grid:has(.desktop ~ .desktop) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 28px 22px;
+  }
+  .huerta .h-grid:has(.desktop ~ .desktop) article {
+    grid-column: span 3;
+  }
+  .huerta .h-grid:has(.desktop ~ .desktop) article.desktop .h-screen {
+    height: min(29cqw, 330px);
+  }
+}
+@container (min-width: 895px) {
+  .huerta
+    .h-grid:has(.desktop ~ .desktop):has(.phone ~ .phone ~ .phone)
+    article.phone {
+    grid-column: span 2;
+  }
+}
+.huerta .desktop.thinkpad .shell:before {
+  background: linear-gradient(#606872, #22252a 30%, #13151a 75%, #42444d);
+}
+.huerta .desktop.thinkpad .view {
+  border-radius: 0.004em;
+  padding: 0;
 }
 .huerta article.desktop .h-screen {
   height: clamp(215px, 35vw, 490px);

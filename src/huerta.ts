@@ -26,6 +26,7 @@ const manifest = z.object({
     z.object({
       caseId: id,
       target,
+      environment: z.object({ os: z.string(), kind: z.string() }).optional(),
       status: z.enum(["queued", "running", "finished"]),
       verdict: verdict.optional(),
       attempts: z.array(
@@ -139,6 +140,12 @@ async function sessions(base: string, actor: Actor, key: string) {
         target !== (actor === "malena" ? "web-iphone" : "web-pixel"))
     )
       continue;
+    // Never forward arbitrary environment strings, paths or host details.
+    const desktopOS =
+      cell.environment?.kind === "browser" &&
+      ["web-chromium", "web-firefox", "web-webkit"].includes(target)
+        ? /^(darwin|linux|win32)(?: |$)/.exec(cell.environment.os)?.[1]
+        : undefined;
     const task = run.cases.find((c) => c.id === caseId);
     const attempt = cell.attempts.at(-1);
     if (
@@ -175,6 +182,7 @@ async function sessions(base: string, actor: Actor, key: string) {
         runId: key,
         caseId,
         target,
+        desktopOS,
         attempt: attempt.number,
         actor: names[actor],
         androidBrowser: run.app.id === "huerta-android-chrome",
