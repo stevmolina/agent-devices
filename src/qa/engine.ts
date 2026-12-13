@@ -442,7 +442,7 @@ export class Engine {
     const ready = () =>
       "url" in launch
         ? answers(launch.url)
-        : Promise.all(launch.reversePorts.map(listens)).then((all) =>
+        : Promise.all(launch.reversePorts.map((p) => listens(p))).then((all) =>
             all.every(Boolean),
           );
     const what =
@@ -455,8 +455,10 @@ export class Engine {
     // Something else there would be tested instead of this revision.
     const busy =
       "url" in launch
-        ? await answers(launch.url, true)
-        : (await Promise.all(launch.reversePorts.map(listens))).some(Boolean);
+        ? await accepts(launch.url)
+        : (await Promise.all(launch.reversePorts.map((p) => listens(p)))).some(
+            Boolean,
+          );
     if (busy)
       throw new Blocked(`${what}: ya está en uso antes de iniciar el servidor`);
 
@@ -608,22 +610,28 @@ async function open(
   }
 }
 
-// Whether a server is ready. With any, even an error response counts.
-async function answers(url: string, any = false) {
+// Whether a server is ready.
+async function answers(url: string) {
   try {
     const response = await fetch(url, {
       redirect: "manual",
       signal: AbortSignal.timeout(5_000),
     });
     await response.body?.cancel();
-    return any || response.status < 500;
-  } catch (e) {
-    return any && (e as Error).name === "TimeoutError";
+    return response.status < 500;
+  } catch {
+    return false;
   }
 }
-function listens(port: number) {
+// Whether anything accepts connections there, even if it never answers.
+function accepts(address: string) {
+  const url = new URL(address);
+  const port = Number(url.port) || (url.protocol === "https:" ? 443 : 80);
+  return listens(port, url.hostname.replace(/^\[|\]$/g, ""));
+}
+function listens(port: number, host = "localhost") {
   return new Promise<boolean>((done) => {
-    const socket = connect({ port, host: "localhost" });
+    const socket = connect({ port, host });
     const end = (result: boolean) => {
       socket.destroy();
       done(result);

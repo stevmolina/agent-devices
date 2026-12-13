@@ -228,7 +228,8 @@ test("setup problems are blocked", async (t) => {
   const x = await setup(t, {}, 1250);
   const other = createServer().listen(x.port, "127.0.0.1");
   t.after(() => other.close());
-  other.on("connection", (s) => s.end("HTTP/1.1 500 Old\r\n\r\n"));
+  // An old server that drops connections still counts as in use.
+  other.on("connection", (s) => s.on("error", () => {}).destroy());
   let [cell] = (await x.finish(await x.begin())).cells;
   assert.equal(cell.verdict, "blocked");
   assert.match(cell.reason!, /ya está en uso/);
