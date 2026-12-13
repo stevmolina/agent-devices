@@ -42,14 +42,7 @@ const defaults = {
     os: "android",
     model: "phone",
     kind: "emulator",
-    capabilities: [
-      "exec",
-      "files",
-      "install",
-      "screen",
-      "inspect",
-      "tap",
-    ],
+    capabilities: ["exec", "files", "install", "screen", "inspect", "tap"],
   },
   macos: {
     os: "macos",

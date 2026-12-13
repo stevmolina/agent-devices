@@ -678,10 +678,16 @@ test("Mac and Android viewer input stays pinned to its existing Limrun instance"
         flag(args, "--id"),
         kind === "vm" ? "macos_one" : "android_one",
       );
-      if(kind==="emulator" && args[1]==="type")return response({ok:true,instanceId:"android_one",textLength:6,target:{selector:{focused:true}}});
+      if (kind === "emulator" && args[1] === "type")
+        return response({
+          ok: true,
+          instanceId: "android_one",
+          textLength: 6,
+          target: { selector: { focused: true } },
+        });
       return response({ exitCode: 0 });
     });
-    const installed=await installedLimrun(secret,androidRunner(s.run));
+    const installed = await installedLimrun(secret, androidRunner(s.run));
     const act = installed.act.bind(installed, lease);
     await act({ type: "drag", x: 1, y: 2, endX: 3, endY: 4, duration: 150 });
     await act({ type: "type", text: "--help" });
@@ -767,10 +773,11 @@ test("Android plans and restored leases require the specific installed command",
         }
       }
     }
-    if(!caps.some(c=>c==="input"))await assert.rejects(
-      provider.act(lease, { type: "press-key", key: "a" }),
-      /Unsupported/,
-    );
+    if (!caps.some((c) => c === "input"))
+      await assert.rejects(
+        provider.act(lease, { type: "press-key", key: "a" }),
+        /Unsupported/,
+      );
   }
   assert.equal(s.calls.length, 0);
 });
