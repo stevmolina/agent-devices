@@ -1,3 +1,4 @@
+import { simulatorUrl as publicUrl } from "../simulator-url.js";
 import { z } from "zod";
 
 // Shared by the QA engine, drivers, report and UI. Change it only together.
@@ -25,7 +26,6 @@ const command = z.strictObject({
   timeoutMs: z.int().positive().max(1_800_000).optional(),
 });
 export type Command = z.infer<typeof command>;
-const publicUrl = z.url({ protocol: /^https$/ });
 export const app = z.strictObject({
   id,
   name: z.string().min(1),

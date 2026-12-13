@@ -65,7 +65,7 @@ the universal simulator build on iPad. Omit the destination for iPhone.
 | `elements`, `info` | Read the visible element tree, or the model and screen size in points |
 | `record` | Start or stop the screen recording. Stop returns an MP4 of up to 64 MB |
 
-Addresses must use public HTTPS without credentials. Use test data only, because
+Use trusted public HTTPS domains without credentials. IP literals are rejected. DNS destinations and redirects are not verified. Use test data only, because
 typed text is passed as a process argument.
 
 ## Build and inspect

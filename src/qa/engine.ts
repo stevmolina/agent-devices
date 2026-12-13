@@ -1,3 +1,4 @@
+import { ReleaseUnconfirmed } from "./devices.js";
 import { digest } from "./video.js";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -382,13 +383,13 @@ export class Engine {
     } catch (e) {
       problems.push(message(e));
     }
-    const blocked = problems.length > 0;
+    let closeFailed = false;
     // Both run even after a cancellation, and one cannot prevent the other.
     if (session)
       try {
         const { video } = await within(
           "Cerrar la sesión",
-          60_000,
+          platform === "ios" ? 75_000 : 60_000,
           session.close(),
         );
         const path = join(dir, platform === "web" ? "video.webm" : "video.mp4");
@@ -400,6 +401,7 @@ export class Engine {
           attempt.video = relative(base, path);
         }
       } catch (e) {
+        closeFailed = true;
         problems.push(`No se pudo cerrar la sesión: ${message(e)}`);
       }
     try {
@@ -412,7 +414,13 @@ export class Engine {
 
     const wrong = attempt.checks.filter((c) => c.status === "mismatched");
     // An observed mismatch is a verdict even if a later action is blocked.
-    attempt.verdict = wrong.length ? "failed" : blocked ? "blocked" : "passed";
+    attempt.verdict = closeFailed
+      ? "blocked"
+      : wrong.length
+        ? "failed"
+        : problems.length
+          ? "blocked"
+          : "passed";
     const reasons = [
       ...wrong.map(
         (c) =>
@@ -618,9 +626,15 @@ async function open(
     // A session that still opens after giving up must not stay open.
     const late = opening.then(
       (session) => session.close(),
-      () => {},
+      (error) => {
+        if (error instanceof ReleaseUnconfirmed) throw error;
+      },
     );
-    await within("Cerrar una sesión tardía", 30_000, late).catch(() => {});
+    await within(
+      "Cerrar una sesión tardía",
+      target === "ios-simulator" ? 75_000 : 30_000,
+      late,
+    );
     throw e;
   }
 }

@@ -1,3 +1,4 @@
+import { simulatorUrl as url } from "./simulator-url.js";
 import { z } from "zod";
 import { capability, kind, model, os, validTargetModel } from "./provider.js";
 const task = z.uuid(),
@@ -24,14 +25,6 @@ const filename = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_-]{0,80}\.(swift|txt|md|js|ts|json)$/);
 const appId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/);
-// The simulator is remote. It can only reach public HTTPS addresses.
-const url = z
-  .url({ protocol: /^https$/ })
-  .max(2048)
-  .refine((v) => {
-    const { username, password } = new URL(v);
-    return !username && !password;
-  }, "Remove the credentials from the URL");
 const action = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("marker"),

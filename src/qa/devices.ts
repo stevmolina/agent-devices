@@ -3,6 +3,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Command, Inputs } from "../schema.js";
 import { Blocked } from "./contract.js";
 
+export class ReleaseUnconfirmed extends Blocked {}
+
 type Action = Inputs["device_act"]["action"];
 type Reply = Record<string, any>;
 
@@ -102,7 +104,7 @@ export async function bookIphone(
         // A lost reply says nothing about the device. Ask again.
       }
       if (limit.aborted)
-        throw new Blocked(
+        throw new ReleaseUnconfirmed(
           `No se confirmó la liberación del iPhone. Revisá la tarea ${task}`,
         );
       await delay(1_000);

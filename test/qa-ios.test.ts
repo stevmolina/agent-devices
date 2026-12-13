@@ -225,3 +225,29 @@ test("an unreadable screen is never an empty screen", () => {
   for (const bad of [[], {}, [{ type: "Button" }]])
     assert.throws(() => search(bad, screen, on), Blocked);
 });
+
+test("reject local addresses and credentials before booking and at the service", () => {
+  for (const url of [
+    "https://127.0.0.1",
+    "https://[::1]",
+    "https://10.0.0.1",
+    "https://test.localhost",
+    "https://u:p@huerta.example",
+    "http://huerta.example",
+  ]) {
+    assert.equal(
+      appSchema.safeParse({ ...app, launch: { ios: { url } } }).success,
+      false,
+      url,
+    );
+    assert.equal(
+      schemas.device_act.safeParse({
+        task: "7e95f19b-74bd-4035-8383-2fbd6766ca64",
+        lease: "87b4342a-4c7d-4d84-8866-99481f4347da",
+        action: { type: "open-url", url },
+      }).success,
+      false,
+      url,
+    );
+  }
+});
