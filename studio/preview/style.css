@@ -17,8 +17,8 @@
   --edge: #fffffff5;
   --solid: #f6f9fff5;
   --hover: #6178ab14;
-  --a: #acccff99;
-  --b: #c5c2ff8c;
+  --a: #acccff75;
+  --b: #c5c2ff66;
 }
 .dark {
   color-scheme: dark;
@@ -163,7 +163,7 @@ h1 {
   letter-spacing: -0.061em;
   line-height: 1.12;
   text-align: center;
-  margin: clamp(18px, 4vh, 65px) 12px 28px;
+  margin: clamp(24px, 7vh, 110px) 12px 28px;
 }
 em {
   font:
@@ -238,43 +238,46 @@ form:focus-within {
   background: #224ee3;
 }
 #stage {
-  margin: clamp(26px, 5vh, 68px) auto 0;
+  margin: clamp(38px, 9vh, 124px) auto 0;
   padding-bottom: 24px;
 }
 #scroller {
   overflow: auto;
-  padding: 12px 3.5vw 28px;
+  padding: 14px 0 40px;
   scrollbar-width: thin;
 }
 #screens {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  align-items: start;
+  align-items: end;
   width: max-content;
   margin: auto;
-  gap: 20px;
+  gap: 44px;
 }
 .device {
   flex: none;
-  border-radius: 22px;
-  padding: 0 10px 10px;
-  min-width: 178px;
+  container-type: inline-size;
 }
 .device-head {
-  height: 48px;
-  padding: 0 3px 0 6px;
-  gap: 4px;
+  flex-direction: column;
+  margin-top: 24px;
+  height: 45px;
+  justify-content: start;
+  gap: 2px;
 }
-.identity {
+.device-head button {
   font-size: 13px;
-  gap: 8px;
+  font-weight: 580;
   letter-spacing: -0.3px;
-  font-weight: 600;
   white-space: nowrap;
+  padding: 4px;
+  gap: 5px;
 }
-.identity svg {
-  width: 16px;
+.device-head svg {
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
 }
 small {
   font:
@@ -283,24 +286,196 @@ small {
   color: var(--muted);
   letter-spacing: 0;
 }
-.narrow small {
-  display: none;
+@container (width < 132px) {
+  .device-head button {
+    font-size: 11px;
+    gap: 2px;
+  }
+  .device-head svg {
+    display: none;
+  }
+  .device-head small {
+    font-size: 10px;
+  }
 }
-.device-head button {
-  color: var(--muted);
-  padding: 6px;
+@container (width < 90px) {
+  .device-head button {
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .device-head small {
+    display: none;
+  }
 }
-.device-head button svg {
-  width: 15px;
-  height: 15px;
+.shell {
+  position: relative;
+  width: max-content;
+  margin: 0 auto;
+  --radius: 0.069em;
+  --rim: 0.022em;
+  padding: var(--rim);
+  border-radius: var(--radius);
+  background: #0c0d11;
+  box-shadow:
+    inset 0 0 0 0.003em #ffffff44,
+    0 0 0 0.004em #969ba3,
+    0 0 0 0.007em #575961,
+    0 0.04em 0.065em -0.018em #0a182b50;
 }
 .view {
   position: relative;
   overflow: hidden;
-  border-radius: 13px;
+  border-radius: calc(var(--radius) - var(--rim));
   background: white;
   container-type: size;
-  margin: auto;
+}
+.shell > span,
+.shell:before,
+.shell:after {
+  position: absolute;
+  content: "";
+  pointer-events: none;
+  z-index: 1;
+}
+.shell > span {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 0.006em;
+  width: 0.013em;
+  height: 0.013em;
+  border-radius: 100%;
+  background: radial-gradient(#324061, #0c0d10 65%);
+}
+.tablet .shell {
+  --rim: 0.037em;
+  --radius: 0.056em;
+}
+.tablet .shell > span {
+  top: 0.011em;
+}
+.phone .shell:before {
+  right: -0.011em;
+  top: 30%;
+  width: 0.006em;
+  height: 0.11em;
+  background: linear-gradient(#ccc, #51525d 10%, #999 95%, #444);
+  border-radius: 0.003em;
+}
+.iphone .shell:after {
+  left: -0.011em;
+  top: 26%;
+  width: 0.006em;
+  height: 0.075em;
+  background: #858792;
+  box-shadow: 0 0.1em #858792;
+}
+.iphone .shell > span {
+  top: 0.036em;
+  width: 0.14em;
+  height: 0.037em;
+  background: #08080a;
+  border-radius: 0.04em;
+}
+.galaxy .shell,
+.pixel .shell {
+  --radius: 0.046em;
+  --rim: 0.017em;
+}
+.galaxy .shell > span,
+.pixel .shell > span {
+  top: 0.029em;
+  width: 0.019em;
+  height: 0.019em;
+  background: #121316;
+}
+.se .shell {
+  padding-block: 0.076em;
+}
+.se .shell:after {
+  bottom: 0.01em;
+  left: calc(50% - 0.026em);
+  width: 0.05em;
+  height: 0.05em;
+  border: 1px solid #555;
+  border-radius: 50%;
+}
+.desktop .shell {
+  --radius: 0.048em;
+  --rim: 0.023em;
+  padding-bottom: 0.052em;
+  margin-bottom: 0.037em;
+  border-bottom-left-radius: 0.012em;
+  border-bottom-right-radius: 0.012em;
+  box-shadow:
+    0 0 0 0.005em #737680,
+    inset 0 0 0 0.003em #ffffff30;
+}
+.desktop .view {
+  border-radius: 0.021em 0.021em 0 0;
+}
+.desktop .shell:before {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: -0.04em;
+  width: 1.92em;
+  height: 0.05em;
+  background:
+    linear-gradient(#ffffff99, transparent 20% 56%, #0006),
+    linear-gradient(
+      90deg,
+      #777d86,
+      #f8fafc 2%,
+      #a6a9b3 5%,
+      #d9dbe1 12% 88%,
+      #a8abb3 95%,
+      white 98%,
+      #82848a
+    );
+  border-radius: 0.006em 0.006em 0.07em 0.07em / 0.006em 0.006em 0.034em 0.034em;
+  box-shadow:
+    0 0.017em 0.016em -0.009em #18233a59,
+    0 0.04em 0.07em #263a5829;
+}
+.mac .shell:after {
+  width: 0.29em;
+  height: 0.019em;
+  bottom: -0.009em;
+  left: calc(50% - 0.145em);
+  background: linear-gradient(90deg, #818590, #babcc4 10% 90%, #838998);
+  border-radius: 0 0 0.03em 0.03em;
+}
+.mac .shell > span {
+  top: 0.018em;
+  width: 0.18em;
+  height: 0.035em;
+  border-radius: 0 0 0.014em 0.014em;
+  background: #0c0d11;
+}
+.thinkpad .shell {
+  --radius: 0.013em;
+  --rim: 0.032em;
+  background: #212226;
+  box-shadow: 0 0 0 0.004em #161719;
+}
+.thinkpad .view {
+  border-radius: 0;
+}
+.thinkpad .shell:before {
+  background: linear-gradient(#48494c, #27282b 45%, #101114);
+  border-radius: 0.005em 0.005em 0.017em 0.017em;
+}
+.thinkpad .shell:after {
+  content: "Lenovo";
+  left: 4%;
+  bottom: 1%;
+  font:
+    600 0.027em Inter,
+    sans-serif;
+  color: #c3c3c4;
+}
+.thinkpad .shell > span {
+  top: 0.008em;
+  box-shadow: 0.024em 0 0 -0.003em #e82f38;
 }
 iframe {
   border: none;
@@ -435,7 +610,7 @@ dialog p {
     margin-top: 18px;
   }
   #screens {
-    gap: 12px;
+    gap: 42px;
   }
   #scroller {
     padding-bottom: 20px;

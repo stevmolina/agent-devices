@@ -30,21 +30,22 @@ document.querySelectorAll("[data-icon]").forEach((el) => {
   if (el.title) el.setAttribute("aria-label", el.title);
 });
 const devices = [
-  ["Desktop", 1280, 800, "desktop"],
-  ["iPad Air", 820, 1180, "tablet"],
-  ["iPhone 15", 393, 852, "phone"],
-  ["Laptop", 1440, 900, "desktop"],
-  ["Galaxy Tab", 800, 1280, "tablet"],
-  ["Pixel 8", 412, 915, "phone"],
-  ["Galaxy S23", 360, 780, "phone"],
-  ["iPhone SE", 375, 667, "phone"],
-].map(([name, width, height, type], index) => ({
+  ["MacBook Air", 1280, 800, "desktop", "mac"],
+  ["iPhone 15", 393, 852, "phone", "iphone"],
+  ["iPad Air", 820, 1180, "tablet", "ipad"],
+  ["Samsung Galaxy S23", 360, 780, "phone", "galaxy"],
+  ["Lenovo ThinkPad", 1440, 900, "desktop", "thinkpad"],
+  ["Galaxy Tab", 800, 1280, "tablet", "tab"],
+  ["Pixel 8", 412, 915, "phone", "pixel"],
+  ["iPhone SE", 375, 667, "phone", "se"],
+].map(([name, width, height, type, model], index) => ({
+  model,
   name,
   width,
   height,
   type,
   index,
-  selected: index < 3,
+  selected: index < 5,
 }));
 const prints = [
   ["Dolomites", "lake3.jpg"],
@@ -144,12 +145,11 @@ function loadView(device) {
 }
 function makeCard(device) {
   const card = document.createElement("section");
-  card.className = "device glass";
-  card.innerHTML = `<div class="device-head">
-    <div class="identity">${icon(device.type)} ${device.name} <small>${device.width} × ${device.height}</small></div>
-    <button title="Focus ${device.name}">${icon("focus")}</button></div>
-    <div class="view"></div>`;
-  card.querySelector("button").onclick = () => {
+  card.className = "device " + device.type + " " + device.model;
+  card.innerHTML = `<div class="shell"><div class="view"></div><span aria-hidden="true"></span></div>
+    <div class="device-head"><button title="Focus ${device.name}"><span>${device.name.replace("Samsung Galaxy", "Samsung")} </span>${icon("focus")}</button>
+    <small>${device.width} × ${device.height}</small></div>`;
+  card.querySelector(".device-head button").onclick = () => {
     focused = focused === device ? null : device;
     zoom = 1;
     layout();
@@ -163,36 +163,36 @@ function layout() {
   );
   const full = get("stage").classList.contains("active");
   const mobile = innerWidth <= 700;
-  const available = innerWidth * 0.93 - (shown.length - 1) * (mobile ? 12 : 20);
-  const ratio = shown.reduce((sum, d) => sum + d.width / d.height, 0);
-  const fit = (available - 22 * shown.length) / ratio;
-  const heightLimit = Math.max(
-    310,
-    innerHeight -
-      get("scroller").getBoundingClientRect().top -
-      window.scrollY -
-      (site ? 217 : 178),
+  const space = document.documentElement.clientWidth * 0.92;
+  const gap = Math.min(44, Math.max(20, innerWidth * 0.023));
+  const screens = get("screens");
+  screens.style.columnGap = gap + "px";
+  // Include the bezel and the laptop base in each device's footprint.
+  const footprint = (d) =>
+    d.width / d.height + { desktop: 0.34, phone: 0.054, tablet: 0.09 }[d.type];
+  const fit =
+    (space - gap * (shown.length - 1)) /
+    shown.reduce((sum, d) => sum + footprint(d), 0);
+  const limit = Math.max(
+    295,
+    innerHeight - get("scroller").offsetTop - (site ? 240 : 200),
   );
   const baseHeight = Math.min(
-    full || focused ? 1000 : 560,
-    Math.max(mobile ? 320 : 345, fit),
-    heightLimit,
+    full || focused ? 950 : 540,
+    limit,
+    Math.max(158, fit),
   );
   const heights = shown.map((d) =>
-    Math.round(
+    Math.floor(
       zoom *
-        (mobile
-          ? Math.min(
-              heightLimit,
-              ((innerWidth * 0.93 - 22) * d.height) / d.width,
-            )
-          : baseHeight),
+        Math.min(
+          space / footprint(d),
+          mobile ? Math.max(410, limit) : baseHeight,
+        ),
     ),
   );
-  const widest = Math.max(
-    ...shown.map((d, i) => Math.round((heights[i] * d.width) / d.height) + 22),
-  );
-  get("screens").style.width = Math.max(innerWidth * 0.93, widest) + "px";
+  const widest = Math.max(...shown.map((d, i) => heights[i] * footprint(d)));
+  screens.style.width = Math.max(space, widest) + "px";
   for (const d of devices) {
     if (!d.card) continue;
     d.card.hidden = !shown.includes(d);
@@ -202,10 +202,13 @@ function layout() {
       : 0;
     const h = heights[shown.indexOf(d)];
     const width = Math.round((h * d.width) / d.height);
-    d.card.classList.toggle("narrow", width < 226);
-    const button = d.card.querySelector("button");
+    d.card.style.width = h * footprint(d) + "px";
+    d.card.querySelector(".shell").style.fontSize = h + "px";
+    const button = d.card.querySelector(".device-head button");
     button.title = focused === d ? "Show selected devices" : "Focus " + d.name;
-    button.innerHTML = icon(focused === d ? "close" : "focus");
+    button.querySelector("svg").outerHTML = icon(
+      focused === d ? "close" : "focus",
+    );
     const view = d.card.querySelector(".view");
     view.style.width = width + "px";
     view.style.height = h + "px";
@@ -252,7 +255,7 @@ for (const d of devices) {
 }
 get("all").onclick = () => {
   const reset = devices.every((d) => d.selected);
-  devices.forEach((d) => (d.selected = !reset || d.index < 3));
+  devices.forEach((d) => (d.selected = !reset || d.index < 5));
   updateDevices();
 };
 function placePicker() {
