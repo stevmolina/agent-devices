@@ -40,7 +40,7 @@ export type Lease = {
     | "released";
   releasedAt?: number;
 };
-export function closed(l: Lease) {
+export function closed(l: Pick<Lease, "state">) {
   return (
     l.state === "released" || l.state === "unbooked" || l.state === "conflict"
   );

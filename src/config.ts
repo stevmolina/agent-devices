@@ -52,7 +52,12 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     );
   }
 
-  function emailList(key: "DEVICES_TEAM_EMAILS" | "DEVICES_ADMIN_EMAILS") {
+  function emailList(
+    key:
+      | "DEVICES_TEAM_EMAILS"
+      | "DEVICES_ADMIN_EMAILS"
+      | "DEVICES_EXECUTOR_EMAILS",
+  ) {
     const emails = new Set<string>();
     const list = env[key]?.trim();
     if (!list) return emails;
@@ -69,6 +74,13 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
   }
   const teamEmails = emailList("DEVICES_TEAM_EMAILS");
   const adminEmails = emailList("DEVICES_ADMIN_EMAILS");
+  // Existing team admissions are free-only. Execution needs its own exact grant.
+  const executorEmails = emailList("DEVICES_EXECUTOR_EMAILS");
+  const executorOrg = env.DEVICES_EXECUTOR_ORG_ID;
+  requireThat(
+    executorOrg === undefined || /^org_[A-Za-z0-9_-]+$/.test(executorOrg),
+    "INVALID_EXECUTOR_ORG",
+  );
   const accessSetting = env.DEVICES_PUBLIC_ACCESS ?? "0";
   requireThat(
     accessSetting === "0" || accessSetting === "1",
@@ -89,7 +101,10 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
   );
   const allowBookings =
     bookingSetting === undefined
-      ? !publicBind && !publicAccess && adminEmails.size === 0
+      ? !publicBind &&
+        !publicAccess &&
+        adminEmails.size === 0 &&
+        executorEmails.size === 0
       : bookingSetting === "1";
   const revision = env.DEVICES_REVISION;
   requireThat(
@@ -104,6 +119,8 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     issuer,
     owner,
     teamEmails,
+    executorEmails,
+    executorOrg,
     adminEmails,
     publicAccess,
     dataDir,
