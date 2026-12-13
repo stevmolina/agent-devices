@@ -84,18 +84,117 @@ main.huerta {
 .huerta .h-screen {
   display: grid;
   place-items: center;
-  height: clamp(245px, calc(100dvh - 450px), 560px);
-  margin: 12px 0;
-  background: #dae7f399;
-  border-radius: 14px;
-  overflow: hidden;
-  position: relative;
+  container-type: size;
+  height: clamp(300px, calc(100dvh - 412px), 610px);
+  margin: 10px 0;
+  background: radial-gradient(
+    ellipse at 50% 40%,
+    #fff 0%,
+    #edf3fa 55%,
+    #dce7f2
+  );
+  border-radius: 16px;
 }
-.huerta .h-screen img {
-  position: absolute;
+.huerta .shell {
+  font-size: min(90cqh, 168cqw);
+  line-height: 0;
+}
+.huerta .view {
+  container-type: normal;
+  display: grid;
+  place-items: center;
+  width: 0.49em;
+  height: 1em;
+  padding-block: 0.066em 0.038em;
+}
+.huerta .h-placeholder {
+  font:
+    500 12px/1.4 Inter,
+    system-ui,
+    sans-serif;
+  color: #40576e;
+  text-align: center;
+}
+.huerta .view :is(img, video) {
+  display: block;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
+}
+.huerta .view [hidden] {
+  display: none;
+}
+.huerta .phone .shell {
+  background: linear-gradient(
+    112deg,
+    #4e5058,
+    #0a0b0d 18%,
+    #18181c 83%,
+    #454751
+  );
+  box-shadow:
+    inset 0 0 0 0.004em #ffffff38,
+    inset 0 0 0 0.011em #070709,
+    0 0 0 0.004em #a6aab0,
+    0 0 0 0.007em #545762,
+    0 0.024em 0.026em -0.012em #263a5540,
+    0 0.044em 0.056em -0.028em #16274970;
+}
+.huerta .iphone .shell {
+  --radius: 0.079em;
+  --rim: 0.016em;
+}
+.huerta .iphone .shell > span {
+  background: radial-gradient(circle at 87% 50%, #213255 1%, #090b11 8%);
+}
+.huerta .pixel .shell {
+  --radius: 0.055em;
+  --rim: 0.014em;
+}
+.huerta .pixel .shell > span {
+  background: radial-gradient(circle, #1d334f 9%, #06070b 49%, #494d56);
+}
+.huerta .pixel .shell:before {
+  box-shadow: 0 0.15em #646975;
+}
+.huerta .pixel .view {
+  padding-block: 0.056em 0.038em;
+}
+.huerta .phone:not(.native) .view:after {
+  content: "";
+  position: absolute;
+  bottom: 0.013em;
+  width: 0.16em;
+  height: 0.006em;
+  border-radius: 0.006em;
+  background: #15161a;
+}
+.huerta .native .view {
+  width: 0.445em;
+  padding: 0;
+  background: #101218;
+}
+.huerta .native .shell > span {
+  display: none;
+}
+.huerta article.desktop {
+  grid-column: 1 / -1;
+  order: -1;
+}
+.huerta article.desktop .h-screen {
+  height: clamp(215px, 35vw, 490px);
+}
+.huerta .desktop .shell {
+  font-size: min(80cqh, 47cqw);
+}
+.huerta .desktop .view {
+  width: 1.6em;
+  padding: 0.026em 0 0;
+}
+.huerta .desktop .shell:before {
+  width: 1.86em;
 }
 .huerta progress {
   display: block;
@@ -115,7 +214,8 @@ main.huerta {
   cursor: default;
 }
 .huerta dialog {
-  max-width: min(94vw, 850px);
+  width: min(94vw, 640px);
+  max-width: 94vw;
   border: none;
   padding: 16px;
   border-radius: 18px;
@@ -124,13 +224,15 @@ main.huerta {
 .huerta dialog::backdrop {
   background: #132438a8;
 }
-.huerta video {
-  display: block;
-  margin: 8px auto 0;
-  max-height: 73dvh;
-  max-width: 100%;
-  border-radius: 10px;
-  background: #101920;
+.huerta dialog.desktop {
+  width: min(94vw, 970px);
+}
+.huerta dialog .h-screen {
+  height: min(72dvh, 800px);
+}
+.huerta dialog.desktop .view,
+.huerta dialog video {
+  background: #101218;
 }
 .huerta [role="status"] {
   color: #172b44;
@@ -143,8 +245,8 @@ main.huerta {
   .huerta .h-tabs button {
     padding: 8px;
   }
-  .huerta .h-screen {
-    height: 390px;
+  .huerta article.phone .h-screen {
+    height: 425px;
   }
 }
 .huerta article button:enabled {

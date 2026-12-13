@@ -78,7 +78,10 @@ test("Local Studio only serves scoped, current Huerta captures to its own tab", 
   assert(address && typeof address !== "string");
   const base = "http://127.0.0.1:" + address.port;
   const page = await fetch(base + "/huerta");
-  const key = (await page.text()).match(/data-binding="([^"]+)"/)![1];
+  const html = await page.text();
+  assert.match(html, /href="\/device-frames\.css"/);
+  assert.equal((await fetch(base + "/device-frames.css")).status, 200);
+  const key = html.match(/data-binding="([^"]+)"/)![1];
   const headers = { "X-Studio": key, "Sec-Fetch-Site": "same-origin" };
   const get = (path = "", extra = {}) =>
     fetch(base + "/huerta-api" + path, { headers: { ...headers, ...extra } });
@@ -197,7 +200,27 @@ test("Signed-in Live devices isolates Huerta by user, org and tab, away from dem
   assert.equal(await page.locator(".huerta").count(), 0);
   assert.deepEqual(reads, []);
   await page.goto("/dashboard#live");
-  await page.locator(".huerta img:visible").waitFor();
+  const capture = page.locator(
+    ".huerta article.iphone .shell .view img:visible",
+  );
+  await capture.waitFor();
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert(
+      await capture.evaluate((img) => {
+        const screen = img.closest(".h-screen")!.getBoundingClientRect();
+        const shell = img.closest(".shell")!.getBoundingClientRect();
+        return (
+          shell.width > 100 &&
+          shell.left >= screen.left &&
+          shell.right <= screen.right &&
+          shell.top >= screen.top &&
+          shell.bottom <= screen.bottom &&
+          getComputedStyle(img).objectFit === "contain"
+        );
+      }),
+    );
+  }
   assert.equal(await page.locator(".huerta code").textContent(), runId);
   assert.equal(stats.acquired, 0);
   stats.removed = true;

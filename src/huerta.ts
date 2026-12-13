@@ -305,12 +305,12 @@ export function huertaStudio(base: string) {
   app.get(["/", "/huerta"], (_req, res) =>
     res.type("html")
       .send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Huerta · Shiply Studio</title>
-  <link rel="icon" href="/assets/shiply.svg"><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/report.css"><link rel="stylesheet" href="/huerta.css">
+  <link rel="icon" href="/assets/shiply.svg"><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/report.css"><link rel="stylesheet" href="/device-frames.css"><link rel="stylesheet" href="/huerta.css">
   <header class="huerta-bar"><span class="brand"><span class="mark"></span>Shiply</span> Studio / Live devices <span>Private · This Mac</span></header>
   <main id="huerta" data-binding="${key}"></main><script type="module" src="/huerta.js"></script></html>`),
   );
   app.get(
-    /^\/(?:huerta\.js|(?:huerta|brand|report)\.css|assets\/(?:shiply\.svg|inter\.woff2|lake\.jpg))$/,
+    /^\/(?:huerta\.js|(?:huerta|brand|report|device-frames)\.css|assets\/(?:shiply\.svg|inter\.woff2|lake\.jpg))$/,
     (req, res) =>
       res.sendFile(req.path.slice(1), {
         root: studioRoot,
