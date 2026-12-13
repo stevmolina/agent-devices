@@ -18,7 +18,7 @@ function token(base: URL, renew = false) {
     .then(({ login }) => login(new URL("/mcp", base)))
     .catch(() => {
       session = undefined;
-      throw new Blocked("No se pudo iniciar sesión en Agent Devices");
+      throw new Blocked("No se pudo iniciar sesión en Shiply");
     });
   return session;
 }
@@ -55,7 +55,7 @@ function service() {
     const reply = (await response.json()) as Reply;
     if (response.ok) return reply;
     const code = /^[A-Z_]+$/.test(reply.error) ? reply.error : response.status;
-    throw new Blocked(`Agent Devices respondió ${code} en ${operation}`);
+    throw new Blocked(`Shiply respondió ${code} en ${operation}`);
   };
 }
 

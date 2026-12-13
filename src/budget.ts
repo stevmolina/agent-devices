@@ -164,7 +164,7 @@ export class Budget {
         const alert = (event: string, detail: string) =>
           enqueue.run(
             period + ":" + event,
-            `Agent Devices ${name} budget for ${period} UTC. ${detail} Estimated reservations total ${usd(total)} of ${usd(limitCents)} USD. Actual provider invoices may differ.`,
+            `Shiply ${name} budget for ${period} UTC. ${detail} Estimated reservations total ${usd(total)} of ${usd(limitCents)} USD. Actual provider invoices may differ.`,
           );
         if (cents > remainingCents) {
           alert(

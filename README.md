@@ -1,8 +1,51 @@
-# Agent Devices
+# Shiply
 
-Give an agent the computer or phone it needs for the next step. Let it keep working when that device goes away. Give the owner control over which accounts it can still use.
+**Give your agent one test. See where it breaks across screens.**
 
-**December 13, 2026** · Private service with WorkOS, Streamable HTTP MCP, a CLI and a durable task store. Agent Computer and Limrun adapters are implemented. Cloud bookings are off by default.
+A customer adds two prints on mobile. Do both survive a reload? Shiply helps your team compare the same steps on the same app version and open the recording where results diverge.
+
+> **Example test** · Add two $12.50 prints, reload the cart and check for two items totaling $25.00. Stop before payment.
+
+```mermaid
+flowchart LR
+  A[One test and sample cart] --> B[Run on selected targets]
+  B --> C[Compare expected and actual totals]
+  C --> D[Replay the failing step]
+```
+
+## Quick start
+
+From the repository root with Node 24.14+ and pnpm 12, start Studio locally. The preview needs internet access and no account or cloud booking.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open [Studio](http://localhost:3000). Compare Huerta Coworking across screen sizes. Open [QA](http://localhost:3000/qa) to explore the **example report**. Its staged recordings illustrate a failure independently of your clicks.
+
+## 30-second demo
+
+| Time | Show | Say |
+| --- | --- | --- |
+| 0–10s | Show Huerta in Studio. | “Here’s the same site at phone and laptop sizes. How would we catch a bug that only shows up after checkout changes?” |
+| 10–20s | Open QA report and choose **Needs review**. | “Here’s a sample run. We expected two prints and $25 after a reload. Let’s find the screen where that changed.” |
+| 20–30s | Open the failed **Reload cart** result and play the clip. | “On the iPhone profile, one print disappeared. The developer can replay that exact step.” |
+
+## What runs where
+
+| Environment | What you can check |
+| --- | --- |
+| Studio in your browser | Compare layouts at different sizes. Each profile uses your current browser engine. |
+| [Local QA tools](docs/qa-tools.md) | Run saved cases with test data, compare results and inspect recordings. Browser emulation changes browser settings. An Android emulator runs a virtual Android system. |
+| Private cloud service | With providers enabled, hand work from Linux to Xcode and run a native app in an iOS simulator. Cloud bookings are off by default and can cost money. |
+| Planned hardware checks | Physical phones require separate testing for hardware features. A simulator screenshot proves only the simulator run. |
+
+## A native handoff you can inspect
+
+In the December 13 Offset run, a Linux worker changed the starting word to **Bruma**. After that machine was released, Xcode built the saved revision. A separate cloud iOS simulator opened it with Bruma intact. The team then saved **Marea** and reopened it after relaunch.
+
+<img src="docs/proof/offset-first.jpg" width="205" alt="Bruma at first launch in the iOS simulator"> <img src="docs/proof/offset-echo.jpg" width="205" alt="Marea in the Echo style"> <img src="docs/proof/offset-persisted.jpg" width="205" alt="Marea recovered after relaunch">
 
 ## View existing sessions
 
@@ -10,9 +53,9 @@ Run `DEVICES_URL=https://devices.mcpbox.dev pnpm devices view "$DEVICES_VIEW_LIN
 
 ## Compare screen sizes
 
-Run `pnpm dev` and open [Studio](http://localhost:3000) or [QA](http://localhost:3000/qa). For a compiled local build, run `pnpm build` followed by `pnpm studio`. Both servers bind to loopback. Studio uses native browser modules and requires an HTTP server.
+For a compiled local build, run `pnpm build` followed by `pnpm studio`. Both servers bind to loopback. Studio uses native browser modules and requires an HTTP server.
 
-Choose among seven browser profiles. Your selection and theme stay in this browser. The demo shop mirrors actions between screens. Embedded sites run independently and may restrict framing. The QA dashboard accepts local JSON and video files. Studio does not book devices or expose the private session endpoints.
+Choose among seven browser profiles. Your selection and theme stay in this browser. Embedded sites run independently and may restrict framing. The QA dashboard accepts local JSON and video files. Studio does not book devices or expose the private session endpoints.
 
 ## Studio workspace
 
@@ -22,26 +65,19 @@ The dashboard manages browser profiles, saved configurations, QA imports and loc
 
 ## Try Offset
 
-[Open the private browser preview](studio/Offset.html) from your checkout. Type a word, bend it, save a print and export a PNG. [Run the SwiftUI handoff](docs/offset.md) through the CLI or MCP. The browser preview works independently of the native build. [See the cloud iPhone screenshots](docs/offset.md#live-proof--december-13-2026).
+[Open the private browser preview](studio/Offset.html) from your checkout. Type a word, bend it, save a print and export a PNG. [Run the SwiftUI handoff](docs/offset.md) through the CLI or MCP. The browser preview works independently of the native build. [See the cloud iPhone simulator screenshots](docs/offset.md#live-proof--december-13-2026).
 
-## Quick start
+## Replay a local handoff
 
-Use Node 24.14+ and pnpm 12. After installation the demo and tests work offline.
+Use synthetic words to compare revoked and retained inbox access. These runs simulate the providers.
 
 ```sh
-pnpm install --frozen-lockfile
 pnpm demo Calandria
 pnpm demo Jacaranda --keep-access
 pnpm check
 ```
 
 Run `pnpm start`, then `pnpm devices handoff Calandria first-run` in a second terminal for the WorkOS-authenticated service with simulated devices. [Setup, provider switches and recovery](docs/service.md) · [Native simulator recording](docs/proof/marker.mp4)
-
-## The first demonstration
-
-A judge picks a word. The agent edits a native app on Linux, saves the change and loses that computer. The owner revokes access to a test inbox. A cloud Mac picks up the same task, builds the app and opens it in an iOS simulator. The word appears. A fresh inbox read fails. Repeat with access retained to show that the inbox still works.
-
-Start with Agent Computer for Linux and Limrun for Xcode and mobile simulation. Test portability with Run Cloud. Use a separate physical-device trial for hardware-dependent apps. Compare Daytona for Windows once access and cost are confirmed.
 
 ## Start here
 

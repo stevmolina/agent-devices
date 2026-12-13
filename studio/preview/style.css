@@ -107,8 +107,12 @@ h1 {
   text-align: center;
   margin: clamp(44px, 8vh, 108px) 12px 20px;
 }
-em {
+h1 em {
+  color: #3556d9;
   font-style: normal;
+}
+.dark h1 em {
+  color: #97b1ff;
 }
 .panel {
   background: var(--solid);

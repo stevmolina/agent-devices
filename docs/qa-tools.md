@@ -39,7 +39,7 @@ Android requires `apkanalyzer` on PATH. Set `ANDROID_SERIAL` and `QA_DISPOSABLE_
 
 ### iPhone simulator
 
-The `ios-simulator` target books a cloud iPhone through Agent Devices, so **it costs money**. You need admin access. Set `launch.ios.url` to open a page in Safari, or `launch.ios.app` with the `url` and `bundleId` of a simulator app archive. Use trusted public HTTPS domains without credentials or IP literals, because the phone cannot reach your computer.
+The `ios-simulator` target books a cloud iPhone simulator through Shiply, so **it costs money**. You need admin access. Set `launch.ios.url` to open a page in Safari, or `launch.ios.app` with the `url` and `bundleId` of a simulator app archive. Use trusted public HTTPS domains without credentials or IP literals, because the phone cannot reach your computer.
 
 ```sh
 export QA_IOS_ALLOW_CHARGES=1 # without it the attempt is blocked and nothing is booked

@@ -1,4 +1,4 @@
-# Agent Devices Cloud
+# Shiply Cloud
 
 Use the Streamable HTTP server at `https://devices.mcpbox.dev/mcp`. Sign in with
 your own WorkOS account. The hosted service uses real provider adapters.
