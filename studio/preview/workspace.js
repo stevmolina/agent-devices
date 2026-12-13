@@ -8,7 +8,7 @@ import {
   endSession,
 } from "./sync.js";
 const cloud =
-  location.pathname === "/dashboard" &&
+  ["/dashboard", "/studio-api/ui/dashboard"].includes(location.pathname) &&
   new URLSearchParams(location.search).get("demo") !== "1";
 const local = location.pathname === "/local";
 import { showMonitors, forgetViewer } from "./monitors.js";
@@ -1215,7 +1215,12 @@ async function boot() {
   if (cloud) {
     try {
       const result = await connect();
-      if (!result) return location.replace("/studio-api/login");
+      if (!result)
+        return location.replace(
+          location.pathname === "/studio-api/ui/dashboard"
+            ? "/studio-api/login?view=live"
+            : "/studio-api/login",
+        );
       if (result.huerta) {
         const { showHuerta } = await import("./huerta.js");
         const style = document.createElement("link");

@@ -1420,3 +1420,41 @@ kbd {
   border-radius: 16px;
   box-shadow: 0 0 0 5px #202329;
 }
+.phonePicker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+  gap: 16px;
+}
+.phoneOption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.phoneOption div {
+  flex: 1 1 150px;
+}
+.phoneArt {
+  display: flex;
+  justify-content: center;
+  width: 44px;
+  height: 84px;
+  border: 3px solid #202936;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #c8f6ee 25%, #41bda8 26%, #116e83 78%);
+}
+.phoneArt.ios {
+  border-radius: 13px;
+  background: linear-gradient(35deg, #21449a, #809dfd 60%, #d4dcff 61%);
+}
+.phoneArt:before {
+  content: "";
+  margin-top: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 6px;
+  background: #202936;
+}
+.phoneArt.ios:before {
+  width: 15px;
+}
