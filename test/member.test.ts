@@ -173,6 +173,20 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
   }
   await deny(bob, "device_acquire", input, "NOT_FOUND");
   const { lease } = await call("device_acquire", input);
+  const viewer = t.mock.method(ops, "view");
+  for (const auth of [token, visitor]) {
+    const response = await realFetch(new URL("/viewer", resource), {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + auth,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ op: "open", role: "control", task, lease }),
+    });
+    assert.equal(response.status, 403);
+  }
+  assert.equal(viewer.mock.callCount(), 0);
+  viewer.mock.restore();
   config.executorOrg = "org_B";
   const moved = await sign("alice", "org_B");
   const fresh = (await rpc(moved, "task_create", { key: "test", goal: "demo" }))

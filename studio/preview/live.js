@@ -1,3 +1,4 @@
+import { interactiveSlots, remoteScreen } from "./remote.js";
 import { get } from "./ui.js";
 export const liveMode = location.pathname === "/live";
 let viewKey;
@@ -7,8 +8,9 @@ export function setupViewer() {
   history.replaceState(null, "", "/live");
   document.title = "Shiply · Sessions";
   document.querySelector("h1").innerHTML = "Device <em>sessions</em>";
-  get("intro").textContent =
-    "Private view · Screens refresh every three seconds. Only linked sessions are shown.";
+  get("intro").textContent = interactiveSlots().length
+    ? "Private view · Take control to pause agent input. Recordings stay in this tab."
+    : "Private view · Screens refresh every three seconds. Only linked sessions are shown.";
   for (const id of ["mode", "bar", "connect"]) get(id).hidden = true;
   document.querySelector("#actions i").hidden = true;
   get("help")
@@ -20,6 +22,8 @@ export function setupViewer() {
   get("help").append(p);
 }
 export function mountScreen(device, view) {
+  if (interactiveSlots().includes(device.model))
+    return remoteScreen(device, view, viewKey);
   device.stopView?.();
   const card = device.card;
   const label = card.querySelector("small");

@@ -663,3 +663,32 @@ test("iPhone automation passes exact arguments and returns validated data", asyn
   video = Buffer.from("not a video");
   await assert.rejects(act(lease, { type: "record", state: "stop" }));
 });
+
+test("Mac and Android viewer input stays pinned to its existing Limrun instance", async () => {
+  for (const kind of ["vm", "emulator"]) {
+    const lease = await stub().book(kind);
+    const s = stub(async (args) => {
+      assert.equal(
+        flag(args, "--id"),
+        kind === "vm" ? "macos_one" : "android_one",
+      );
+      return response({ exitCode: 0 });
+    });
+    const act = s.provider.act.bind(s.provider, lease);
+    await act({ type: "drag", x: 1, y: 2, endX: 3, endY: 4, duration: 150 });
+    await act({ type: "type", text: "--help" });
+    await act({ type: "press-key", key: "enter" });
+    await act({ type: "scroll", x: 1, y: 2, amount: 150, direction: "down" });
+    assert.deepEqual(
+      s.calls.map((a) => a[1]),
+      [kind === "vm" ? "drag" : "adb-shell", "type", "press-key", "scroll"],
+    );
+    assert.deepEqual(s.calls[1].slice(-2), ["--", "--help"]);
+    assert.deepEqual(
+      s.calls[0].slice(-6),
+      kind === "vm"
+        ? ["--from", "1,2", "--to", "3,4", "--duration", "150"]
+        : ["swipe", "1", "2", "3", "4", "150"],
+    );
+  }
+});

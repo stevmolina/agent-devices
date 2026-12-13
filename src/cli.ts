@@ -134,6 +134,20 @@ async function main() {
     const { origin, key, watchCode } = await serveViewer(
       JSON.parse(body),
       call,
+      async (input) => {
+        const response = await fetch(new URL("/viewer", base), {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            authorization: "Bearer " + token,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(input),
+        });
+        requireThat(response.ok, response.status === 409 ? "BUSY" : "DENIED");
+        return response.json();
+      },
     );
     console.error(
       "Private viewer (do not share). Ctrl+C stops viewing only.\n" +
