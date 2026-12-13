@@ -65,7 +65,7 @@ The Limrun adapter also implements Android and Mac installation. Public installs
 
 ## Add an adapter
 
-Implement [Provider](../src/provider.ts), register the constructor in [startup](../src/start.ts) and configure `DEVICES_ROUTES` as a JSON object, for example `{"linux.vm":"agent-computer","ios.simulator":"limrun"}`. A configured route fails closed. Otherwise the first compatible registered provider wins. Each live adapter supplies a stable credential fingerprint, calls dispatch immediately before creation, returns a private handle, and verifies deletion in the original account. Use the shared [adapter tests](../test/providers.test.ts) with a stubbed transport. Callers do not need vendor SDKs or provider-specific commands.
+Implement [Provider](../src/provider.ts), register the constructor in [startup](../src/start.ts) and configure `DEVICES_ROUTES` as a JSON object, for example `{"linux.vm":"agent-computer","ios.simulator":"limrun"}`. A configured route fails closed. Otherwise the [device planner](routing.md) compares eligible offers by estimated total cost. Each live adapter supplies a stable credential fingerprint, calls dispatch immediately before creation, returns a private handle, and verifies deletion in the original account. Use the shared [adapter tests](../test/providers.test.ts) with a stubbed transport. Callers do not need vendor SDKs or provider-specific commands.
 
 ## Native proof without cloud bookings
 

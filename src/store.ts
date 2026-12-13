@@ -5,6 +5,12 @@ import { join } from "node:path";
 import { requireThat, type Target } from "./provider.js";
 export const digest = (data: Buffer | string) =>
   createHash("sha256").update(data).digest("hex");
+export type LeaseAlias = {
+  key: string;
+  fingerprint: string;
+  quoteId: string;
+  requestedQuoteId?: string;
+};
 export type Lease = {
   id: string;
   key: string;
@@ -15,6 +21,15 @@ export type Lease = {
   remote?: string;
   allocation: string;
   accountTag?: string;
+  privateOwner?: string;
+  aliases?: LeaseAlias[];
+  quoteId?: string;
+  requestedQuoteId?: string;
+  estimatedCents?: number | null;
+  reservationCents?: number | null;
+  actualCents?: number;
+  lastActivityAt?: number;
+  recording?: boolean;
   state:
     | "checking"
     | "unbooked"
@@ -46,6 +61,7 @@ export type Task = {
 };
 export class Store {
   private db: DatabaseSync;
+  readonly busy = new Set<string>();
   constructor(dir: string) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);

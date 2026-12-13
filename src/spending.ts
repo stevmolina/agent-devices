@@ -1,5 +1,11 @@
 import { type Budget } from "./budget.js";
-import { Fault, type Provider, requireThat, type Target } from "./provider.js";
+import {
+  normalizedModel,
+  type Provider,
+  requireThat,
+  type Target,
+} from "./provider.js";
+import { defaultRate, quotePrice, rateKey, type Rate } from "./routing.js";
 
 // USD cents. Reserve for the whole provider lifetime, not elapsed client time.
 // See docs/deploy.md for the pricing sources, CLI version and assumptions.
@@ -12,28 +18,102 @@ export function reserveCents(
     Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= 15,
     "UNKNOWN_PRICE",
   );
-  const route = provider + "/" + target.os + "/" + target.kind;
-  // The standard 2 vCPU / 8 GiB Linux machine has a 55 minute provider deadline.
-  if (route === "agent-computer/linux/vm") return 25;
-  // Allow one rounding minute and two possible SDK retries on creation.
-  const attempts = 3;
-  if (route === "limrun/ios/simulator" || route === "limrun/macos/sandbox")
-    return attempts * 12 * (minutes + 1);
-  if (route === "limrun/android/emulator") return attempts * 6 * (minutes + 1);
-  throw new Fault("UNKNOWN_PRICE");
+  const { reservationCents } = quotePrice({ id: provider }, target, minutes);
+  requireThat(reservationCents !== null, "UNKNOWN_PRICE");
+  return reservationCents;
+}
+
+export function withRouting(
+  provider: Provider,
+  rates: Record<string, Rate> = {},
+): Provider {
+  const observations = new Map<
+    string,
+    { runs: number; successes: number; startupMs: number }
+  >();
+  function key(target: Target) {
+    const base = rateKey(provider.id, target);
+    const model = normalizedModel(target);
+    return model ? `${base}/${model}` : base;
+  }
+  return {
+    ...provider,
+    rate(target) {
+      return (
+        rates[key(target)] ??
+        rates[rateKey(provider.id, target)] ??
+        (provider.rate
+          ? provider.rate(target)
+          : defaultRate(provider.id, target))
+      );
+    },
+    observe(target, startupMs, success) {
+      provider.observe?.(target, startupMs, success);
+      if (!Number.isFinite(startupMs) || startupMs < 0) return;
+      const id = key(target);
+      const previous = observations.get(id) ?? {
+        runs: 0,
+        successes: 0,
+        startupMs: 0,
+      };
+      previous.runs++;
+      if (success) {
+        previous.successes++;
+        previous.startupMs +=
+          (startupMs - previous.startupMs) / previous.successes;
+      }
+      observations.set(id, previous);
+    },
+    metrics(target) {
+      const observed = observations.get(key(target));
+      const supplied = provider.metrics?.(target);
+      if (!observed) return supplied ?? {};
+      return {
+        startupMs: observed.successes
+          ? observed.startupMs
+          : supplied?.startupMs,
+        reliability: observed.successes / observed.runs,
+      };
+    },
+  };
 }
 
 export function metered(provider: Provider, budget: Budget): Provider {
   return {
     ...provider,
+    metered: true,
+    budgetRemainingCents() {
+      const { daily, monthly } = budget.status();
+      return Math.min(daily.remainingCents, monthly.remainingCents);
+    },
+    noteBudgetDenial(allocation, cents) {
+      budget.reserve(allocation, cents, true);
+    },
     async acquire(input) {
-      const cents = reserveCents(provider.id, input.target, input.minutes);
       requireThat(provider.accountTag && input.dispatch, "UNMETERED_PROVIDER");
+      requireThat(
+        Number.isSafeInteger(input.minutes) &&
+          input.minutes >= 1 &&
+          input.minutes <= 15,
+        "UNKNOWN_PRICE",
+      );
       // Only the two reviewed live adapters support the synchronous pre-create hook.
       return provider.acquire({
         ...input,
         dispatch: () => {
-          budget.reserve(input.key, cents);
+          input.validateDispatch?.();
+          const { reservationCents } = quotePrice(
+            { ...provider, metered: true },
+            input.target,
+            input.minutes,
+          );
+          requireThat(reservationCents !== null, "UNKNOWN_PRICE");
+          const cents = input.reservationCents ?? reservationCents;
+          requireThat(
+            Number.isSafeInteger(cents) && cents >= reservationCents,
+            "ROUTE_CHANGED",
+          );
+          if (cents > 0) budget.reserve(input.key, cents);
           input.dispatch!();
         },
       });
