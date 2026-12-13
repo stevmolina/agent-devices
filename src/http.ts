@@ -43,6 +43,7 @@ export function http(
     allowBookings?: boolean;
     budget?: Pick<Budget, "status">;
     revision?: string;
+    google?: ReturnType<typeof import("./google.js").googlePipes>;
   },
 ) {
   const app = express();
@@ -156,6 +157,32 @@ export function http(
     next();
   });
   app.use(express.json({ limit: "256kb" }));
+  if (config.google && config.allowedOwner) {
+    const google = config.google;
+    app.post("/api/v1/google/:action", async (req, res) => {
+      const caller: Caller = res.locals.caller;
+      if (caller.subject !== config.allowedOwner || caller.role === "team") {
+        res.sendStatus(403);
+        return;
+      }
+      const action = req.params.action;
+      if (
+        (action !== "connect" && action !== "check") ||
+        !req.is("application/json") ||
+        !req.body ||
+        Array.isArray(req.body) ||
+        Object.keys(req.body).length
+      ) {
+        res.sendStatus(400);
+        return;
+      }
+      try {
+        res.json(await google[action](caller.subject));
+      } catch {
+        res.status(502).json({ error: "GOOGLE_UNAVAILABLE" });
+      }
+    });
+  }
   app.post("/api/v1/:operation", async (req, res) => {
     try {
       res.json(
