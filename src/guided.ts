@@ -26,6 +26,14 @@ const step = z.discriminatedUnion("type", [
     include: z.array(path).min(1).max(7),
   }),
   z.strictObject({ type: z.literal("tap"), x: coordinate, y: coordinate }),
+  z.strictObject({
+    type: z.literal("type"),
+    text: z.string().min(1).max(2000),
+  }),
+  z.strictObject({
+    type: z.literal("record"),
+    state: z.enum(["start", "stop"]),
+  }),
   z.strictObject({ type: z.literal("inspect") }),
   z.strictObject({ type: z.literal("screen") }),
 ]);
@@ -38,12 +46,21 @@ export const guidedSchema = z
     kind,
     model: model.optional(),
     minutes: z.int().min(1).max(15).default(5),
+    maxCents: z.int().nonnegative().optional(),
     allowCharges: z.boolean().default(false),
     steps: z.array(step).min(1).max(8),
   })
   .refine(validTargetModel, { message: "Incompatible model", path: ["model"] })
   .refine(
     ({ steps }) => {
+      const recordings = steps.filter((s) => s.type === "record");
+      if (
+        recordings.length &&
+        (recordings.length !== 2 ||
+          recordings[0].state !== "start" ||
+          recordings[1].state !== "stop")
+      )
+        return false;
       const written = new Set<string>();
       return steps.every((s, i) => {
         if (s.type === "write") written.add(s.path);
@@ -57,7 +74,8 @@ export const guidedSchema = z
       });
     },
     {
-      message: "Read only files written here and checkpoint them last",
+      message:
+        "Pair record start and stop once. Read only files written here and checkpoint them last",
       path: ["steps"],
     },
   );
@@ -84,6 +102,8 @@ const capability: Record<Step["type"], Capability> = {
   inspect: "inspect",
   screen: "screen",
   tap: "tap",
+  type: "input",
+  record: "record",
 };
 
 // One coordinator owns the store. Operations locks individual calls only.
@@ -122,10 +142,23 @@ async function release(call: Call, task: string, lease: string) {
 export async function guided(call: Call, input: Input) {
   const { os, kind, model, key, minutes, goal, steps } = input;
   const capabilities = [...new Set(steps.map((s) => capability[s.type]))];
-  const target = { os, kind, model, capabilities };
+  const target = {
+    os,
+    kind,
+    model,
+    capabilities,
+    minutes,
+    maxCents: input.maxCents,
+  };
   const { offers } = await call("device_plan", target);
   const selected =
     Array.isArray(offers) && offers.find((o) => o.reason === null);
+  if (!selected && Array.isArray(offers)) {
+    if (offers.some((o) => o.reason === "shared spending limit"))
+      throw new Fault("SPENDING_LIMIT_REACHED");
+    if (offers.some((o) => o.reason === "reservation exceeds your cost limit"))
+      throw new Fault("MAX_COST_EXCEEDED");
+  }
   requireThat(
     selected && typeof selected.provider === "string",
     "UNSUPPORTED_TARGET",
@@ -155,7 +188,7 @@ export async function guided(call: Call, input: Input) {
       ...target,
       task,
       key,
-      minutes,
+      quoteId: selected.quoteId,
       expectedProvider: provider,
     });
     const { lease } = booked;
@@ -185,7 +218,11 @@ export async function guided(call: Call, input: Input) {
             lease,
             action,
           });
-          if (type === "screen" || type === "read")
+          if (
+            type === "screen" ||
+            type === "read" ||
+            (type === "record" && action.state === "stop")
+          )
             requireThat(typeof base64 === "string" && base64.length, "NO_DATA");
           results.push({ type, text, base64 });
         }

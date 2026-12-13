@@ -264,13 +264,58 @@ test("signed member MCP flow, organization isolation, cleanup and spending", asy
   await deny(bob, "artifact_read", read, "NOT_FOUND");
   assert.equal(creates, 3);
   assert.equal(destroys, 3);
+  const run = {
+    goal: "Save a note",
+    key: "save",
+    os: "linux",
+    kind: "vm",
+    minutes: 1,
+    maxCents: 25,
+    allowCharges: true,
+    steps: [
+      { type: "write", path: "note.txt", text: "Tide" },
+      { type: "checkpoint", include: ["note.txt"] },
+    ],
+  };
+  assert(tools.includes("task_run"));
+  await deny(visitor, "task_run", run, "TEAM_ACCESS_RESTRICTED");
+  await deny(
+    token,
+    "task_run",
+    { ...run, allowCharges: false },
+    "CHARGES_NOT_ALLOWED",
+  );
+  await deny(token, "task_run", { ...run, maxCents: 24 }, "MAX_COST_EXCEEDED");
+  const before = budget.status().daily.reservedCents;
+  const guided = await call("task_run", run);
+  assert.equal(guided.state, "completed");
+  assert.equal(guided.release.state, "released");
+  assert.equal(guided.results[1].revision, 1);
+  const retry = await rpc(token, "task_run", run);
+  assert(retry.isError);
+  assert.equal(retry.structuredContent.state, "not_replayed");
+  assert.equal(budget.status().daily.reservedCents - before, 25);
+  const note = { task: guided.task, revision: 1, name: "note.txt" };
+  await deny(bob, "artifact_read", note, "NOT_FOUND");
+  assert.equal(
+    (await call("artifact_read", note)).base64,
+    Buffer.from("Tide").toString("base64"),
+  );
   const book = { ...input, task: other.task };
   delete config.budget;
+  await deny(token, "task_run", run, "BOOKINGS_DISABLED");
   await deny(token, "device_acquire", book, "BOOKINGS_DISABLED");
   config.budget = budget;
   budget.reserve("fill", budget.status().daily.remainingCents);
   await deny(token, "device_acquire", book, "SPENDING_LIMIT_REACHED");
-  assert.equal(creates, 3);
+  await deny(
+    token,
+    "task_run",
+    { ...run, key: "blocked" },
+    "SPENDING_LIMIT_REACHED",
+  );
+  assert.equal(creates, 4);
+  assert.equal(destroys, 4);
   assert.equal(db.active().length, 0);
   assert(events.some((e) => e.outcome === "SPENDING_LIMIT_REACHED"));
   assert(!JSON.stringify(events).includes("Tide"));

@@ -868,3 +868,132 @@ test("Android stops only its own recording after restart and returns bounded MP4
   await assert.rejects(record("stop"), /recording too large/);
   for (const home of s.homes) assert(!existsSync(home));
 });
+
+test("guided CLI and MCP replay focused typing and return the MP4 from the same lease", async (t) => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const { tmpdir } = await import("node:os");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const { http } = await import("../src/http.js");
+  const { Store } = await import("../src/store.js");
+  const { Operations } = await import("../src/operations.js");
+  const video = await readFile("docs/proof/limrun-models.mp4");
+  const driver = stub();
+  let typed = 0,
+    recording: string | undefined;
+  const provider = await installedLimrun(
+    secret,
+    androidRunner(async (args, options) => {
+      const ack = { ok: true, instanceId: "android_one" };
+      if (args[1] === "type") {
+        assert(recording);
+        assert.deepEqual(args.slice(-3), ["--focused", "--", "Tide"]);
+        typed++;
+        return response({
+          ...ack,
+          textLength: 4,
+          target: { selector: { focused: true } },
+        });
+      }
+      if (args[1] === "record") {
+        if (args.includes("start")) {
+          recording = args.at(-1);
+          return response({
+            ...ack,
+            recordingId: recording,
+            recording: true,
+            persist: false,
+          });
+        }
+        assert.equal(args.at(-3), recording);
+        recording = undefined;
+        const localPath = flag(args, "--output");
+        await writeFile(localPath, video);
+        return response({
+          ...ack,
+          recording: false,
+          uploaded: false,
+          localPath,
+        });
+      }
+      const result = await driver.run(args, options);
+      if (args[1] === "delete") driver.status("");
+      return result;
+    }),
+  );
+  const dir = await mkdtemp(join(tmpdir(), "android-guided-"));
+  const db = new Store(dir),
+    server = createServer();
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    db.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+  assert(addr && typeof addr === "object");
+  const base = "http://127.0.0.1:" + addr.port;
+  const registry = new Registry([provider]);
+  server.on(
+    "request",
+    http(new Operations(db, () => registry), {
+      resource: base + "/mcp",
+      issuer: "https://test.invalid",
+      verify: async () => "fixture",
+    }),
+  );
+  const input = {
+    goal: "Enter Tide",
+    key: "clip",
+    os: "android",
+    kind: "emulator",
+    allowCharges: true,
+    minutes: 1,
+    maxCents: 36,
+    steps: [
+      { type: "record", state: "start" },
+      { type: "type", text: "Tide" },
+      { type: "record", state: "stop" },
+    ],
+  };
+  const cli = await promisify(execFile)(
+    process.execPath,
+    ["--import", "tsx", "src/cli.ts", "task_run", JSON.stringify(input)],
+    { env: { ...process.env, DEVICES_URL: base, DEVICES_TOKEN: "fixture" } },
+  );
+  const res = await fetch(base + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer fixture",
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      method: "tools/call",
+      id: 1,
+      params: { name: "task_run", arguments: { ...input, key: "replay" } },
+    }),
+  });
+  const { result } = await res.json();
+  assert(
+    !result.isError,
+    JSON.stringify(result.content?.[0]?.text).slice(0, 100),
+  );
+  for (const run of [JSON.parse(cli.stdout), result.structuredContent]) {
+    assert.equal(run.state, "completed");
+    assert.equal(run.release.state, "released");
+    assert.deepEqual(Buffer.from(run.results[2].base64, "base64"), video);
+  }
+  assert.equal(typed, 2);
+  assert.equal(db.active().length, 0);
+  console.log(
+    "Android CLI + MCP replay •",
+    video.length,
+    "MP4 bytes matched • 2 releases • no open leases",
+  );
+});

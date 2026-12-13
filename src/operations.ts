@@ -244,6 +244,7 @@ export class Operations {
     name: K,
     raw: unknown,
     member?: { budget?: object },
+    freshOnly = false,
   ) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
     const input = schemas[name].safeParse(raw);
@@ -251,6 +252,7 @@ export class Operations {
     const args = { ...input.data, operation: name } as {
       [K in Command]: Inputs[K] & { operation: K };
     }[Command];
+    requireThat(args.operation !== "task_run", "INVALID_OPERATION");
     if ("goal" in args) {
       const previous = this.db.find(owner, args.key);
       if (previous) {
@@ -305,6 +307,13 @@ export class Operations {
       return { base64: data.toString("base64"), sha256: digest(data) };
     }
     return this.lock(t, async () => {
+      // A manual booking can race the runner's status read. Never adopt, act
+      // on or release that lease, including via the router's reuse path.
+      if (freshOnly)
+        requireThat(
+          !t.leases.length && t.revision === 0,
+          "TASK_ALREADY_STARTED",
+        );
       if (
         args.operation === "device_acquire" ||
         args.operation === "task_resume"
