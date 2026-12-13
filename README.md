@@ -31,6 +31,7 @@ Start with Agent Computer for Linux and Limrun for Xcode and mobile simulation. 
 
 | Question | Document |
 | --- | --- |
+| Who owns infrastructure, QA and UX? | [Team responsibilities and handoffs](docs/ownership.md) · [Release checks](docs/product-spec.md) |
 | Who else does this, and what would prove the idea useful? | [Competitors and comparisons](docs/market.md) |
 | Which provider can actually run the task, at what cost? | [Device options, limitations and price examples](docs/providers.md) |
 | How do agent accounts, personal WhatsApp, numbers and passwords work? | [Access and identity](docs/access.md) |
