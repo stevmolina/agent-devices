@@ -1,0 +1,11 @@
+{
+  "id": "t3code",
+  "name": "T3 Code",
+  "revision": "cf3804b24220e0d3bbc6c459cce79d16c2eeddef",
+  "launch": {
+    "web": {
+      "url": "http://127.0.0.1:43871/",
+      "start": { "argv": ["node", "examples/qa/t3code/serve.mjs"] }
+    }
+  }
+}
