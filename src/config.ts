@@ -47,7 +47,9 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
       "Set DEVICES_OWNER to the WorkOS subject that owns these provider keys",
     );
     requireThat(
-      env.COMPUTER_API_KEY?.trim() || env.LIM_API_KEY?.trim(),
+      env.COMPUTER_API_KEY?.trim() ||
+        env.LIM_API_KEY?.trim() ||
+        env.DEVICES_PRIVATE_RUNNERS,
       "No provider credentials",
     );
   }

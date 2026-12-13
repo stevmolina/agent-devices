@@ -12,3 +12,7 @@ artifacts/
 dist/
 .devices/
 *.sqlite*
+.venv/
+
+__pycache__/
+.ruff_cache/

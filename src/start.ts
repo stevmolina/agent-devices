@@ -1,3 +1,4 @@
+import { privateFleet } from "./private.js";
 import { z } from "zod";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -50,7 +51,25 @@ async function main() {
   requireThat(issuer, "Set WORKOS_ISSUER to your AuthKit issuer");
   const verify = await workOS(issuer, resource);
   const providers: Provider[] = [];
-  if (live) {
+  const db = new Store(
+    resolve(dataDir, live ? "live" : "fixture", digest(issuer)),
+  );
+  const fleet = env.DEVICES_PRIVATE_RUNNERS
+    ? privateFleet(env.DEVICES_PRIVATE_RUNNERS, db)
+    : undefined;
+  if (fleet) {
+    requireThat(
+      live &&
+        owner &&
+        !publicAccess &&
+        !teamEmails.size &&
+        !adminEmails.size &&
+        !env.LIM_API_KEY &&
+        !env.COMPUTER_API_KEY,
+      "PRIVATE_ONLY",
+    );
+    providers.push(fleet.provider);
+  } else if (live) {
     if (env.COMPUTER_API_KEY) providers.push(computer(env.COMPUTER_API_KEY));
     if (env.LIM_API_KEY) providers.push(await installedLimrun(env.LIM_API_KEY));
   } else providers.push(offline());
@@ -58,7 +77,7 @@ async function main() {
   // of an existing admin's lease or strand an undelivered notice.
   const file = resolve(dataDir, "spending.sqlite");
   const budget =
-    live && (publicAccess || adminEmails.size > 0 || existsSync(file))
+    live && !fleet && (publicAccess || adminEmails.size > 0 || existsSync(file))
       ? new Budget(file)
       : undefined;
   const webhook = env.DEVICES_SPENDING_WEBHOOK;
@@ -73,9 +92,7 @@ async function main() {
       .record(z.string(), z.string().min(1))
       .parse(JSON.parse(env.DEVICES_ROUTES ?? "{}")),
   );
-  const db = new Store(
-    resolve(dataDir, live ? "live" : "fixture", digest(issuer)),
-  );
+
   const ops = new Operations(
     db,
     (subject) => {
@@ -94,6 +111,7 @@ async function main() {
     registry,
   );
   const app = http(ops, {
+    fleet,
     budget,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),

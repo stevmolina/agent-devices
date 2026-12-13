@@ -1,3 +1,27 @@
+import { z } from "zod";
+const base = { task: z.uuid(), lease: z.uuid() };
+const linked = { ...base, session: z.uuid() };
+const viewRequest = z.discriminatedUnion("op", [
+  z.strictObject({
+    ...base,
+    op: z.literal("open"),
+    role: z.enum(["watch", "control"]),
+  }),
+  z.strictObject({ ...linked, op: z.enum(["beat", "frame", "close", "take"]) }),
+  z.strictObject({
+    ...linked,
+    op: z.literal("offer"),
+    sdp: z.string().max(32000),
+  }),
+  z.strictObject({ ...linked, op: z.literal("resume"), epoch: z.uuid() }),
+  z.strictObject({
+    ...linked,
+    op: z.literal("input"),
+    epoch: z.uuid(),
+    ticket: z.uuid(),
+    action: z.unknown(),
+  }),
+]);
 import { randomUUID } from "node:crypto";
 import { studio, studioFiles, readStudio, studioId } from "./studio.js";
 import { appId, marker, readMarker } from "./marker.js";
@@ -58,6 +82,121 @@ function validateSource(name: string, data: Buffer | undefined) {
   return data;
 }
 export class Operations {
+  private viewers = new Map<
+    string,
+    {
+      owner: string;
+      allocation: string;
+      lease: string;
+      expires: number;
+      control: boolean;
+      epoch?: string;
+    }
+  >();
+  private prune() {
+    for (const [id, s] of this.viewers)
+      if (s.expires <= Date.now()) this.viewers.delete(id);
+  }
+  private controller(lease: string) {
+    this.prune();
+    return [...this.viewers.values()].find((s) => s.lease === lease && s.epoch);
+  }
+  activePeers() {
+    this.prune();
+    return new Map([...this.viewers].map(([id, s]) => [id, s.allocation]));
+  }
+  async view(owner: string, canControl: boolean, raw: unknown) {
+    const q = viewRequest.parse(raw);
+    const t = this.db.get(owner, q.task);
+    const l = current(t, q.lease);
+    const p = this.boundProvider(t, l);
+    requireThat(
+      ["macos", "android"].includes(l.target.os) &&
+        l.target.capabilities.includes("screen"),
+      "NO_SCREEN",
+    );
+    this.prune();
+    if (q.op === "open") {
+      requireThat(this.viewers.size < 64, "BUSY");
+      const session = randomUUID();
+      const control =
+        canControl &&
+        q.role === "control" &&
+        l.target.capabilities.includes("tap");
+      this.viewers.set(session, {
+        owner,
+        allocation: l.allocation,
+        lease: l.id,
+        expires: Math.min(Date.now() + 12000, l.until),
+        control,
+      });
+      return {
+        session,
+        control,
+        until: l.until,
+        target: l.target,
+        provider: p.id,
+        rtc: !!p.connect,
+      };
+    }
+    const s = this.viewers.get(q.session);
+    requireThat(
+      s && s.owner === owner && s.lease === l.id && (!s.control || canControl),
+      "DENIED",
+    );
+    if (q.op === "close") {
+      this.viewers.delete(q.session);
+      return {};
+    }
+    if (q.op === "beat") {
+      s.expires = Math.min(l.until, Date.now() + 12000);
+      return { held: !!this.controller(l.id), mine: !!s.epoch };
+    }
+    if (q.op === "offer") {
+      requireThat(p.connect, "UNSUPPORTED_TARGET");
+      const answer = await p.connect(ready(l), q.session, q.sdp);
+      ready(current(this.db.get(owner, t.id), l.id));
+      requireThat(this.activePeers().has(q.session), "DENIED");
+      return { answer };
+    }
+    if (q.op === "frame") {
+      requireThat(!p.connect, "UNSUPPORTED_TARGET");
+      const { data } = await this.act(t, l, { type: "screen" });
+      current(this.db.get(owner, t.id), l.id);
+      requireThat(data && this.activePeers().has(q.session), "DENIED");
+      return { image: data.toString("base64") };
+    }
+    requireThat(s.control, "DENIED");
+    return this.lock(t, async () => {
+      if (q.op === "take") {
+        requireThat(!this.controller(l.id), "BUSY");
+        s.epoch = randomUUID();
+        return { epoch: s.epoch };
+      }
+      requireThat("epoch" in q && q.epoch === s.epoch && s.epoch, "DENIED");
+      if (q.op === "resume") {
+        delete s.epoch;
+        return {};
+      }
+      requireThat(q.op === "input", "DENIED");
+      const { action } = schemas.device_act.parse({
+        task: t.id,
+        lease: l.id,
+        action: q.action,
+      });
+      requireThat(
+        action.type === "tap" ||
+          action.type === "drag" ||
+          action.type === "scroll" ||
+          action.type === "type" ||
+          action.type === "press-key",
+        "DENIED",
+      );
+      if (p.interact) await p.interact(ready(l), q.session, q.ticket, action);
+      else await this.act(t, l, action);
+      return {};
+    });
+  }
   private busy = new Set<string>();
   constructor(
     private db: Store,
@@ -108,6 +247,7 @@ export class Operations {
         return this.release(t, l);
       }
       const l = current(t, args.lease);
+      requireThat(!this.controller(l.id), "HUMAN_CONTROL");
       if ("action" in args) {
         const a = args.action;
         if (a.type === "poster-png") {
@@ -252,6 +392,10 @@ export class Operations {
       !input.expectedProvider || input.expectedProvider === provider,
       "ROUTE_CHANGED",
     );
+    requireThat(
+      provider !== "private" || input.expectedProvider === "private",
+      "PRIVATE_ONLY",
+    );
     const adapter = registry.get(provider);
     const l: Lease = {
       id: randomUUID(),
@@ -357,6 +501,8 @@ export class Operations {
   }
   private async release(t: Task, l: Lease) {
     if (closed(l)) return receipt(l);
+    for (const [id, s] of this.viewers)
+      if (s.lease === l.id) this.viewers.delete(id);
     if (l.state === "checking") {
       l.state = "unbooked";
       this.db.save(t);

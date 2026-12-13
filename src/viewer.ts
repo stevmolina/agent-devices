@@ -21,6 +21,7 @@ const dimension = z.int().positive().max(16000);
 const binding = z.strictObject({
   task: z.uuid(),
   lease: z.uuid(),
+  role: z.enum(["watch", "control"]).optional(),
   touch: z.tuple([dimension, dimension]).optional(),
 });
 const bindings = z.partialRecord(
@@ -77,7 +78,8 @@ export function linkedScreens(raw: unknown, call: Call) {
       "WRONG_TARGET",
     );
     requireThat(capabilities.includes("screen"), "NO_SCREEN");
-    const control = !!touch && capabilities.includes("tap");
+    const control =
+      !links[key]!.role && !!touch && capabilities.includes("tap");
     if (tap) {
       requireThat(control && touch, "READ_ONLY");
       await call("device_act", {
@@ -112,7 +114,18 @@ export function linkedScreens(raw: unknown, call: Call) {
     };
   };
 }
-export async function serveViewer(raw: unknown, call: Call) {
+export async function serveViewer(
+  raw: unknown,
+  call: Call,
+  remote?: (body: object) => Promise<any>,
+) {
+  const links = bindings.parse(raw);
+  const interactive = Object.entries(links)
+    .filter(
+      ([slot, l]) => l.role && ["mac", "pixel", "galaxy", "tab"].includes(slot),
+    )
+    .map(([slot]) => slot);
+  const sessions = new Map<string, string>();
   const read = linkedScreens(raw, call);
   const app = express();
   const key = randomBytes(32).toString("hex");
@@ -122,7 +135,7 @@ export async function serveViewer(raw: unknown, call: Call) {
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
       "Content-Security-Policy":
-        "default-src 'self'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'",
+        "default-src 'self'; frame-ancestors 'none'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'",
       "X-Content-Type-Options": "nosniff",
     });
     if ("http://" + req.headers.host !== origin)
@@ -136,14 +149,55 @@ export async function serveViewer(raw: unknown, call: Call) {
     res.send(
       page.replace(
         "<head>",
-        '<head><meta name="slots" content="' + names + '">',
+        '<head><meta name="slots" content="' +
+          names +
+          '"><meta name="interactive" content="' +
+          interactive.join(",") +
+          '">',
       ),
     ),
   );
+  app.post("/remote", express.json({ limit: "48kb" }), async (req, res) => {
+    if (
+      req.headers.origin !== origin ||
+      req.get("x-view-key") !== key ||
+      !remote
+    )
+      return void res.sendStatus(403);
+    try {
+      const { slot, ...input } = req.body;
+      requireThat(interactive.includes(slot), "DENIED");
+      const { task, lease, role } = links[slot as keyof typeof slots]!;
+      if (input.op === "open") {
+        const result = await remote({ task, lease, role, op: "open" });
+        const [os, , profile] = slots[slot as keyof typeof slots];
+        requireThat(
+          result.target.os === os &&
+            (os !== "android" || (result.target.model ?? "phone") === profile),
+          "WRONG_TARGET",
+        );
+        sessions.set(result.session, slot);
+        res.json(result);
+      } else {
+        requireThat(sessions.get(input.session) === slot, "DENIED");
+        requireThat(
+          role === "control" ||
+            ["beat", "close", "frame", "offer"].includes(input.op),
+          "DENIED",
+        );
+        const result = await remote({ ...input, task, lease });
+        if (input.op === "close") sessions.delete(input.session);
+        res.json(result);
+      }
+    } catch (e) {
+      res.sendStatus(e instanceof Error && e.message === "BUSY" ? 409 : 403);
+    }
+  });
   app.post("/frame", express.json({ limit: "1kb" }), async (req, res) => {
     if (req.headers.origin !== origin || req.get("x-view-key") !== key)
       return void res.sendStatus(403);
     try {
+      requireThat(!interactive.includes(req.body.slot), "DENIED");
       res.json(await read(req.body));
     } catch (error) {
       const message = error instanceof Error ? error.message : "";

@@ -896,3 +896,43 @@ dialog p {
   color: #c4cde0;
   font-size: clamp(10px, 6cqw, 15px);
 }
+.remote-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 10px auto;
+}
+.remote-tools button,
+dialog button {
+  border: 1px solid #ccd4df;
+  background: white;
+  border-radius: 20px;
+  padding: 8px 14px;
+  font: 600 13px system-ui;
+  color: #162338;
+  cursor: pointer;
+}
+.remote-tools button:first-child {
+  background: #203e86;
+  color: white;
+}
+.remote-tools button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+dialog:has(video) {
+  border: 0;
+  border-radius: 18px;
+  padding: 14px;
+  text-align: center;
+}
+dialog video {
+  display: block;
+  max-width: 80vw;
+  max-height: 70vh;
+  margin-bottom: 12px;
+}
+dialog::backdrop {
+  background: #101b33ab;
+}
