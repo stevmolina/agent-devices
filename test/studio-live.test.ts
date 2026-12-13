@@ -174,12 +174,19 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   t.after(() => browser.close());
   const page = await browser.newPage({ baseURL: base });
   page.setDefaultTimeout(8000);
-  const start = await page.request.get("/studio-api/login", {
+  const start = await page.request.get("/studio-api/login?view=live", {
     maxRedirects: 0,
   });
   const state = new URL(start.headers().location).searchParams.get("state");
-  await page.request.get("/studio-api/callback?code=alice&state=" + state);
-  await page.goto("/dashboard#live");
+  const callback = await page.request.get(
+    "/studio-api/callback?code=alice&state=" + state,
+    { maxRedirects: 0 },
+  );
+  assert.equal(
+    callback.headers().location,
+    base + "/studio-api/ui/dashboard#live",
+  );
+  await page.goto("/studio-api/ui/dashboard#live");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await click("Launch iPhone simulator");

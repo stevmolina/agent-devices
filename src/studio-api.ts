@@ -1,3 +1,4 @@
+import { studioAssets, studioRoot } from "./studio-web.js";
 import { huertaFeed } from "./huerta.js";
 import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
 import type { Store } from "./store.js";
@@ -57,8 +58,21 @@ export function studioApi(
       return res.sendStatus(403);
     next();
   });
-  router.get("/login", (_req, res) => {
-    const verifier = nonce();
+  // Keep a dashboard bundled with this API revision behind the existing Studio rewrite.
+  // Only public UI files live here. Session and device requests still use the guarded routes.
+  router.use("/ui", (_req, res, next) => {
+    res.set(
+      "Content-Security-Policy",
+      "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'",
+    );
+    next();
+  });
+  router.get("/ui/dashboard", (_req, res) =>
+    res.sendFile("report.html", { root: studioRoot }),
+  );
+  router.use("/ui", studioAssets(false));
+  router.get("/login", (req, res) => {
+    const verifier = (req.query.view === "live" ? "live." : "") + nonce();
     res.cookie(flow, verifier, { ...options, maxAge: 600000 });
     res.redirect(
       "https://api.workos.com/user_management/authorize?" +
@@ -98,7 +112,13 @@ export function studioApi(
       ...options,
       maxAge: identity.expires - Date.now(),
     });
-    res.redirect(303, origin + "/dashboard");
+    res.redirect(
+      303,
+      origin +
+        (verifier.startsWith("live.")
+          ? "/studio-api/ui/dashboard#live"
+          : "/dashboard"),
+    );
   });
   const find = (token: string) =>
     db
