@@ -1,3 +1,4 @@
+import { huertaFeed } from "./huerta.js";
 import { studioLive, saveRecording } from "./studio-live.js";
 import type { Store } from "./store.js";
 import express from "express";
@@ -21,6 +22,7 @@ export function studioApi(
   file: string,
   auth: AuthKit,
   store?: Store,
+  huerta?: { root: string; subject: string; org: string },
 ) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
@@ -133,6 +135,22 @@ export function studioApi(
     res.locals.token = token;
     next();
   });
+  // Only the local auth server can opt in. Never grant a whole org access.
+  const permitted = (identity: Identity) =>
+    !secure &&
+    !!huerta?.subject &&
+    identity.subject === huerta.subject &&
+    identity.org === huerta.org;
+  if (!secure && huerta)
+    router.use(
+      "/huerta",
+      huertaFeed(
+        huerta.root,
+        (req, res) =>
+          permitted(res.locals.identity) &&
+          req.get("X-Studio") === res.locals.binding,
+      ),
+    );
   if (store)
     router.use(
       "/live",
@@ -167,6 +185,7 @@ export function studioApi(
     res.json({
       ...member,
       binding,
+      ...(permitted(res.locals.identity) ? { huerta: true } : {}),
       revision: row?.rev ?? 0,
       state: row ? JSON.parse(String(row.body)) : null,
     });
