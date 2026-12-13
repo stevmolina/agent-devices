@@ -1,11 +1,12 @@
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
+import { privateFleet } from "./private.js";
 import { googlePipes } from "./google.js";
-import { z } from "zod";
+import { catalogs } from "./catalog.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Budget } from "./budget.js";
-import { metered, alertSender } from "./spending.js";
+import { alertSender } from "./spending.js";
 import { workOS } from "./auth.js";
 import { computer } from "./computer.js";
 import { serverConfig } from "./config.js";
@@ -13,7 +14,7 @@ import { http } from "./http.js";
 import { installedLimrun } from "./limrun.js";
 import { offline } from "./offline.js";
 import { Operations } from "./operations.js";
-import { Fault, Registry, requireThat, type Provider } from "./provider.js";
+import { Fault, requireThat, type Provider } from "./provider.js";
 import { Store, digest } from "./store.js";
 
 async function main() {
@@ -26,6 +27,8 @@ async function main() {
     issuer: configuredIssuer,
     owner,
     teamEmails,
+    executorEmails,
+    executorOrg,
     adminEmails,
     publicAccess,
     dataDir,
@@ -53,7 +56,27 @@ async function main() {
   requireThat(issuer, "Set WORKOS_ISSUER to your AuthKit issuer");
   const verify = await workOS(issuer, resource);
   const providers: Provider[] = [];
-  if (live) {
+  const db = new Store(
+    resolve(dataDir, live ? "live" : "fixture", digest(issuer)),
+  );
+  const fleet =
+    env.DEVICES_PRIVATE_RUNNERS !== undefined
+      ? privateFleet(env.DEVICES_PRIVATE_RUNNERS, db)
+      : undefined;
+  if (fleet) {
+    requireThat(
+      live &&
+        owner &&
+        !publicAccess &&
+        !executorEmails.size &&
+        !teamEmails.size &&
+        !adminEmails.size &&
+        !env.LIM_API_KEY &&
+        !env.COMPUTER_API_KEY,
+      "PRIVATE_ONLY",
+    );
+    providers.push(fleet.provider);
+  } else if (live) {
     if (env.COMPUTER_API_KEY) providers.push(computer(env.COMPUTER_API_KEY));
     if (env.LIM_API_KEY) providers.push(await installedLimrun(env.LIM_API_KEY));
   } else providers.push(offline());
@@ -61,7 +84,12 @@ async function main() {
   // of an existing admin's lease or strand an undelivered notice.
   const file = resolve(dataDir, "spending.sqlite");
   const budget =
-    live && (publicAccess || adminEmails.size > 0 || existsSync(file))
+    live &&
+    !fleet &&
+    (publicAccess ||
+      adminEmails.size > 0 ||
+      executorEmails.size > 0 ||
+      existsSync(file))
       ? new Budget(file)
       : undefined;
   const webhook = env.DEVICES_SPENDING_WEBHOOK;
@@ -70,31 +98,29 @@ async function main() {
     void deliver();
     setInterval(deliver, 30_000).unref();
   }
-  const registry = new Registry(
-    budget ? providers.map((provider) => metered(provider, budget)) : providers,
-    z
-      .record(z.string(), z.string().min(1))
-      .parse(JSON.parse(env.DEVICES_ROUTES ?? "{}")),
+  const { registry, publicCatalog, idleTimeoutMs } = catalogs(
+    providers,
+    env,
+    budget,
   );
-  const db = new Store(
-    resolve(dataDir, live ? "live" : "fixture", digest(issuer)),
-  );
+
   const ops = new Operations(
     db,
     (subject) => {
-      // Only authenticated admins reach this registry. Cleanup remains possible
+      // Only authorized callers reach this registry. Cleanup remains possible
       // for revoked admins, subject to the lease's provider credential binding.
       requireThat(!live || subject === owner || budget, "PROVIDER_UNAVAILABLE");
       return registry;
     },
     registry,
+    idleTimeoutMs,
   );
   const restrictedOps = new Operations(
     db,
     () => {
       throw new Fault("PROVIDER_UNAVAILABLE");
     },
-    registry,
+    publicCatalog,
   );
   const app = http(ops, {
     studio:
@@ -105,16 +131,21 @@ async function main() {
             authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
               owner,
               teamEmails,
+              executorEmails,
+              executorOrg,
               adminEmails,
               publicAccess,
             }),
+            db,
           )
         : undefined,
+    fleet,
     google:
       live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY
         ? googlePipes(env.WORKOS_API_KEY)
         : undefined,
     budget,
+    audit: live ? (event) => console.info(JSON.stringify(event)) : undefined,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),
     issuer,
@@ -122,6 +153,8 @@ async function main() {
     verify,
     allowedOwner: owner,
     teamEmails,
+    executorEmails,
+    executorOrg,
     adminEmails,
     publicAccess,
     allowBookings: allowBookings && (!budget || !!webhook),
@@ -136,12 +169,12 @@ async function main() {
   await sweep();
   setInterval(sweep, 15000).unref();
   app.listen(port, bind, () =>
-    console.log("Agent Devices ready (" + (live ? "live" : "fixture") + ")"),
+    console.log("Shiply ready (" + (live ? "live" : "fixture") + ")"),
   );
 }
 main().catch((e) => {
   console.error(
-    e instanceof Fault ? e.message : "Could not start Agent Devices",
+    e instanceof Fault ? e.message : "Could not start Shiply",
   );
   process.exitCode = 1;
 });

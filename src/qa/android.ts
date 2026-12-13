@@ -102,12 +102,109 @@ function matches({ attrs: a }: Item, l: Locator) {
       return false;
   }
 }
+// Android sometimes reports Chrome's toolbar and an empty compositor instead
+// of the page. Read that tab's accessibility tree, keeping taps on the device.
+async function chromeItems(port: string, surface: Box, locator: Locator) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, {
+    timeout: 5000,
+  });
+  try {
+    const pages = browser.contexts().flatMap((c) => c.pages());
+    const page = pages[0];
+    if (
+      pages.length !== 1 ||
+      !/^https?:/.test(page.url()) ||
+      !(await page.evaluate(
+        () =>
+          document.visibilityState === "visible" &&
+          document.readyState !== "loading",
+      ))
+    )
+      throw new Blocked("No se pudo identificar la página activa");
+    const client = await page.context().newCDPSession(page);
+    const { cssVisualViewport: v } = await client.send("Page.getLayoutMetrics");
+    const scale = (surface.right - surface.left) / v.clientWidth;
+    const top = surface.bottom - v.clientHeight * scale;
+    const { nodes } = await client.send("Accessibility.getFullAXTree");
+    if (
+      !nodes.some((n) => n.role?.value === "RootWebArea" && n.childIds?.length)
+    )
+      throw new Blocked("Página inaccesible");
+    const roles: Record<string, string> = {
+      button: "Button",
+      StaticText: "TextView",
+      textbox: "EditText",
+      checkbox: "CheckBox",
+      radio: "RadioButton",
+      image: "ImageView",
+    };
+    const items: Item[] = [];
+    for (const n of nodes) {
+      const backendNodeId = n.backendDOMNodeId,
+        role = n.role?.value;
+      if (
+        n.ignored ||
+        !backendNodeId ||
+        role === "RootWebArea" ||
+        role === "InlineTextBox"
+      )
+        continue;
+      const attrs: Record<string, string> = {
+        class: roles[role] ?? role,
+        text: n.name?.value ?? "",
+      };
+      if (
+        locator.by === "testId" ||
+        locator.by === "resourceId" ||
+        locator.by === "label"
+      ) {
+        const { node } = await client.send("DOM.describeNode", {
+          backendNodeId,
+        });
+        const a = node.attributes ?? [];
+        for (let i = 0; i < a.length; i += 2) {
+          if (a[i] === "id") attrs["resource-id"] = a[i + 1];
+          if (a[i] === "aria-label") attrs["content-desc"] = a[i + 1];
+        }
+      }
+      if (!matches({ ...surface, attrs }, locator)) continue;
+      const { model } = await client.send("DOM.getBoxModel", { backendNodeId });
+      const xs = model.border
+        .filter((_, i) => !(i % 2))
+        .map((x) => surface.left + (x - v.offsetX) * scale);
+      const ys = model.border
+        .filter((_, i) => i % 2)
+        .map((y) => top + (y - v.offsetY) * scale);
+      const left = Math.max(surface.left, Math.min(...xs)),
+        right = Math.min(surface.right, Math.max(...xs)),
+        y = Math.max(top, Math.min(...ys)),
+        bottom = Math.min(surface.bottom, Math.max(...ys));
+      if (right > left && bottom > y)
+        items.push({ attrs, left, right, top: y, bottom });
+    }
+    return items;
+  } finally {
+    await browser.close();
+  }
+}
+const chrome = "com.android.chrome";
+// Chrome reads these only while it is the emulator's debug app.
+const chromeFlags =
+  "_ --disable-fre --no-first-run --no-default-browser-check --force-renderer-accessibility --disable-features=Translate";
 export const android: Driver = {
   platform: "android",
   async open({ app, signal, videoPath }) {
     const config = app.launch.android;
     if (!config) throw new Blocked("Falta la configuración de Android");
-    const { packageName: pkg, activity, reversePorts, apk } = config;
+    const { activity, apk, url } = config;
+    const pkg = url ? chrome : config.packageName!;
+    const reversePorts = new Set(config.reversePorts);
+    if (url) {
+      const { hostname, port, protocol } = new URL(url);
+      if (["localhost", "127.0.0.1"].includes(hostname))
+        reversePorts.add(Number(port) || (protocol === "https:" ? 443 : 80));
+    }
     const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
     const adb = sdk ? join(sdk, "platform-tools", "adb") : "adb";
     const serial = process.env.ANDROID_SERIAL || "";
@@ -117,17 +214,19 @@ export const android: Driver = {
       throw new Blocked(
         "Confirmá el emulador descartable en QA_DISPOSABLE_EMULATOR",
       );
-    const actual = await exec(
-      "apkanalyzer",
-      ["manifest", "application-id", apk],
-      { signal, timeout: 30000 },
-    )
-      .then(({ stdout }) => stdout.trim())
-      .catch(() => null);
-    if (!actual || actual !== pkg)
-      throw new Blocked(
-        "No se pudo confirmar el paquete del APK con apkanalyzer",
-      );
+    if (apk) {
+      const actual = await exec(
+        "apkanalyzer",
+        ["manifest", "application-id", apk],
+        { signal, timeout: 30000 },
+      )
+        .then(({ stdout }) => stdout.trim())
+        .catch(() => null);
+      if (!actual || actual !== pkg)
+        throw new Blocked(
+          "No se pudo confirmar el paquete del APK con apkanalyzer",
+        );
+    }
     const prefix = ["-s", serial];
     const run = async (args: string[], cleanup = false) =>
       (
@@ -139,7 +238,25 @@ export const android: Driver = {
       ).stdout.trim();
     const shell = (...args: (string | number)[]) =>
       run(["shell", args.map(quote).join(" ")]);
+    const view = async (address: string) => {
+      const output = await shell(
+        "am",
+        "start",
+        "-W",
+        "-a",
+        "android.intent.action.VIEW",
+        "-d",
+        address,
+        // Reuse one tab instead of opening another.
+        ...(url ? ["--es", "com.android.browser.application_id", "qa"] : []),
+        "-p",
+        pkg,
+      );
+      if (/Error:|Exception/.test(output))
+        throw new Blocked("No se pudo abrir el enlace");
+    };
     const launch = async () => {
+      if (url) return view(url);
       const output = activity
         ? await shell(
             "am",
@@ -193,14 +310,32 @@ export const android: Driver = {
         }
         await cleanup("shell", "rm -f " + base + ".pid " + xml + " " + movie);
       }
+      if (url) {
+        await cleanup("shell", "am clear-debug-app");
+        await cleanup("shell", "rm -f /data/local/tmp/chrome-command-line");
+      }
       for (const port of ports) await cleanup("reverse", "--remove", port);
       return { video };
     }
     try {
       await mkdir(dirname(videoPath), { recursive: true });
-      await run(["install", "-r", apk]);
+      if (apk) await run(["install", "-r", apk]);
       if (!/Success/.test(await shell("pm", "clear", pkg)))
         throw new Blocked("No se pudieron borrar los datos de " + pkg);
+      if (url) {
+        await run([
+          "shell",
+          `echo ${quote(chromeFlags)} > /data/local/tmp/chrome-command-line`,
+        ]);
+        await shell("am", "set-debug-app", "--persistent", pkg);
+        // Otherwise Chrome covers the page to ask for it. Old versions lack it.
+        await shell(
+          "pm",
+          "grant",
+          pkg,
+          "android.permission.POST_NOTIFICATIONS",
+        ).catch(() => null);
+      }
       for (const n of reversePorts) {
         const port = "tcp:" + n;
         await run(["reverse", "--no-rebind", port, port]);
@@ -208,6 +343,11 @@ export const android: Driver = {
       }
       const prop = (k: string) => shell("getprop", k);
       const version = "Android " + (await prop("ro.build.version.release"));
+      const browser = url
+        ? (await shell("dumpsys", "package", pkg)).match(
+            /versionName=(\S+)/,
+          )?.[1]
+        : undefined;
       const device = await prop("ro.product.model");
       const locale =
         (await prop("persist.sys.locale")) || (await prop("ro.product.locale"));
@@ -254,7 +394,32 @@ export const android: Driver = {
           l.by === "css"
         )
           throw new Blocked("No se pudo consultar la pantalla de Android");
-        const items = nodes(dump, screen).filter((i) => matches(i, l));
+        const tree = nodes(dump, screen);
+        const items = tree.filter((i) => matches(i, l));
+        if (
+          url &&
+          !tree.some((i) => i.attrs.class === "android.webkit.WebView")
+        ) {
+          const surface = tree.find(
+            (i) =>
+              i.attrs.package === chrome &&
+              i.attrs.class === "android.view.SurfaceView",
+          );
+          if (!surface)
+            throw new Blocked("No se pudo consultar la página de Chrome");
+          const port = await run([
+            "forward",
+            "tcp:0",
+            "localabstract:chrome_devtools_remote",
+          ]);
+          if (!/^\d+$/.test(port))
+            throw new Blocked("Chrome no está disponible");
+          try {
+            items.push(...(await chromeItems(port, surface, l)));
+          } finally {
+            await run(["forward", "--remove", "tcp:" + port], true);
+          }
+        }
         return l.nth === undefined ? items : items.slice(l.nth, l.nth + 1);
       };
       const target = async (l: Locator) => {
@@ -271,7 +436,7 @@ export const android: Driver = {
           platform: "android",
           kind: "emulator",
           os: version,
-          engine: version,
+          engine: browser ? "Chrome " + browser : version,
           device,
           locale,
           viewport: { width, height },
@@ -311,22 +476,9 @@ export const android: Driver = {
                 "La grabación se detuvo (límite de 180 s en Android antiguo)",
               );
             switch (a.type) {
-              case "goto": {
-                const response = await shell(
-                  "am",
-                  "start",
-                  "-W",
-                  "-a",
-                  "android.intent.action.VIEW",
-                  "-d",
-                  a.path,
-                  "-p",
-                  pkg,
-                );
-                if (/Error:|Exception/.test(response))
-                  throw new Blocked("No se pudo abrir el enlace");
+              case "goto":
+                await view(url ? new URL(a.path, url).href : a.path);
                 break;
-              }
               case "relaunch":
                 await shell("am", "force-stop", pkg);
                 await launch();
@@ -350,14 +502,21 @@ export const android: Driver = {
                 break;
               case "waitFor": {
                 const end = Date.now() + a.timeoutMs;
+                let unreadable: unknown;
                 do {
-                  if (
-                    Boolean((await find(a.on)).length) ===
-                    (a.state === "visible")
-                  )
-                    return;
+                  // The screen can be unreadable while a page loads.
+                  const found = await find(a.on).catch((e) => {
+                    signal.throwIfAborted();
+                    unreadable = e;
+                  });
+                  if (found) {
+                    unreadable = undefined;
+                    if (Boolean(found.length) === (a.state === "visible"))
+                      return;
+                  }
                   await delay(150, undefined, { signal });
                 } while (Date.now() < end);
+                if (unreadable) throw unreadable;
                 throw new Blocked(`No se cumplió la espera por ${a.on.value}`);
               }
               case "scroll": {

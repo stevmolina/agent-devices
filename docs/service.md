@@ -1,4 +1,4 @@
-# Run Agent Devices
+# Run Shiply
 
 Use Node 24.14 or later and pnpm 12. The tests also use Bash and Python 3. The server binds to loopback. Its default provider simulates three workers in memory and never starts a cloud instance.
 
@@ -11,13 +11,15 @@ pnpm demo Palermo --keep-access
 
 The two demos run offline after installation. The test harness authorizes a synthetic inbox, reads A and then changes access before inserting B. A denial leaves the call count at one. Retained access returns B on call two. Only the harness can change this policy. There is no real email integration.
 
+For one device, [run a guided task](guided.md) with `task_run` in MCP or the CLI. It plans, books, executes up to eight steps and checks release. A repeat cannot rerun the actions.
+
 ## Sign in and try the service
 
 ```sh
 pnpm start
 ```
 
-In another terminal run the following commands. The CLI opens WorkOS in the browser and keeps the token in memory for the command. For automation inject a short-lived Agent Devices access token as `DEVICES_TOKEN` in the client process. Never pass a token as a command argument.
+In another terminal run the following commands. The CLI opens WorkOS in the browser and keeps the token in memory for the command. For automation inject a short-lived Shiply access token as `DEVICES_TOKEN` in the client process. Never pass a token as a command argument.
 
 ```sh
 pnpm smoke
@@ -32,7 +34,7 @@ The default local fixture discovers the public AuthKit issuer from Agent Compute
 
 ## Connect providers
 
-Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set to the WorkOS subject that owns the provider accounts. By default only the owner can sign in. Verified admins can use the same server-side providers with shared spending limits. See [team access](deploy.md#team-access) for optional planning and private tasks. Inject that owner's `COMPUTER_API_KEY` and/or `LIM_API_KEY` on the server. Use Doppler for this personal service. Keep the CLI, agent and workers free of provider credentials. Install [Limrun](limrun.md) on the server for Apple and Android work. Keep the coordinator running until cleanup completes. One instance owns the SQLite store.
+Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set to the WorkOS subject that owns the provider accounts. By default only the owner can sign in. Verified admins and explicitly approved members use the same shared spending limits. See [team access](deploy.md#team-access) for grant and organization settings. Inject that owner's `COMPUTER_API_KEY` and/or `LIM_API_KEY` on the server. Use Doppler for this personal service. Keep the CLI, agent and workers free of provider credentials. Install [Limrun](limrun.md) on the server for Apple and Android work. Keep the coordinator running until cleanup completes. One instance owns the SQLite store.
 
 | Route | Provider | Actions |
 | --- | --- | --- |
@@ -40,7 +42,7 @@ Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set
 | macos.sandbox | limrun | Xcode build, shell, files |
 | ios.simulator (iphone, ipad) | limrun | install and launch the marker or Offset, inspect, screen, tap, files, [automation and recording](limrun.md#automate-an-iphone-or-ipad) |
 | ios.simulator (watch) | limrun | screen and tap only |
-| android.emulator (phone, tablet, foldable) | limrun | shell, files, screen, inspect, tap |
+| android.emulator (phone, tablet, foldable) | limrun | shell, files, screen, inspect, tap, [typing and recording](limrun.md#automate-an-android-emulator) when supported |
 | macos.vm | limrun | shell, files, screen, tap |
 
 The Limrun adapter also implements Android and Mac installation. Public installs currently run only through the iOS recipe. Windows and physical hardware have no adapter. A request for physical hardware always requires an exact match. The local proof uses a Linux container, a distinct class from a VM.
@@ -65,7 +67,7 @@ The Limrun adapter also implements Android and Mac installation. Public installs
 
 ## Add an adapter
 
-Implement [Provider](../src/provider.ts), register the constructor in [startup](../src/start.ts) and configure `DEVICES_ROUTES` as a JSON object, for example `{"linux.vm":"agent-computer","ios.simulator":"limrun"}`. A configured route fails closed. Otherwise the first compatible registered provider wins. Each live adapter supplies a stable credential fingerprint, calls dispatch immediately before creation, returns a private handle, and verifies deletion in the original account. Use the shared [adapter tests](../test/providers.test.ts) with a stubbed transport. Callers do not need vendor SDKs or provider-specific commands.
+Implement [Provider](../src/provider.ts), register the constructor in [startup](../src/start.ts) and configure `DEVICES_ROUTES` as a JSON object, for example `{"linux.vm":"agent-computer","ios.simulator":"limrun"}`. A configured route fails closed. Otherwise the [device planner](routing.md) compares eligible offers by estimated total cost. Each live adapter supplies a stable credential fingerprint, calls dispatch immediately before creation, returns a private handle, and verifies deletion in the original account. Use the shared [adapter tests](../test/providers.test.ts) with a stubbed transport. Callers do not need vendor SDKs or provider-specific commands.
 
 ## Native proof without cloud bookings
 

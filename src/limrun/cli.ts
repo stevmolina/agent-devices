@@ -33,10 +33,10 @@ export const runLim: Runner = (args, options) =>
 
 // Probe the installed CLI once at startup. No credentials or user config are
 // available to help commands. Older lim versions reject --model foldable.
-export async function modelOptions(platform: "ios" | "android", run: Runner) {
+async function help(platform: "ios" | "android", verb: string, run: Runner) {
   const home = await mkdtemp(join(tmpdir(), "agent-devices-help-"));
   try {
-    const { code, stdout } = await run([platform, "create", "--help"], {
+    const { code, stdout } = await run([platform, verb, "--help"], {
       cwd: home,
       env: {
         HOME: home,
@@ -44,13 +44,44 @@ export async function modelOptions(platform: "ios" | "android", run: Runner) {
         PATH: [dirname(process.execPath), process.env.PATH].join(delimiter),
       },
     });
-    const choices = /--model\s+([a-z0-9|\s-]+)\]/.exec(stdout)?.[1];
-    return code === 0 && choices ? choices.replace(/\s+/g, "").split("|") : [];
+    return code === 0 ? stdout : "";
   } catch {
-    return [];
+    return "";
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+}
+
+export async function modelOptions(platform: "ios" | "android", run: Runner) {
+  const stdout = await help(platform, "create", run);
+  const choices = /--model\s+([a-z0-9|\s-]+)\]/.exec(stdout)?.[1];
+  return choices ? choices.replace(/\s+/g, "").split("|") : [];
+}
+
+export async function androidActions(run: Runner) {
+  const [type, record] = await Promise.all([
+    help("android", "type", run),
+    help("android", "record", run),
+  ]);
+  const supported: ("input" | "record")[] = [];
+  const isolated = (usage: string) =>
+    ["--id=", "--json", "--quiet", "--[no-]create", "--[no-]daemon"].every(
+      (flag) => usage.includes(flag),
+    );
+  if (
+    isolated(type) &&
+    /lim android type TEXT\b/.test(type) &&
+    type.includes("--[no-]focused")
+  )
+    supported.push("input");
+  if (
+    isolated(record) &&
+    /lim android record ACTION\s+\[RECORDINGID\]/.test(record) &&
+    record.includes("(start|stop)") &&
+    record.includes("--output=")
+  )
+    supported.push("record");
+  return supported;
 }
 
 export type Call = (verb: string, ...args: string[]) => Promise<unknown>;

@@ -1,20 +1,25 @@
+import { guidance, permitted, privileged, type Caller } from "./access.js";
+import { digest } from "./store.js";
 import express from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { verifiedEmail } from "./auth.js";
 import { Fault, requireThat } from "./provider.js";
+import { guided } from "./guided.js";
 import { schemas, type Command } from "./schema.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 const descriptions: Record<Command, string> = {
   device_plan:
-    "List configured targets and exclusions. Does not check inventory or reserve a device.",
+    "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, exclusions and USD estimates. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
+  task_run:
+    "Plan and run 1–8 steps on a new task, then verify release. Use a unique key. Live runs require explicit allowCharges. Set maxCents to cap the reservation. Only completed means success.",
   task_create: "Create a task. Reuse the same key for a retry.",
   task_status: "Read revision, next step, leases and release receipts.",
   device_acquire:
-    "Reserve a compatible device. May incur provider charges. Reuse the same key for retries.",
+    "Reuse this task’s compatible lease or book the cheapest eligible device by default. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries.",
   device_act:
-    "Run one supported action. For build-ios, marker writes main.swift and studio writes Offset.swift and Seed.swift. Both take a word. On the verified studio simulator, poster-png reads the latest exported frame as base64. An iPhone or iPad simulator also takes elements, info, install-url, launch, open-url, type, press-key, scroll and record. Elements, info and record stop return base64.",
+    "Run one supported action. For build-ios, marker writes main.swift and studio writes Offset.swift and Seed.swift. Both take a word. On the verified studio simulator, poster-png reads the latest exported frame as base64. An iPhone or iPad simulator also takes elements, info, install-url, launch, open-url, type, press-key, scroll and record. Elements, info and record stop return base64. On Android check input for type on a focused field and record for start and stop on the same lease. Stop returns a base64 MP4 up to 64 MiB. Use test data only.",
   task_checkpoint:
     "Save the listed source files at the current revision. For build-ios include main.swift alone or Offset.swift and Seed.swift together.",
   task_resume:
@@ -26,14 +31,19 @@ const descriptions: Record<Command, string> = {
 const safe = (e: unknown) =>
   e instanceof Fault ? e.message : "OPERATION_FAILED";
 const booksDevice = (name: Command) =>
-  name === "device_acquire" || name === "task_resume";
+  name === "device_acquire" || name === "task_resume" || name === "task_run";
 
 export function http(
   ops: Operations,
   config: {
     issuer: string;
     resource: string;
-    verify: (token: string) => Promise<string>;
+    verify: (
+      token: string,
+    ) => Promise<string | { subject: string; org?: string }>;
+    executorEmails?: ReadonlySet<string>;
+    executorOrg?: string;
+    audit?: (event: Record<string, unknown>) => void;
     allowedOwner?: string;
     teamEmails?: ReadonlySet<string>;
     adminEmails?: ReadonlySet<string>;
@@ -42,55 +52,66 @@ export function http(
     checkFreeTask?: (subject: string, key: string) => void;
     allowBookings?: boolean;
     budget?: Pick<Budget, "status">;
-    studio?: express.Router;
+    studio?: ReturnType<typeof import("./studio-api.js").studioApi>;
+    fleet?: ReturnType<typeof import("./private.js").privateFleet>;
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
   },
 ) {
   const app = express();
   const root = new URL(config.resource);
-  type Caller = { subject: string; role: "owner" | "admin" | "team" };
   async function authenticate(token: string): Promise<Caller> {
-    const subject = await config.verify(token);
+    return resolveCaller(await config.verify(token), token);
+  }
+  async function resolveCaller(
+    identity: string | { subject: string; org?: string },
+    token: string,
+    verified?: string,
+  ): Promise<Caller> {
+    const { subject: sub, org } =
+      typeof identity === "string"
+        ? { subject: identity, org: undefined }
+        : identity;
+    // Preserve the existing unscoped namespace. A signed organization gets
+    // its own namespace even for an identical WorkOS subject and request key.
+    const subject = org ? "org-scope:" + digest(sub) + ":" + org : sub;
     const shared =
+      config.executorEmails?.size ||
       config.teamEmails?.size ||
       config.adminEmails?.size ||
       config.publicAccess;
     if (config.allowedOwner === undefined) {
       requireThat(!shared, "UNAUTHORIZED");
-      return { subject, role: "owner" };
+      return { subject, account: sub, org, role: "owner" };
     }
     // In public mode the verified list is authoritative, including for the
     // provider owner. Removing an address must revoke admin on the next call.
     if (
-      subject === config.allowedOwner &&
+      sub === config.allowedOwner &&
       !config.publicAccess &&
       !config.adminEmails?.size
     )
-      return { subject, role: "owner" };
+      return { subject, account: sub, org, role: "owner" };
     requireThat(shared && config.allowedOwner.trim(), "UNAUTHORIZED");
-    const email = await verifiedEmail(config.issuer, token, subject);
-    if (config.adminEmails?.has(email)) return { subject, role: "admin" };
-    requireThat(
-      config.publicAccess || config.teamEmails?.has(email),
-      "UNAUTHORIZED",
-    );
-    return { subject, role: "team" };
+    const email = verified ?? (await verifiedEmail(config.issuer, token, sub));
+    if (config.adminEmails?.has(email))
+      return { subject, account: sub, org, role: "admin" };
+    if (config.executorEmails?.has(email) && org === config.executorOrg)
+      return { subject, account: sub, org, role: "member" };
+    if (config.teamEmails?.has(email))
+      return { subject, account: sub, org, role: "team" };
+    requireThat(config.publicAccess, "UNAUTHORIZED");
+    return { subject, account: sub, org, role: "public" };
   }
-  const teamCommands = new Set<Command>([
-    "device_plan",
-    "task_create",
-    "task_status",
-  ]);
-  const permitted = (caller: Caller, name: Command) =>
-    caller.role !== "team" || teamCommands.has(name);
   const bookingsDisabled = (name: Command) =>
     booksDevice(name) &&
-    (config.publicAccess || config.adminEmails?.size
+    (config.publicAccess ||
+    config.adminEmails?.size ||
+    config.executorEmails?.size
       ? config.allowBookings !== true || !config.budget
       : config.allowBookings === false);
   const spending = (caller: Caller) => {
-    if (!caller || caller.role === "team" || !config.budget) return;
+    if (!caller || !privileged(caller) || !config.budget) return;
     try {
       return { spending: config.budget.status() };
     } catch {
@@ -98,21 +119,130 @@ export function http(
       return { spending: null };
     }
   };
-  const call = async (caller: Caller, name: Command, args: unknown) => {
+  const explain = (caller: Caller, e: unknown) => ({
+    error: safe(e),
+    ...spending(caller),
+    ...(!privileged(caller)
+      ? guidance(caller, bookingsDisabled("device_acquire"), {}, safe(e))
+      : {}),
+  });
+  const dispatch = async (
+    caller: Caller,
+    name: Command,
+    args: unknown,
+    freshOnly: boolean,
+  ): Promise<Record<string, unknown>> => {
     requireThat(permitted(caller, name), "TEAM_ACCESS_RESTRICTED");
+    const run =
+      name === "task_run" ? schemas.task_run.safeParse(args) : undefined;
+    if (run) {
+      requireThat(run.success, "INVALID_INPUT");
+      const prior = ops.priorRun(caller.subject, run.data);
+      if (prior) return { ...prior, ...spending(caller) };
+    }
     requireThat(!bookingsDisabled(name), "BOOKINGS_DISABLED");
-    if (
-      caller.role === "team" &&
-      name === "task_create" &&
-      config.checkFreeTask
-    ) {
+    if (!privileged(caller) && name === "task_create" && config.checkFreeTask) {
       const input = schemas.task_create.safeParse(args);
       if (input.success) config.checkFreeTask(caller.subject, input.data.key);
     }
-    const service =
-      caller.role === "team" ? (config.restrictedOps ?? ops) : ops;
-    const result = await service.call(caller.subject, name, args);
-    return { ...result, ...spending(caller) };
+    if (caller.role === "member" && booksDevice(name)) {
+      try {
+        config.budget!.status();
+      } catch {
+        throw new Fault("BUDGET_UNAVAILABLE");
+      }
+    }
+    if (run?.success) {
+      const result = await guided(
+        (op, body) => call(caller, op, body, op === "device_acquire"),
+        run.data,
+      );
+      return { ...result, ...spending(caller) };
+    }
+    const service = !permitted(caller, "device_act")
+      ? (config.restrictedOps ?? ops)
+      : ops;
+    const member =
+      caller.role === "member" ? { budget: config.budget } : undefined;
+    const result = await service.call(
+      caller.subject,
+      name,
+      args,
+      member,
+      freshOnly,
+    );
+    // Both guided and direct commands pass here. A storage failure must
+    // never replay a provider operation or prevent release.
+    if (
+      config.studio &&
+      name === "device_act" &&
+      "base64" in result &&
+      typeof result.base64 === "string"
+    ) {
+      const { task, lease, action } = schemas.device_act.parse(args);
+      if (action.type === "record" && action.state === "stop") {
+        let recordingId: string | null = null;
+        try {
+          recordingId = config.studio.saveRecording(
+            caller.account,
+            caller.org,
+            task,
+            lease,
+            result.base64,
+          );
+        } catch {
+          /* Preserve the original transient recording for the caller. */
+        }
+        return { ...result, recordingId, ...spending(caller) };
+      }
+    }
+    if (member && "offers" in result && result.offers) {
+      const request = schemas.device_plan.parse(args);
+      result.offers = result.offers.map((o) => ({
+        ...o,
+        target: {
+          ...o.target,
+          capabilities: o.target.capabilities.filter((c) => c !== "exec"),
+        },
+        reason:
+          o.reason ??
+          (request.capabilities.includes("exec")
+            ? "member action restricted"
+            : null),
+      }));
+      result.selected = result.offers.find((o) => !o.reason) ?? null;
+    }
+    const advice =
+      "offers" in result || "revision" in result
+        ? guidance(caller, bookingsDisabled("device_acquire"), result)
+        : {};
+    return { ...result, ...spending(caller), ...advice };
+  };
+  const call = async (
+    caller: Caller,
+    name: Command,
+    args: unknown,
+    freshOnly = false,
+  ) => {
+    let outcome = "OK";
+    try {
+      const result = await dispatch(caller, name, args, freshOnly);
+      if (typeof result.state === "string") outcome = result.state;
+      return result;
+    } catch (e) {
+      outcome = safe(e);
+      throw e;
+    } finally {
+      const task = (args as { task?: unknown } | null)?.task;
+      config.audit?.({
+        at: Date.now(),
+        subject: digest(caller.subject),
+        role: caller.role,
+        operation: Object.hasOwn(schemas, name) ? name : "unknown",
+        task: typeof task === "string" ? digest(task) : undefined,
+        outcome,
+      });
+    }
   };
   app.disable("x-powered-by");
   if (config.studio)
@@ -120,6 +250,30 @@ export function http(
       "/studio-api",
       (req, res, next) => {
         if (req.headers.host !== root.host) return res.sendStatus(403);
+        res.locals.studioAccess = async (
+          identity: import("./studio-auth.js").Identity,
+          member: import("./studio-auth.js").Member,
+        ) => {
+          requireThat(config.allowedOwner, "UNAUTHORIZED");
+          const caller = await resolveCaller(
+            { subject: identity.subject, org: identity.org || undefined },
+            "",
+            member.email,
+          );
+          if (
+            member.role === "viewer" ||
+            (member.role === "member" && privileged(caller))
+          )
+            caller.role = "team";
+          return {
+            subject: caller.subject,
+            execute: permitted(caller, "device_act"),
+            book:
+              permitted(caller, "device_acquire") &&
+              !bookingsDisabled("device_acquire"),
+            run: (name: Command, args: unknown) => call(caller, name, args),
+          };
+        };
         next();
       },
       config.studio,
@@ -147,6 +301,20 @@ export function http(
       resource_name: "Agent Devices",
     });
   });
+  if (config.fleet)
+    app.post("/runner", express.json({ limit: "12mb" }), (req, res) => {
+      try {
+        res.json(
+          config.fleet!.poll(
+            req.headers.authorization ?? "",
+            req.body,
+            ops.activePeers(),
+          ),
+        );
+      } catch {
+        res.sendStatus(403);
+      }
+    });
   app.use(async (req, res, next) => {
     try {
       const token = /^Bearer (\S+)$/i.exec(
@@ -167,11 +335,28 @@ export function http(
     next();
   });
   app.use(express.json({ limit: "256kb" }));
+  app.post("/viewer", async (req, res) => {
+    const caller: Caller = res.locals.caller;
+    try {
+      requireThat(privileged(caller), "DENIED");
+      res.json(
+        await ops.view(
+          caller.subject,
+          caller.role === "owner" || caller.account === config.allowedOwner,
+          req.body,
+        ),
+      );
+    } catch (e) {
+      res
+        .status(e instanceof Fault && e.message === "BUSY" ? 409 : 403)
+        .json({ error: "UNAVAILABLE" });
+    }
+  });
   if (config.google && config.allowedOwner) {
     const google = config.google;
     app.post("/api/v1/google/:action", async (req, res) => {
       const caller: Caller = res.locals.caller;
-      if (caller.subject !== config.allowedOwner || caller.role === "team") {
+      if (caller.account !== config.allowedOwner || !privileged(caller)) {
         res.sendStatus(403);
         return;
       }
@@ -187,7 +372,7 @@ export function http(
         return;
       }
       try {
-        res.json(await google[action](caller.subject));
+        res.json(await google[action](caller.account));
       } catch {
         res.status(502).json({ error: "GOOGLE_UNAVAILABLE" });
       }
@@ -205,13 +390,18 @@ export function http(
     } catch (e) {
       res
         .status(e instanceof Fault ? 400 : 502)
-        .json({ error: safe(e), ...spending(res.locals.caller) });
+        .json(explain(res.locals.caller, e));
     }
   });
   app.post("/mcp", async (req, res) => {
     const server = new McpServer({ name: "agent-devices", version: "0.1.0" });
     for (const name of Object.keys(schemas) as Command[]) {
-      if (!permitted(res.locals.caller, name)) continue;
+      // A guessed hidden command receives the same actionable denial as REST.
+      if (
+        !permitted(res.locals.caller, name) &&
+        !(req.body?.method === "tools/call" && req.body.params?.name === name)
+      )
+        continue;
       const description = bookingsDisabled(name)
         ? descriptions[name] + " Bookings are disabled on this server."
         : descriptions[name];
@@ -226,10 +416,15 @@ export function http(
                 { type: "text" as const, text: JSON.stringify(result) },
               ],
               structuredContent: { ...result },
+              ...(name === "task_run" && result.state !== "completed"
+                ? { isError: true }
+                : {}),
             };
           } catch (e) {
             const content = [{ type: "text" as const, text: safe(e) }];
-            const report = spending(res.locals.caller);
+            const report = privileged(res.locals.caller)
+              ? spending(res.locals.caller)
+              : explain(res.locals.caller, e);
             if (report)
               content.push({ type: "text", text: JSON.stringify(report) });
             return { isError: true, content };

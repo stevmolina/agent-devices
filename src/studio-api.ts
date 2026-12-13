@@ -1,3 +1,5 @@
+import { studioLive, saveRecording } from "./studio-live.js";
+import type { Store } from "./store.js";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
@@ -14,12 +16,17 @@ const cookie = (req: express.Request, key: string) =>
     ?.slice(key.length + 1) ?? "";
 const MB = 1024 * 1024;
 
-export function studioApi(origin: string, file: string, auth: AuthKit) {
+export function studioApi(
+  origin: string,
+  file: string,
+  auth: AuthKit,
+  store?: Store,
+) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
   if (url.origin !== origin || (!secure && url.hostname !== "127.0.0.1"))
     throw Error("Invalid Studio origin");
-  const prefix = secure ? "__Host-ad-" : "ad-";
+  const prefix = secure ? "__Host-ad-" : "ad-" + url.port + "-";
   const options = {
     secure,
     httpOnly: true,
@@ -114,6 +121,8 @@ export function studioApi(origin: string, file: string, auth: AuthKit) {
     res.locals.scope = hash(
       JSON.stringify([auth.client, identity.org, identity.subject]),
     );
+    res.locals.fixture = auth.client === "fixture";
+    res.locals.identity = identity;
     res.locals.member = member;
     res.locals.binding = hash("tab:" + token);
     if (
@@ -124,6 +133,11 @@ export function studioApi(origin: string, file: string, auth: AuthKit) {
     res.locals.token = token;
     next();
   });
+  if (store)
+    router.use(
+      "/live",
+      studioLive(store, db, (token) => !!find(token)),
+    );
   router.get("/devices", (_req, res) => {
     const { scope, binding, member } = res.locals;
     const row = db
@@ -189,8 +203,34 @@ export function studioApi(origin: string, file: string, auth: AuthKit) {
       limit: "32mb",
       inflate: false,
     }),
-    (req, res) => {
+    async (req, res) => {
       const { scope, token } = res.locals;
+      const { task, lease } = req.query;
+      if (task !== undefined || lease !== undefined) {
+        if (
+          !store ||
+          !res.locals.studioAccess ||
+          typeof task !== "string" ||
+          typeof lease !== "string"
+        )
+          return res.sendStatus(400);
+        const access = await res.locals.studioAccess(
+          res.locals.identity,
+          res.locals.member,
+        );
+        if (
+          !access.execute ||
+          !store
+            .get(access.subject, task)
+            .leases.some(
+              (l) =>
+                l.id === lease &&
+                l.target.kind === "emulator" &&
+                l.target.os === "android",
+            )
+        )
+          return res.sendStatus(403);
+      }
       if (!find(token)) return res.sendStatus(401);
       const buf = req.body;
       if (!Buffer.isBuffer(buf) || buf.length < 12) return res.sendStatus(400);
@@ -219,6 +259,13 @@ export function studioApi(origin: string, file: string, auth: AuthKit) {
         Date.now(),
         buf,
       );
+      if (typeof task === "string" && typeof lease === "string")
+        db.prepare("INSERT INTO replays VALUES(?,?,?,?)").run(
+          scope,
+          id,
+          task,
+          lease,
+        );
       res.status(201).json({ id });
     },
   );
@@ -259,5 +306,22 @@ export function studioApi(origin: string, file: string, auth: AuthKit) {
     res.sendStatus(
       err.status === 413 ? 413 : err.status === 400 ? 400 : 503,
     )) as express.ErrorRequestHandler);
-  return router;
+  return Object.assign(router, {
+    saveRecording(
+      account: string,
+      org: string | undefined,
+      task: string,
+      lease: string,
+      base64: string,
+    ) {
+      if (!store) return null;
+      return saveRecording(
+        db,
+        hash(JSON.stringify([auth.client, org ?? "", account])),
+        task,
+        lease,
+        base64,
+      );
+    },
+  });
 }

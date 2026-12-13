@@ -1,6 +1,6 @@
 # T3 Code web QA
 
-Run from the Agent Devices root. Use Node 26.14.0 for the upstream build and pnpm with package manager version switching enabled. The checkout and build stay local.
+Run from the Shiply root. Use Node 26.14.0 for the upstream build and pnpm with package manager version switching enabled. The checkout and build stay local.
 
 ```sh
 pnpm install --frozen-lockfile

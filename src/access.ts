@@ -1,0 +1,139 @@
+import type { Command } from "./schema.js";
+import type { Lease } from "./store.js";
+import { closed } from "./store.js";
+
+export type Caller = {
+  subject: string;
+  account: string;
+  org?: string;
+  role: "owner" | "admin" | "member" | "team" | "public";
+};
+const free = new Set<Command>(["device_plan", "task_create", "task_status"]);
+const execution = new Set<Command>([
+  "task_run",
+  "device_acquire",
+  "task_resume",
+  "device_release",
+  "device_act",
+  "task_checkpoint",
+  "artifact_read",
+]);
+export function privileged(c: Caller) {
+  return c.role === "owner" || c.role === "admin";
+}
+export function permitted(c: Caller, name: Command) {
+  return (
+    privileged(c) ||
+    free.has(name) ||
+    (c.role === "member" && execution.has(name))
+  );
+}
+type Status = {
+  revision?: number;
+  next?: string;
+  leases?: Pick<Lease, "state" | "until">[];
+  offers?: { reason: string | null }[];
+};
+export function guidance(
+  c: Caller,
+  disabled: boolean,
+  status: Status = {},
+  error?: string,
+) {
+  const approved = permitted(c, "device_acquire");
+  const access = {
+    role: c.role,
+    canBook:
+      approved &&
+      !disabled &&
+      error !== "BUDGET_UNAVAILABLE" &&
+      error !== "SPENDING_LIMIT_REACHED" &&
+      !status.offers?.some(
+        (o) =>
+          o.reason === "shared spending limit" &&
+          !status.offers?.some((x) => !x.reason),
+      ),
+    scope: "own tasks",
+    restrictedActions:
+      c.role === "member" ? ["exec", "install-url"] : undefined,
+  };
+  const step = (nextStep: string) => ({ access, nextStep });
+  if (!approved)
+    return step(
+      "Execution requires an explicit grant for your verified account and organization. Ask the operator, then reconnect and call task_status.",
+    );
+  if (
+    error === "SPENDING_LIMIT_REACHED" ||
+    (!access.canBook &&
+      status.offers?.some((o) => o.reason === "shared spending limit"))
+  )
+    return step(
+      "Wait for shared budget to reset. Check task_status before retrying with a new booking key.",
+    );
+  if (error === "CHARGES_NOT_ALLOWED")
+    return step(
+      "Check device_plan and obtain spending approval before setting allowCharges on task_run.",
+    );
+  if (error === "MEMBER_LEASE_OUTSTANDING")
+    return step("Call device_release on your other task and confirm released.");
+  if (error === "NOT_FOUND")
+    return step(
+      "Check your own task, revision and organization or call task_create.",
+    );
+  if (
+    error === "MEMBER_ACTION_RESTRICTED" ||
+    error === "TEAM_ACCESS_RESTRICTED"
+  )
+    return step(
+      "Use device_act with a permitted action on your own lease. Shell, URL installs and inbox access are restricted.",
+    );
+  if (error === "UNSAFE_FILE" || error === "INVALID_FILE")
+    return step(
+      "Use device_act write with small UTF-8 source without credentials.",
+    );
+  if (error && error !== "BOOKINGS_DISABLED" && error !== "BUDGET_UNAVAILABLE")
+    return step(
+      "Call task_status before retrying. Release any outstanding lease with device_release.",
+    );
+  const lease = status.leases?.at(-1);
+  if (lease && !closed(lease)) {
+    if (
+      lease.state !== "ready" ||
+      lease.until <= Date.now() ||
+      status.next !== "files"
+    )
+      return step(
+        "Call device_release with task and lease. Confirm released before continuing.",
+      );
+    return step(
+      "Use device_act on this lease. For files, write then task_checkpoint at revision " +
+        status.revision +
+        ". Finish with device_release.",
+    );
+  }
+  if (status.next === "done")
+    return step(
+      "Call artifact_read with name screen and revision " +
+        status.revision +
+        ".",
+    );
+  if (disabled || error)
+    return step(
+      "New bookings require enabled bookings and a working shared budget. Contact the operator. Release remains available.",
+    );
+  if (status.offers?.every((o) => o.reason !== null))
+    return step("Call device_plan with a supported target and capabilities.");
+  if (status.revision === undefined)
+    return step(
+      "Call task_create with goal and key, or task_status for an existing task.",
+    );
+  if (status.revision === 0)
+    return step(
+      "Call device_acquire with task, key, minutes, os, kind and capabilities. To stage files use linux, vm and [files].",
+    );
+  return step(
+    "Call task_resume with task, key, minutes and ifRevision " +
+      status.revision +
+      (status.next === "files" ? " and destination." : "."),
+  );
+}

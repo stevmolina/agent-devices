@@ -106,6 +106,8 @@ async function main() {
       body: JSON.stringify(input),
     });
     const data = await res.json();
+    if (!res.ok && typeof data.nextStep === "string")
+      console.error(data.nextStep);
     for (const window of ["daily", "monthly"]) {
       const status = data.spending?.[window];
       if (status?.warnings?.length || status?.denied) {
@@ -129,12 +131,31 @@ async function main() {
   }
   if (name === "view") {
     const { serveViewer } = await import("./viewer.js");
-    const { origin, key } = await serveViewer(JSON.parse(body), call);
+    const { origin, key, watchCode } = await serveViewer(
+      JSON.parse(body),
+      call,
+      async (input) => {
+        const response = await fetch(new URL("/viewer", base), {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            authorization: "Bearer " + token,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(input),
+        });
+        requireThat(response.ok, response.status === 409 ? "BUSY" : "DENIED");
+        return response.json();
+      },
+    );
     console.error(
       "Private viewer (do not share). Ctrl+C stops viewing only.\n" +
         origin +
         "/live#" +
-        key,
+        key +
+        "\nDashboard → Live devices → Connect viewer (private, read-only code)\n" +
+        watchCode,
     );
     return;
   }
@@ -149,6 +170,7 @@ async function main() {
       )
     : await call(name as Command, JSON.parse(body));
   console.log(JSON.stringify(result));
+  if (name === "task_run" && result.state !== "completed") process.exitCode = 1;
 }
 main().catch((e) => {
   console.error(

@@ -1,4 +1,7 @@
+import { z } from "zod";
+import { billedTo } from "./spending.js";
 import { randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import { studio, studioFiles, readStudio, studioId } from "./studio.js";
 import { appId, marker, readMarker } from "./marker.js";
 import {
@@ -11,11 +14,59 @@ import {
   type Action,
 } from "./provider.js";
 import { schemas, type Command, type Inputs } from "./schema.js";
-import { closed, Store, digest, type Lease, type Task } from "./store.js";
+import {
+  closed,
+  Store,
+  digest,
+  type Lease,
+  type LeaseAlias,
+  type Task,
+} from "./store.js";
 
-function receipt(l: Lease) {
+const base = { task: z.uuid(), lease: z.uuid() };
+const linked = { ...base, session: z.uuid() };
+const viewRequest = z.discriminatedUnion("op", [
+  z.strictObject({
+    ...base,
+    op: z.literal("open"),
+    role: z.enum(["watch", "control"]),
+  }),
+  z.strictObject({ ...linked, op: z.enum(["beat", "frame", "close", "take"]) }),
+  z.strictObject({
+    ...linked,
+    op: z.literal("offer"),
+    sdp: z.string().max(32000),
+  }),
+  z.strictObject({ ...linked, op: z.literal("resume"), epoch: z.uuid() }),
+  z.strictObject({
+    ...linked,
+    op: z.literal("input"),
+    epoch: z.uuid(),
+    ticket: z.uuid(),
+    action: z.unknown(),
+  }),
+]);
+
+function accountHash(owner: string) {
+  return owner.startsWith("org-scope:") ? owner.split(":")[1] : digest(owner);
+}
+function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
-  return { lease: id, provider, target, state, until, releasedAt };
+  return {
+    lease: id,
+    key: alias?.key ?? l.key,
+    provider,
+    target,
+    state,
+    until,
+    releasedAt,
+    quoteId: alias?.quoteId ?? l.quoteId,
+    requestedQuoteId: alias ? alias.requestedQuoteId : l.requestedQuoteId,
+    estimatedCents: alias ? 0 : l.estimatedCents,
+    reservationCents: alias ? 0 : l.reservationCents,
+    actualCents: alias ? undefined : l.actualCents,
+    ...(alias ? { reused: true } : {}),
+  };
 }
 function status(t: Task) {
   return {
@@ -25,7 +76,7 @@ function status(t: Task) {
     next: t.next,
     files: t.files,
     observed: t.observed,
-    leases: t.leases.map(receipt),
+    leases: t.leases.map((l) => receipt(l)),
     inboxCalls: t.inbox.calls,
   };
 }
@@ -58,19 +109,167 @@ function validateSource(name: string, data: Buffer | undefined) {
   return data;
 }
 export class Operations {
-  private busy = new Set<string>();
+  private viewers = new Map<
+    string,
+    {
+      owner: string;
+      allocation: string;
+      lease: string;
+      expires: number;
+      control: boolean;
+      epoch?: string;
+    }
+  >();
+  private prune() {
+    for (const [id, s] of this.viewers)
+      if (s.expires <= Date.now()) this.viewers.delete(id);
+  }
+  private controller(lease: string) {
+    this.prune();
+    return [...this.viewers.values()].find((s) => s.lease === lease && s.epoch);
+  }
+  activePeers() {
+    this.prune();
+    return new Map([...this.viewers].map(([id, s]) => [id, s.allocation]));
+  }
+  async view(owner: string, canControl: boolean, raw: unknown) {
+    const q = viewRequest.parse(raw);
+    const t = this.db.get(owner, q.task);
+    const l = current(t, q.lease);
+    const p = this.boundProvider(t, l);
+    requireThat(
+      ["macos", "android"].includes(l.target.os) &&
+        l.target.capabilities.includes("screen"),
+      "NO_SCREEN",
+    );
+    this.prune();
+    if (q.op === "open") {
+      requireThat(this.viewers.size < 64, "BUSY");
+      const session = randomUUID();
+      const control =
+        canControl &&
+        q.role === "control" &&
+        l.target.capabilities.includes("tap");
+      this.viewers.set(session, {
+        owner,
+        allocation: l.allocation,
+        lease: l.id,
+        expires: Math.min(Date.now() + 12000, l.until),
+        control,
+      });
+      return {
+        session,
+        control,
+        until: l.until,
+        target: l.target,
+        provider: p.id,
+        rtc: !!p.connect,
+        paused: !!l.humanPaused,
+      };
+    }
+    const s = this.viewers.get(q.session);
+    requireThat(
+      s && s.owner === owner && s.lease === l.id && (!s.control || canControl),
+      "DENIED",
+    );
+    if (q.op === "close") {
+      this.viewers.delete(q.session);
+      return {};
+    }
+    if (q.op === "beat") {
+      s.expires = Math.min(l.until, Date.now() + 12000);
+      return {
+        held: !!this.controller(l.id),
+        mine: !!s.epoch,
+        paused: !!l.humanPaused,
+      };
+    }
+    if (q.op === "offer") {
+      requireThat(p.connect, "UNSUPPORTED_TARGET");
+      const answer = await p.connect(ready(l), q.session, q.sdp);
+      ready(current(this.db.get(owner, t.id), l.id));
+      requireThat(this.activePeers().has(q.session), "DENIED");
+      return { answer };
+    }
+    if (q.op === "frame") {
+      requireThat(!p.connect, "UNSUPPORTED_TARGET");
+      const { data } = await this.act(t, l, { type: "screen" });
+      current(this.db.get(owner, t.id), l.id);
+      requireThat(data && this.activePeers().has(q.session), "DENIED");
+      return { image: data.toString("base64") };
+    }
+    requireThat(s.control, "DENIED");
+    return this.lock(t, async () => {
+      if (q.op === "take") {
+        requireThat(!this.controller(l.id), "BUSY");
+        l.humanPaused = true;
+        this.db.save(t);
+        s.epoch = randomUUID();
+        return { epoch: s.epoch };
+      }
+      requireThat("epoch" in q && q.epoch === s.epoch && s.epoch, "DENIED");
+      if (q.op === "resume") {
+        delete l.humanPaused;
+        this.db.save(t);
+        delete s.epoch;
+        return {};
+      }
+      requireThat(q.op === "input", "DENIED");
+      const { action } = schemas.device_act.parse({
+        task: t.id,
+        lease: l.id,
+        action: q.action,
+      });
+      requireThat(
+        action.type === "tap" ||
+          action.type === "drag" ||
+          action.type === "scroll" ||
+          action.type === "type" ||
+          action.type === "press-key",
+        "DENIED",
+      );
+      if (p.interact) await p.interact(ready(l), q.session, q.ticket, action);
+      else await this.act(t, l, action);
+      return {};
+    });
+  }
   constructor(
     private db: Store,
     private registry: (owner: string) => Registry,
     private catalog?: Pick<Registry, "plan">,
+    private idleTimeoutMs = 180_000,
   ) {}
-  async call<K extends Command>(owner: string, name: K, raw: unknown) {
+  // Read-only recovery must work even when new bookings are disabled or
+  // the last reservation exhausted the budget. Do not adopt a manual lease.
+  priorRun(owner: string, input: Inputs["task_run"]) {
+    const task = this.db.find(owner, input.key);
+    if (!task) return;
+    requireThat(task.goal === input.goal, "KEY_CONFLICT");
+    if (!task.leases.length && !task.revision) return;
+    const lease = task.leases.find((l) => l.key === input.key);
+    return {
+      task: task.id,
+      state: "not_replayed",
+      results: [],
+      priorLease: lease && receipt(lease),
+      nextStep:
+        "Check task_status for current leases and saved artifacts. Use device_release for a lease still awaiting cleanup.",
+    };
+  }
+  async call<K extends Command>(
+    owner: string,
+    name: K,
+    raw: unknown,
+    member?: { budget?: object },
+    freshOnly = false,
+  ) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
     const input = schemas[name].safeParse(raw);
     requireThat(input.success, "INVALID_INPUT");
     const args = { ...input.data, operation: name } as {
       [K in Command]: Inputs[K] & { operation: K };
     }[Command];
+    requireThat(args.operation !== "task_run", "INVALID_OPERATION");
     if ("goal" in args) {
       const previous = this.db.find(owner, args.key);
       if (previous) {
@@ -91,8 +290,33 @@ export class Operations {
       this.db.save(task);
       return status(task);
     }
-    if (!("task" in args))
-      return { offers: (this.catalog ?? this.registry(owner)).plan(args) };
+    if (args.operation === "device_plan") {
+      const { task, ...options } = args;
+      const t = task ? this.db.get(owner, task) : undefined;
+      const busy = t && this.db.busy.has(t.id);
+      const outstanding = t?.leases.some((l) => !closed(l));
+      const offers = (this.catalog ?? this.registry(owner))
+        .plan(args, {
+          ...options,
+          owner: member ? undefined : owner,
+          reuse: t && !busy ? this.reusable(t, args.minutes ?? 5) : undefined,
+        })
+        .map((offer) =>
+          !offer.reason && (busy || (outstanding && !offer.reuseLease))
+            ? {
+                ...offer,
+                reason: busy ? "task busy" : "lease outstanding",
+                explanation: busy
+                  ? "The task is running an operation."
+                  : "Release the existing lease before booking a new device.",
+              }
+            : offer,
+        );
+      return {
+        offers,
+        selected: offers.find((offer) => !offer.reason) ?? null,
+      };
+    }
     const t = this.db.get(owner, args.task);
     if (args.operation === "task_status") return status(t);
     if ("revision" in args) {
@@ -100,7 +324,18 @@ export class Operations {
       return { base64: data.toString("base64"), sha256: digest(data) };
     }
     return this.lock(t, async () => {
-      if ("minutes" in args) return this.book(t, args);
+      // A manual booking can race the runner's status read. Never adopt, act
+      // on or release that lease, including via the router's reuse path.
+      if (freshOnly)
+        requireThat(
+          !t.leases.length && t.revision === 0,
+          "TASK_ALREADY_STARTED",
+        );
+      if (
+        args.operation === "device_acquire" ||
+        args.operation === "task_resume"
+      )
+        return this.book(t, args, member);
       requireThat("lease" in args, "INVALID_INPUT");
       if (args.operation === "device_release") {
         const l = t.leases.find((l) => l.id === args.lease);
@@ -108,63 +343,109 @@ export class Operations {
         return this.release(t, l);
       }
       const l = current(t, args.lease);
+      requireThat(!l.humanPaused, "HUMAN_CONTROL");
+      if (member)
+        requireThat(
+          !l.privateOwner && !this.boundProvider(t, l).privateOwner,
+          "MEMBER_ACTION_RESTRICTED",
+        );
       if ("action" in args) {
         const a = args.action;
-        if (a.type === "poster-png") {
+        if (member) {
           requireThat(
-            t.next === "done" &&
-              l.target.os === "ios" &&
-              l.target.kind === "simulator" &&
-              l.id === t.verifiedStudioLease,
-            "NO_STUDIO",
+            a.type !== "exec" && a.type !== "install-url",
+            "MEMBER_ACTION_RESTRICTED",
           );
+          if (a.type === "write") validateSource(a.path, Buffer.from(a.text));
         }
-        if (a.type === "studio") {
-          for (const [path, data] of studio(a.word))
-            await this.act(t, l, { type: "write", path, data });
-          return { text: studioFiles.join(", ") };
-        }
-        const result = await this.act(
-          t,
-          l,
-          a.type === "marker"
-            ? { type: "write", path: "main.swift", data: marker(a.word) }
-            : a.type === "write"
-              ? { type: "write", path: a.path, data: Buffer.from(a.text) }
-              : a,
-        );
-        return {
-          text: result.text,
-          exitCode: result.exitCode,
-          base64: result.data?.toString("base64"),
-        };
+        return this.withActivity(t, l, async () => {
+          if (a.type === "poster-png") {
+            requireThat(
+              t.next === "done" &&
+                l.target.os === "ios" &&
+                l.target.kind === "simulator" &&
+                l.id === t.verifiedStudioLease,
+              "NO_STUDIO",
+            );
+          }
+          if (a.type === "studio") {
+            for (const [path, data] of studio(a.word))
+              await this.act(t, l, { type: "write", path, data });
+            return { text: studioFiles.join(", ") };
+          }
+          if (a.type === "record") {
+            requireThat(
+              l.target.capabilities.includes("record"),
+              "UNSUPPORTED_ACTION",
+            );
+            if (l.target.os === "android") {
+              // Android IDs cannot be reused. Persist the attempt first.
+              // Only a confirmed start suppresses idle cleanup, even if the
+              // start or stop reply is lost.
+              if (a.state === "start")
+                requireThat(
+                  l.recording === undefined,
+                  "RECORDING_ALREADY_ATTEMPTED",
+                );
+              else requireThat(l.recording !== undefined, "NO_RECORDING");
+              l.recording = false;
+              this.db.save(t);
+            } else if (a.state === "start") {
+              l.recording = true;
+              this.db.save(t);
+            }
+          }
+          const result = await this.act(
+            t,
+            l,
+            a.type === "marker"
+              ? { type: "write", path: "main.swift", data: marker(a.word) }
+              : a.type === "write"
+                ? { type: "write", path: a.path, data: Buffer.from(a.text) }
+                : a,
+          );
+          if (
+            a.type === "record" &&
+            (a.state === "stop" || l.target.os === "android")
+          ) {
+            l.recording = a.state === "start";
+            this.db.save(t);
+          }
+          return {
+            text: result.text,
+            exitCode: result.exitCode,
+            base64: result.data?.toString("base64"),
+          };
+        });
       }
       if ("include" in args) {
-        requireThat(args.ifRevision === t.revision, "STALE_REVISION");
-        requireThat(
-          args.next === "files" ||
-            (args.include.length === 1 && args.include[0] === "main.swift") ||
-            (args.include.length === studioFiles.length &&
-              studioFiles.every((name) => args.include.includes(name))),
-          "INVALID_RECIPE",
-        );
-        const files = new Map<string, Buffer>();
-        for (const path of new Set(args.include)) {
-          const { data } = await this.act(t, l, { type: "read", path });
-          files.set(path, validateSource(path, data));
-        }
-        t.word =
-          args.next === "build-ios"
-            ? files.has("main.swift")
-              ? readMarker(files.get("main.swift")!)
-              : readStudio(files)
-            : undefined;
-        t.next = args.next;
-        t.observed = undefined;
-        this.db.save(t, files);
-        return status(t);
+        return this.withActivity(t, l, async () => {
+          requireThat(args.ifRevision === t.revision, "STALE_REVISION");
+          requireThat(
+            args.next === "files" ||
+              (args.include.length === 1 && args.include[0] === "main.swift") ||
+              (args.include.length === studioFiles.length &&
+                studioFiles.every((name) => args.include.includes(name))),
+            "INVALID_RECIPE",
+          );
+          const files = new Map<string, Buffer>();
+          for (const path of new Set(args.include)) {
+            const { data } = await this.act(t, l, { type: "read", path });
+            files.set(path, validateSource(path, data));
+          }
+          t.word =
+            args.next === "build-ios"
+              ? files.has("main.swift")
+                ? readMarker(files.get("main.swift")!)
+                : readStudio(files)
+              : undefined;
+          t.next = args.next;
+          t.observed = undefined;
+          this.db.save(t, files);
+          return status(t);
+        });
       }
-      requireThat(name === "inbox_read", "INVALID_INPUT");
+      requireThat(!member && name === "inbox_read", "INVALID_INPUT");
       if (!t.inbox.allowed) return { decision: "DENIED", calls: t.inbox.calls };
       t.inbox.calls++;
       this.db.save(t);
@@ -179,22 +460,30 @@ export class Operations {
     message: "A" | "B",
   ) {
     const t = this.db.get(owner, task);
-    requireThat(!this.busy.has(task), "BUSY");
+    requireThat(!this.db.busy.has(task), "BUSY");
     t.inbox = { ...t.inbox, allowed, message };
     this.db.save(t);
   }
   private async lock<R>(t: Task, run: () => Promise<R>) {
-    requireThat(!this.busy.has(t.id), "BUSY");
-    this.busy.add(t.id);
+    requireThat(!this.db.busy.has(t.id), "BUSY");
+    this.db.busy.add(t.id);
     try {
       return await run();
     } finally {
-      this.busy.delete(t.id);
+      this.db.busy.delete(t.id);
     }
   }
-  private boundProvider(t: Task, l: Lease) {
+  private boundProvider(t: Task, l: Lease, cleanup = false) {
     const provider = this.registry(t.owner).get(l.provider);
     requireThat(l.accountTag === provider.accountTag, "ACCOUNT_CHANGED");
+    if (!cleanup)
+      requireThat(
+        (provider.privateOwner === undefined ||
+          provider.privateOwner === t.owner) &&
+          (l.privateOwner === undefined ||
+            l.privateOwner === provider.privateOwner),
+        "ACCOUNT_CHANGED",
+      );
     return provider;
   }
   private async act(t: Task, l: Lease, a: Action) {
@@ -203,17 +492,63 @@ export class Operations {
     ready(l);
     return result;
   }
+  private touch(t: Task, l: Lease) {
+    const saved = this.db.get(t.owner, t.id);
+    const currentLease = saved.leases.at(-1);
+    if (currentLease?.id === l.id && currentLease.state === "ready") {
+      currentLease.lastActivityAt = Date.now();
+      this.db.save(saved);
+    }
+  }
+  private async withActivity<R>(t: Task, l: Lease, run: () => Promise<R>) {
+    const result = await run();
+    this.touch(t, l);
+    return result;
+  }
+  private reusable(t: Task, minutes: number) {
+    const l = t.leases.at(-1);
+    if (
+      l?.state === "ready" &&
+      l.remote &&
+      !l.recording &&
+      !("humanPaused" in l && l.humanPaused) &&
+      !this.hasViewer(l) &&
+      l.until - Date.now() >= minutes * 60_000
+    )
+      return {
+        provider: l.provider,
+        target: l.target,
+        accountTag: l.accountTag,
+        privateOwner: l.privateOwner,
+        lease: l.id,
+      };
+  }
   private async book(
     t: Task,
     input: Inputs["device_acquire"] | Inputs["task_resume"],
+    member?: { budget?: object },
   ) {
+    if (member && "capabilities" in input)
+      requireThat(
+        !input.capabilities.includes("exec"),
+        "MEMBER_ACTION_RESTRICTED",
+      );
     const fingerprint = digest(JSON.stringify(input));
-    const prior = t.leases.find((l) => l.key === input.key);
-    if (prior) {
-      requireThat(prior.fingerprint === fingerprint, "KEY_CONFLICT");
-      return receipt(prior);
+    for (const l of t.leases) {
+      if (l.key === input.key) {
+        requireThat(l.fingerprint === fingerprint, "KEY_CONFLICT");
+        return receipt(l);
+      }
+      const alias = l.aliases?.find((alias) => alias.key === input.key);
+      if (alias) {
+        requireThat(alias.fingerprint === fingerprint, "KEY_CONFLICT");
+        return receipt(l, alias);
+      }
     }
-    requireThat(t.leases.every(closed), "LEASE_OUTSTANDING");
+    const reuse =
+      "ifRevision" in input ? undefined : this.reusable(t, input.minutes);
+    const outstanding = t.leases.some((l) => !closed(l));
+    requireThat(!outstanding || reuse, "LEASE_OUTSTANDING");
     let request: Target;
     const files = new Map<string, Buffer>();
     if ("ifRevision" in input) {
@@ -247,30 +582,121 @@ export class Operations {
       }
     } else request = input;
     const registry = this.registry(t.owner);
-    const { provider, target } = registry.select(request);
-    requireThat(
-      !input.expectedProvider || input.expectedProvider === provider,
-      "ROUTE_CHANGED",
-    );
+    const allocation = randomUUID();
+    const options = {
+      owner: member ? undefined : t.owner,
+      minutes: input.minutes,
+      strategy: input.strategy,
+      expectedProvider: input.expectedProvider,
+      maxCents: input.maxCents,
+      idleSeconds: input.idleSeconds,
+      quoteId: input.quoteId,
+      reuse,
+      allocation: outstanding ? undefined : allocation,
+    };
+    const selected = registry.select(request, options);
+    if (selected.reuseLease) {
+      const l = current(t, selected.reuseLease);
+      const provider = this.boundProvider(t, l);
+      if (member)
+        requireThat(
+          !provider.privateOwner && billedTo(provider, member.budget),
+          "BUDGET_UNAVAILABLE",
+        );
+      requireThat(this.reusable(t, input.minutes), "LEASE_OUTSTANDING");
+      const alias = {
+        key: input.key,
+        fingerprint,
+        quoteId: selected.quoteId,
+        requestedQuoteId: input.quoteId,
+      };
+      (l.aliases ??= []).push(alias);
+      l.lastActivityAt = Date.now();
+      this.db.save(t);
+      return receipt(l, alias);
+    }
+    requireThat(!outstanding, "LEASE_OUTSTANDING");
+    const { provider, target, quoteId, estimatedCents, reservationCents } =
+      selected;
     const adapter = registry.get(provider);
+    if (member) {
+      requireThat(billedTo(adapter, member.budget), "BUDGET_UNAVAILABLE");
+      requireThat(
+        !adapter.privateOwner && reservationCents && reservationCents > 0,
+        "UNKNOWN_PRICE",
+      );
+      // The single writer persists checking before the first await, including
+      // while provider preflight is in progress. Uncertain cleanup holds the slot.
+      requireThat(
+        !this.db
+          .active()
+          .some((other) => accountHash(other.owner) === accountHash(t.owner)),
+        "MEMBER_LEASE_OUTSTANDING",
+      );
+    }
     const l: Lease = {
       id: randomUUID(),
       fingerprint,
       key: input.key,
       provider,
-      target,
+      target: member
+        ? {
+            ...target,
+            capabilities: target.capabilities.filter((c) => c !== "exec"),
+          }
+        : target,
       until: Date.now() + input.minutes * 60000,
       state: adapter.accountTag ? "checking" : "pending",
-      allocation: randomUUID(),
+      allocation,
       accountTag: adapter.accountTag,
+      privateOwner: adapter.privateOwner,
+      quoteId,
+      requestedQuoteId: input.quoteId,
+      estimatedCents,
+      reservationCents,
     };
     t.leases.push(l);
     this.db.save(t);
+    const started = Date.now();
+    let startupObserved = false;
+    let dispatchFailed = false;
+    let dispatchFailure: unknown;
+    const observe = (success: boolean) => {
+      startupObserved = true;
+      try {
+        adapter.observe?.(target, Date.now() - started, success);
+      } catch {
+        // A telemetry failure must not change the outcome of an allocation.
+      }
+    };
+    const validateDispatch = () => {
+      try {
+        requireThat(Date.now() < l.until, "LEASE_EXPIRED");
+        this.boundProvider(t, l);
+        const fresh = this.registry(t.owner).select(request, {
+          ...options,
+          quoteId,
+        });
+        requireThat(
+          fresh.provider === provider &&
+            !fresh.reuseLease &&
+            fresh.quoteId === quoteId,
+          "ROUTE_CHANGED",
+        );
+      } catch (e) {
+        dispatchFailed = true;
+        dispatchFailure = e;
+        throw e;
+      }
+    };
     try {
       l.remote = await adapter.acquire({
-        target,
+        target: l.target,
         key: l.allocation,
+        reservationCents: reservationCents ?? undefined,
+        validateDispatch,
         dispatch: () => {
+          if (!adapter.metered) validateDispatch();
           l.state = "pending";
           this.db.save(t);
         },
@@ -281,15 +707,23 @@ export class Operations {
       l.state = "cleanup";
       this.db.save(t);
       l.state = "ready";
+      l.lastActivityAt = Date.now();
       ready(l);
-      if ("ifRevision" in input) await this.restore(t, l, files);
-      else this.db.save(t);
+      observe(true);
+      if ("ifRevision" in input) {
+        await this.restore(t, l, files);
+        this.touch(t, l);
+      } else this.db.save(t);
       return receipt(l);
     } catch (e) {
       // Reload the last committed revision. Never publish in-memory changes after a failed commit.
       const saved = this.db.get(t.owner, t.id);
       const lease = saved.leases.at(-1)!;
-      if (e instanceof BookingConflict || lease.state === "checking") {
+      if (
+        e instanceof BookingConflict ||
+        lease.state === "checking" ||
+        (dispatchFailed && e === dispatchFailure)
+      ) {
         lease.state = e instanceof BookingConflict ? "conflict" : "unbooked";
         this.db.save(saved);
         if (lease.state === "unbooked" && e instanceof Fault) throw e;
@@ -297,6 +731,7 @@ export class Operations {
           lease.state === "conflict" ? "BOOKING_CONFLICT" : "PREFLIGHT_FAILED",
         );
       }
+      if (!startupObserved) observe(false);
       lease.remote ||= l.remote;
       await this.release(saved, lease);
       if (lease.state !== "released")
@@ -357,6 +792,8 @@ export class Operations {
   }
   private async release(t: Task, l: Lease) {
     if (closed(l)) return receipt(l);
+    for (const [id, s] of this.viewers)
+      if (s.lease === l.id) this.viewers.delete(id);
     if (l.state === "checking") {
       l.state = "unbooked";
       this.db.save(t);
@@ -364,27 +801,71 @@ export class Operations {
     }
     l.state = "cleanup";
     this.db.save(t);
+    let actualCents: (() => Promise<number | undefined>) | undefined;
     try {
-      const p = this.boundProvider(t, l);
+      const p = this.boundProvider(t, l, true);
       l.remote ||= await p.reconcile?.(l.allocation);
       if (l.remote && (await p.release(l.remote))) {
         l.state = "released";
         l.releasedAt = Date.now();
+        if (p.actualCents) {
+          const remote = l.remote;
+          actualCents = () => p.actualCents!(remote);
+        }
       }
     } catch {
       /* Keep the reservation until destruction is verified. */
     }
     this.db.save(t);
+    if (actualCents) {
+      let cents: number | undefined;
+      const timeout = new AbortController();
+      try {
+        cents = await Promise.race([
+          actualCents(),
+          wait(2000, undefined, { signal: timeout.signal }),
+        ]);
+      } catch {
+        // Cost lookup is independent of verified cleanup.
+      } finally {
+        timeout.abort();
+      }
+      if (cents !== undefined && Number.isSafeInteger(cents) && cents >= 0) {
+        l.actualCents = cents;
+        this.db.save(t);
+      }
+    }
     return receipt(l);
+  }
+  private hasViewer(l: Lease) {
+    const operations: Operations & {
+      activePeers?: () => ReadonlyMap<string, string>;
+    } = this;
+    for (const allocation of operations.activePeers?.().values() ?? [])
+      if (allocation === l.allocation) return true;
+    return false;
+  }
+  private idle(l: Lease, now: number) {
+    return (
+      !l.recording &&
+      l.lastActivityAt !== undefined &&
+      now - l.lastActivityAt >= this.idleTimeoutMs &&
+      !this.hasViewer(l)
+    );
   }
   async sweep() {
     await Promise.all(
       this.db.active().map(async (t) => {
-        if (this.busy.has(t.id)) return;
+        if (this.db.busy.has(t.id)) return;
         await this.lock(t, async () => {
-          for (const l of t.leases)
-            if (!closed(l) && (l.state !== "ready" || l.until <= Date.now()))
+          for (const l of t.leases) {
+            const now = Date.now();
+            if (
+              !closed(l) &&
+              (l.state !== "ready" || l.until <= now || this.idle(l, now))
+            )
               await this.release(t, l);
+          }
         });
       }),
     );

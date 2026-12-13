@@ -1,3 +1,4 @@
+import { initialProfile } from "./initial-profile.js";
 // Local vaults never send credentials or project data over the network.
 const bytes = new TextEncoder();
 const prefix = "agent-studio.v1.";
@@ -11,8 +12,7 @@ function encode(buffer) {
   return btoa(result);
 }
 const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-async function read(id, key, retain = true) {
-  const raw = localStorage.getItem(id);
+async function read(id, key, retain = true, raw = localStorage.getItem(id)) {
   const { salt, iv, body } = JSON.parse(raw);
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: decode(iv), additionalData: bytes.encode(id) },
@@ -41,9 +41,14 @@ export async function unlock(email, password, initial, retain = true) {
   const raw = localStorage.getItem(id);
   if (initial && raw)
     throw Error("This profile already exists in this browser.");
-  if (!initial && !raw)
-    throw Error("No profile on this browser. Create one to continue.");
-  const salt = raw ? JSON.parse(raw).salt : encode(random(16));
+  // Only try the encrypted starter on first sign-in. AES-GCM binds both
+  // the normalized email (additional data) and the password to this record.
+  const starter = !initial && raw === null;
+  const salt = raw
+    ? JSON.parse(raw).salt
+    : starter
+      ? initialProfile.salt
+      : encode(random(16));
   const base = await crypto.subtle.importKey(
     "raw",
     bytes.encode(password),
@@ -65,9 +70,20 @@ export async function unlock(email, password, initial, retain = true) {
     await save(state);
   } else {
     try {
-      state = await read(id, key, retain);
+      state = await read(
+        id,
+        key,
+        retain,
+        starter ? JSON.stringify(initialProfile) : raw,
+      );
     } catch {
-      throw Error("Unable to unlock this profile. Check your password.");
+      throw Error("Check your email and password or create a local profile.");
+    }
+    if (starter && retain) {
+      // Save only after successful authentication and check for another
+      // tab creating the same profile while the key was being derived.
+      current.raw = null;
+      await save(state);
     }
   }
   if (retain)

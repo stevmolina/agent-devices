@@ -115,3 +115,109 @@ test("private loopback viewer isolates browser from service credentials", async 
   );
   assert.ok(text.includes(base64));
 });
+
+test("Mac watch link pins its role and cannot use legacy taps or another session", async (t) => {
+  const session = randomUUID();
+  const seen: object[] = [];
+  const { server, origin, key } = await serveViewer(
+    { mac: { ...phone, role: "watch" } },
+    async () => assert.fail(),
+    async (input) => {
+      seen.push(input);
+      return { session, target: { os: "macos", kind: "vm" } };
+    },
+  );
+  t.after(() => {
+    server.close();
+  });
+  const post = (path: string, body: object) =>
+    fetch(origin + path, {
+      method: "POST",
+      headers: {
+        origin,
+        "x-view-key": key,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ slot: "mac", ...body }),
+    });
+  assert.equal(
+    (await post("/remote", { op: "open", role: "control" })).status,
+    200,
+  );
+  assert.deepEqual(seen, [
+    { task: phone.task, lease: phone.lease, role: "watch", op: "open" },
+  ]);
+  assert.equal((await post("/remote", { session, op: "take" })).status, 403);
+  assert.equal(
+    (await post("/remote", { session: randomUUID(), op: "frame" })).status,
+    403,
+  );
+  assert.equal((await post("/frame", { tap: [0.1, 0.2] })).status, 409);
+  assert.equal(seen.length, 1);
+});
+
+test("dashboard capability only reads linked screens from authorized origins", async (t) => {
+  const ctx = fixture();
+  const { server, origin, key, watchCode } = await serveViewer(links, ctx.call);
+  t.after(() => {
+    server.close();
+  });
+  const [port, watchKey] = watchCode.split(".");
+  assert.equal(origin, "http://127.0.0.1:" + port);
+  const dashboard = "https://shiplymcp.vercel.app";
+  const watch = (
+    data: object,
+    from = dashboard,
+    token = watchKey,
+    method = "POST",
+    path = "/watch",
+  ) =>
+    fetch(origin + path, {
+      method,
+      headers: {
+        origin: from,
+        "content-type": "application/json",
+        "x-watch-key": token,
+      },
+      body: method === "POST" ? JSON.stringify(data) : undefined,
+    });
+  assert.equal(
+    (await watch({}, "https://agent-devices.vercel.app")).status,
+    200,
+  );
+  const options = await watch({}, dashboard, watchKey, "OPTIONS");
+  assert.equal(options.status, 204);
+  assert.equal(options.headers.get("access-control-allow-origin"), dashboard);
+  assert.equal((await watch({}, "https://unrelated.example")).status, 403);
+  assert.equal((await watch({}, dashboard, key)).status, 403);
+  assert.equal((await watch({ slot: "iphone", tap: [0, 0] })).status, 400);
+  assert.equal(
+    (
+      await watch(
+        { slot: "iphone", tap: [0, 0] },
+        dashboard,
+        watchKey,
+        "POST",
+        "/WATCH/",
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await watch({ slot: "iphone" }, dashboard, watchKey, "POST", "/frame"))
+      .status,
+    403,
+  );
+  assert.deepEqual(await (await watch({})).json(), {
+    slots: ["iphone", "ipad"],
+  });
+  assert.equal(ctx.actions.length, 0);
+  const frame = await (await watch({ slot: "iphone" })).json();
+  assert.equal(frame.control, false);
+  assert.equal(frame.image, "data:image/png;base64," + base64);
+  ctx.expire();
+  assert.deepEqual(await (await watch({ slot: "ipad" })).json(), {
+    error: "LEASE_NOT_READY",
+  });
+  assert.equal(ctx.actions.length, 1);
+});

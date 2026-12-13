@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  planOffers,
+  selectOffer,
+  type Rate,
+  type RoutingOptions,
+} from "./routing.js";
 export const os = z.enum(["linux", "macos", "ios", "android", "windows"]);
 export const kind = z.enum([
   "vm",
@@ -52,9 +58,12 @@ export function targetMatches(requested: Target, available: Target): boolean {
   return (
     requested.os === available.os &&
     requested.kind === available.kind &&
-    (requested.model ?? modelsFor(requested)[0]) ===
-      (available.model ?? modelsFor(available)[0])
+    normalizedModel(requested) === normalizedModel(available)
   );
+}
+
+export function normalizedModel(target: Target) {
+  return target.model ?? modelsFor(target)[0];
 }
 
 export type Action =
@@ -66,8 +75,16 @@ export type Action =
   | { type: "poster-png" }
   | { type: "screen" }
   | { type: "inspect" }
+  | {
+      type: "drag";
+      x: number;
+      y: number;
+      endX: number;
+      endY: number;
+      duration: number;
+    }
   | { type: "tap"; x: number; y: number }
-  // Automation of an iPhone or iPad simulator.
+  // iPhone and iPad automation. Android also supports type and record when probed.
   | { type: "elements" }
   | { type: "info" }
   | { type: "install-url"; url: string; appId: string }
@@ -90,13 +107,34 @@ export interface Provider {
   // A live adapter binds its leases to one credential and calls dispatch
   // immediately before sending create. Other adapters start as pending.
   accountTag?: string;
+  privateOwner?: string;
+  availability?(
+    target: Target,
+    ownAllocation?: string,
+  ): "available" | "saturated" | "unavailable" | "unknown";
+  rate?(target: Target): Rate | undefined;
+  metrics?(target: Target): { startupMs?: number; reliability?: number };
+  observe?(target: Target, startupMs: number, success: boolean): void;
+  actualCents?(remote: string): Promise<number | undefined>;
+  metered?: boolean;
+  budgetRemainingCents?(): number;
+  noteBudgetDenial?(allocation: string, cents: number): void;
   acquire(input: {
     target: Target;
     key: string;
     minutes: number;
+    reservationCents?: number;
+    validateDispatch?: () => void;
     dispatch?: () => void;
   }): Promise<string>;
   act(id: string, action: Action): Promise<Result>;
+  connect?(id: string, session: string, sdp: string): Promise<string>;
+  interact?(
+    id: string,
+    session: string,
+    ticket: string,
+    action: Action,
+  ): Promise<void>;
   release(id: string): Promise<boolean>;
   reconcile?(key: string): Promise<string | undefined>;
 }
@@ -116,6 +154,7 @@ export function needs(a: Action): Capability {
       return "inspect";
     case "install-url":
       return "install";
+    case "drag":
     case "launch":
     case "open-url":
     case "type":
@@ -142,28 +181,11 @@ export class Registry {
     requireThat(p, "PROVIDER_UNAVAILABLE");
     return p;
   }
-  plan(requested: Target) {
-    const { os, kind, capabilities } = requested;
-    const route = this.routes[os + "." + kind];
-    return [...this.entries.values()].flatMap((p) =>
-      p.targets.map((t) => {
-        const reason =
-          t.os !== os || t.kind !== kind
-            ? "wrong OS or kind"
-            : !targetMatches(requested, t)
-              ? "wrong model"
-              : route && p.id !== route
-                ? "disabled by route"
-                : capabilities.some((c) => !t.capabilities.includes(c))
-                  ? "missing capability"
-                  : null;
-        return { provider: p.id, target: t, reason };
-      }),
-    );
+  plan(requested: Target, options: RoutingOptions = {}) {
+    const route = this.routes[requested.os + "." + requested.kind];
+    return planOffers(this.entries, requested, route, options);
   }
-  select(t: Target) {
-    const match = this.plan(t).find((m) => !m.reason);
-    requireThat(match, "UNSUPPORTED_TARGET");
-    return match;
+  select(requested: Target, options: RoutingOptions = {}) {
+    return selectOffer(this.entries, this.plan(requested, options), options);
   }
 }

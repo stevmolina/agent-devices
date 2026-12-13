@@ -5,6 +5,12 @@ import { join } from "node:path";
 import { requireThat, type Target } from "./provider.js";
 export const digest = (data: Buffer | string) =>
   createHash("sha256").update(data).digest("hex");
+export type LeaseAlias = {
+  key: string;
+  fingerprint: string;
+  quoteId: string;
+  requestedQuoteId?: string;
+};
 export type Lease = {
   id: string;
   key: string;
@@ -15,6 +21,15 @@ export type Lease = {
   remote?: string;
   allocation: string;
   accountTag?: string;
+  privateOwner?: string;
+  aliases?: LeaseAlias[];
+  quoteId?: string;
+  requestedQuoteId?: string;
+  estimatedCents?: number | null;
+  reservationCents?: number | null;
+  actualCents?: number;
+  lastActivityAt?: number;
+  recording?: boolean;
   state:
     | "checking"
     | "unbooked"
@@ -24,8 +39,9 @@ export type Lease = {
     | "cleanup"
     | "released";
   releasedAt?: number;
+  humanPaused?: boolean;
 };
-export function closed(l: Lease) {
+export function closed(l: Pick<Lease, "state">) {
   return (
     l.state === "released" || l.state === "unbooked" || l.state === "conflict"
   );
@@ -46,6 +62,7 @@ export type Task = {
 };
 export class Store {
   private db: DatabaseSync;
+  readonly busy = new Set<string>();
   constructor(dir: string) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
@@ -86,6 +103,12 @@ export class Store {
       .get(owner, id);
     requireThat(row, "NOT_FOUND");
     return JSON.parse(String(row.body));
+  }
+  owned(owner: string) {
+    return this.db
+      .prepare("SELECT body FROM tasks WHERE owner=? ORDER BY rowid DESC")
+      .all(owner)
+      .map((row) => JSON.parse(String(row.body)) as Task);
   }
   active() {
     return this.db

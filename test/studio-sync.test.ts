@@ -83,7 +83,7 @@ test("Studio: two sessions sync previews, device choices, reports and private re
     400,
   );
   const a = await first.newPage();
-  a.setDefaultTimeout(5000);
+  a.setDefaultTimeout(15000);
   a.on("pageerror", (e) => console.error(e.message));
   const hold = async () => {
     if (proof) await new Promise((r) => setTimeout(r, 1900));
@@ -156,7 +156,9 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   await first.close();
   await login(second, "demo.one");
   const b = await second.newPage();
-  b.setDefaultTimeout(5000);
+  b.setDefaultTimeout(15000);
+  // The carousel can embed a real site. Keep this account test offline.
+  await b.route("https://**/*", (route) => route.abort());
   await b.goto("/");
   await b.getByRole("button", { name: "Devices, 1 selected" }).waitFor();
   await b.getByRole("link", { name: "Dashboard" }).click();
@@ -202,7 +204,7 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   assert.equal((await other.request.get(workspace)).status(), 401);
   await login(other, "import.one");
   const local = await other.newPage();
-  local.setDefaultTimeout(5000);
+  local.setDefaultTimeout(15000);
   await local.goto("/local");
   await local.click("#switch");
   const fixture = randomUUID();

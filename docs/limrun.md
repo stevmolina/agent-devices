@@ -15,7 +15,7 @@ private temporary home and working directory. The server discards both afterward
 | macOS sandbox (Xcode)                      | Shell, files, build iOS simulator app                  |
 | iPhone or iPad simulator                   | Files, install and launch, screen, inspect, tap, input, record |
 | Apple Watch simulator                      | Screen and coordinate taps only                        |
-| Android phone, tablet or foldable emulator | Shell, files, install and launch, screen, inspect, tap |
+| Android phone, tablet or foldable emulator | Shell, files, install and launch, screen, inspect, tap, type and record when supported |
 | macOS VM                                   | Shell, files, install and launch, screen, tap          |
 
 These are command capabilities. Account access and capacity still apply. No
@@ -52,6 +52,34 @@ For a file checkpoint, pass a destination such as
 For the iOS build, leave the Xcode step unchanged. On the verification step
 use `"destination":{"os":"ios","kind":"simulator","model":"ipad"}` to install
 the universal simulator build on iPad. Omit the destination for iPhone.
+
+## Automate an Android emulator
+
+At startup the server reads `lim android type --help` and `lim android record --help`
+without credentials. It offers `input` for focused typing and `record` for named
+recordings independently. If a command or required flag is missing, planning
+excludes that capability. A guest can still reject a command at runtime.
+There is no fallback to a shell or a local emulator.
+
+```sh
+pnpm devices device_plan '{"os":"android","kind":"emulator","capabilities":["input","record"]}'
+```
+
+After acquiring a matching lease, tap a test field to focus it. Use these
+`device_act` arguments in MCP or pass each JSON object to `pnpm devices device_act`.
+Replace the placeholders with the task and lease IDs.
+
+```jsonl
+{"task":"TASK","lease":"LEASE","action":{"type":"record","state":"start"}}
+{"task":"TASK","lease":"LEASE","action":{"type":"type","text":"Hola Lima"}}
+{"task":"TASK","lease":"LEASE","action":{"type":"record","state":"stop"}}
+```
+
+Use test data only. Text travels as a process argument and can appear in
+the video. For typing, check the field with `inspect`
+or `screen` if its final value matters. Stop on the same lease before release.
+The server requests one named recording per lease without cloud persistence
+or upload. Stop returns the MP4 in `base64` with a 64 MiB limit.
 
 ## Automate an iPhone or iPad
 
@@ -126,6 +154,9 @@ observed responses in tests. No live app build or resume was run.
 ## Offline checks
 
 Run `pnpm exec tsx --test test/limrun.test.ts`. The stub runner exercises lifecycle
-and action contracts without a key, device or booking. A separate local Xcode
-check compiled the UIKit fixture and verified the signature of the unpacked arm64
+and action contracts without a key, device or booking. Android tests replay command
+responses and the [sample MP4](proof/limrun-models.mp4). They do not verify a live
+field or encoder.
+
+A separate local Xcode check compiled the UIKit fixture and verified the signature of the unpacked arm64
 simulator app. The [Offset run](offset.md#live-proof--december-13-2026) verified a separate remote Xcode build, iOS session, PNG export and release. Capacity and overage depend on the account.

@@ -18,7 +18,7 @@ function token(base: URL, renew = false) {
     .then(({ login }) => login(new URL("/mcp", base)))
     .catch(() => {
       session = undefined;
-      throw new Blocked("No se pudo iniciar sesión en Agent Devices");
+      throw new Blocked("No se pudo iniciar sesión en Shiply");
     });
   return session;
 }
@@ -55,7 +55,7 @@ function service() {
     const reply = (await response.json()) as Reply;
     if (response.ok) return reply;
     const code = /^[A-Z_]+$/.test(reply.error) ? reply.error : response.status;
-    throw new Blocked(`Agent Devices respondió ${code} en ${operation}`);
+    throw new Blocked(`Shiply respondió ${code} en ${operation}`);
   };
 }
 
@@ -79,8 +79,18 @@ export async function bookIphone(
       ...(needsInstall ? ["install"] : []),
     ],
   };
-  const { offers } = await call("device_plan", target, signal);
-  if (!offers?.some((o: Reply) => o.reason === null))
+  // Older deployments accept only the target. Refresh the quote with the
+  // requested duration once the server advertises priced plans.
+  const catalog = await call("device_plan", target, signal);
+  const plan =
+    "selected" in catalog && minutes !== 5
+      ? await call("device_plan", { ...target, minutes }, signal)
+      : catalog;
+  const choice =
+    "selected" in plan
+      ? plan.selected
+      : plan.offers?.find((o: Reply) => o.reason === null);
+  if (!choice)
     throw new Blocked("El servicio no ofrece un iPhone con estas acciones");
   const { task } = await call(
     "task_create",
@@ -113,7 +123,7 @@ export async function bookIphone(
   try {
     const { lease } = await call(
       "device_acquire",
-      { task, key: "attempt", minutes, ...target },
+      { task, key: "attempt", minutes, ...target, quoteId: choice.quoteId },
       signal,
     );
     return {
