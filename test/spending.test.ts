@@ -221,29 +221,24 @@ test("public tasks are private, four admins share one spending limit across REST
     assert.equal(r.error, "NOT_FOUND");
     assert.equal(r.spending.daily.limitCents, 1000);
   }
-  for (const command of [
-    "device_acquire",
-    "task_resume",
-    "artifact_read",
-    "device_act",
-    "inbox_read",
-  ]) {
-    const denied = await post("visitor", command, { task: free.task });
-    assert.equal(denied.error, "TEAM_ACCESS_RESTRICTED");
-    assert.equal(denied.access.role, "public");
-    assert.match(denied.nextStep, /explicit grant/);
+  assert.equal(free.access.role, "member");
+  assert.equal(free.access.canBook, true);
+  const denied = await post("visitor", "inbox_read", { task: free.task });
+  assert.equal(denied.error, "TEAM_ACCESS_RESTRICTED");
+  assert.match(denied.nextStep, /inbox/);
+  for (let n = 1; n <= 50; n++) {
+    const result = await post("visitor", "task_create", {
+      ...taskInput,
+      key: "p" + n,
+    });
+    assert(result.task && result.task !== free.task);
   }
-  for (let n = 1; n < 50; n++)
-    await ops.call("visitor", "task_create", { ...taskInput, key: "p" + n });
-  assert.equal(
-    (await post("visitor", "task_create", { ...taskInput, key: "extra" }))
-      .error,
-    "FREE_TASK_LIMIT",
-  );
   assert.equal(
     (await post("visitor", "task_create", taskInput)).task,
     free.task,
   );
+  assert.equal(creates, 0);
+  console.log("51 private tasks for one verified visitor, no bookings");
   const own = await post("two", "task_create", taskInput);
   const args = { task: own.task, ...linux, minutes: 1, key: "run" };
   await client.connect(
@@ -315,11 +310,12 @@ test("public tasks are private, four admins share one spending limit across REST
   assert.match(cli.stderr, /Spending alert.*daily.*10.00/);
   assert.equal(JSON.parse(cli.stdout).spending.daily.remainingCents, 0);
   config.adminEmails.delete("two@example.org");
-  assert.equal((await client.listTools()).tools.length, 3);
-  assert.equal(
-    (await post("two", "device_acquire", args)).error,
-    "TEAM_ACCESS_RESTRICTED",
-  );
+  const downgraded = (await client.listTools()).tools;
+  assert.equal(downgraded.length, 10);
+  assert(!downgraded.some((tool) => tool.name === "inbox_read"));
+  assert.equal((await post("two", "device_acquire", args)).lease, booked.lease);
+  assert.equal(creates, 1);
+  assert.equal((await post("two", "device_plan", linux)).spending, undefined);
   delete shared.budget;
   assert.equal(
     (await post("owner", "device_acquire", args)).error,
@@ -328,7 +324,7 @@ test("public tasks are private, four admins share one spending limit across REST
   config.adminEmails.delete("owner@example.org");
   assert.equal(
     (await post("owner", "device_acquire", args)).error,
-    "TEAM_ACCESS_RESTRICTED",
+    "BOOKINGS_DISABLED",
   );
   assert.equal((await post("owner", "device_plan", linux)).spending, undefined);
 });

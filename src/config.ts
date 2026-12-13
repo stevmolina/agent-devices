@@ -76,7 +76,7 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
   }
   const teamEmails = emailList("DEVICES_TEAM_EMAILS");
   const adminEmails = emailList("DEVICES_ADMIN_EMAILS");
-  // Existing team admissions are free-only. Execution needs its own exact grant.
+  // With public access off, only exact executor grants upgrade team access.
   const executorEmails = emailList("DEVICES_EXECUTOR_EMAILS");
   const executorOrg = env.DEVICES_EXECUTOR_ORG_ID;
   requireThat(

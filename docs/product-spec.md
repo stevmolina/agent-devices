@@ -78,7 +78,7 @@ The agent requests capabilities such as building with Xcode, inspecting a screen
 | Android | Limrun emulator actions exist in the adapter. The store workflow remains unverified. |
 | Windows and physical phones | Future adapters. Hardware, signing, and account availability need separate verification. |
 
-Verified public users can plan devices and manage private tasks when public access is enabled. Admins can book under [shared reservation limits](deploy.md#shared-booking-limits). Bookings default to off. Planning checks configuration. The existing [Offset proof](offset.md) demonstrates a cloud handoff. The [offline inbox test](service.md) demonstrates revocation with synthetic data. Neither establishes a working store test grid, automatic app login, or a shared live viewer.
+In public mode verified users can plan devices and execute their own private tasks. Members and admins can book under [shared reservation limits](deploy.md#shared-booking-limits). Bookings default to off. Planning checks configuration. The existing [Offset proof](offset.md) demonstrates a cloud handoff. The [offline inbox test](service.md) demonstrates revocation with synthetic data. Neither establishes a working store test grid, automatic app login, or a shared live viewer.
 
 ## Required features and proof
 

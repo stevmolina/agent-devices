@@ -17,13 +17,13 @@ const descriptions: Record<Command, string> = {
   task_create: "Create a task. Reuse the same key for a retry.",
   task_status: "Read revision, next step, leases and release receipts.",
   device_acquire:
-    "Reuse this task’s compatible lease or book the cheapest eligible device by default. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries.",
+    "Reuse this task’s compatible lease or book the cheapest eligible device by default. New member bookings require an approved maxCents. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries.",
   device_act:
     "Run one supported action. For build-ios, marker writes main.swift and studio writes Offset.swift and Seed.swift. Both take a word. On the verified studio simulator, poster-png reads the latest exported frame as base64. An iPhone or iPad simulator also takes elements, info, install-url, launch, open-url, type, press-key, scroll and record. Elements, info and record stop return base64. On Android check input for type on a focused field and record for start and stop on the same lease. Stop returns a base64 MP4 up to 64 MiB. Use test data only.",
   task_checkpoint:
     "Save the listed source files at the current revision. For build-ios include main.swift alone or Offset.swift and Seed.swift together.",
   task_resume:
-    "Restore files or run the next build or simulator step. May incur charges. Reuse the same key for retries.",
+    "Restore files or run the next build or simulator step. New member bookings require an approved maxCents. May incur charges. Reuse the same key for retries.",
   device_release: "Destroy a borrowed worker. Only released confirms cleanup.",
   inbox_read: "Read the synthetic test inbox if the owner allowed it.",
   artifact_read: "Read one private source file or screen by task and revision.",
@@ -96,12 +96,13 @@ export function http(
     const email = verified ?? (await verifiedEmail(config.issuer, token, sub));
     if (config.adminEmails?.has(email))
       return { subject, account: sub, org, role: "admin" };
-    if (config.executorEmails?.has(email) && org === config.executorOrg)
+    if (
+      config.publicAccess ||
+      (config.executorEmails?.has(email) && org === config.executorOrg)
+    )
       return { subject, account: sub, org, role: "member" };
-    if (config.teamEmails?.has(email))
-      return { subject, account: sub, org, role: "team" };
-    requireThat(config.publicAccess, "UNAUTHORIZED");
-    return { subject, account: sub, org, role: "public" };
+    requireThat(config.teamEmails?.has(email), "UNAUTHORIZED");
+    return { subject, account: sub, org, role: "team" };
   }
   const bookingsDisabled = (name: Command) =>
     booksDevice(name) &&
@@ -198,18 +199,20 @@ export function http(
     }
     if (member && "offers" in result && result.offers) {
       const request = schemas.device_plan.parse(args);
-      result.offers = result.offers.map((o) => ({
-        ...o,
-        target: {
-          ...o.target,
-          capabilities: o.target.capabilities.filter((c) => c !== "exec"),
-        },
-        reason:
-          o.reason ??
-          (request.capabilities.includes("exec")
-            ? "member action restricted"
-            : null),
-      }));
+      result.offers = result.offers.map(
+        ({ priceSource, startupMs, reliability, ...o }) => ({
+          ...o,
+          target: {
+            ...o.target,
+            capabilities: o.target.capabilities.filter((c) => c !== "exec"),
+          },
+          reason:
+            o.reason ??
+            (request.capabilities.includes("exec")
+              ? "member action restricted"
+              : null),
+        }),
+      );
       result.selected = result.offers.find((o) => !o.reason) ?? null;
     }
     const advice =

@@ -188,6 +188,7 @@ export async function guided(call: Call, input: Input) {
       ...target,
       task,
       key,
+      maxCents: input.maxCents ?? selected.reservationCents,
       quoteId: selected.quoteId,
       expectedProvider: provider,
     });
