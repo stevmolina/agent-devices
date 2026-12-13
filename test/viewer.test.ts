@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { linkedScreens, serveViewer } from "../src/viewer.js";
+
+const phone = { task: randomUUID(), lease: randomUUID(), touch: [393, 852] };
+const tablet = { task: randomUUID(), lease: randomUUID() };
+const links = { iphone: phone, ipad: tablet };
+const base64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+function fixture() {
+  const actions: object[] = [];
+  let expires = Date.now() + 60000;
+  return {
+    actions,
+    expire() {
+      expires = 0;
+    },
+    async call(op: string, args: object) {
+      const { task } = args as { task: string };
+      const binding = task === phone.task ? phone : tablet;
+      if (op === "task_status")
+        return {
+          task,
+          leases: [
+            {
+              lease: binding.lease,
+              until: expires,
+              state: "ready",
+              target: {
+                os: "ios",
+                kind: "simulator",
+                model: binding === phone ? "iphone" : "ipad",
+                capabilities: ["screen", "tap"],
+              },
+            },
+          ],
+        };
+      assert.equal(op, "device_act");
+      actions.push(args);
+      return { base64 };
+    },
+  };
+}
+test("viewer keeps each frame and optional tap bound to its current lease", async () => {
+  const ctx = fixture();
+  const read = linkedScreens(links, ctx.call);
+  const [a, b] = await Promise.all([
+    read({ slot: "iphone" }),
+    read({ slot: "ipad" }),
+  ]);
+  assert.equal(a.control, true);
+  assert.equal(b.control, false);
+  assert.equal(b.image, "data:image/png;base64," + base64);
+  await read({ slot: "iphone", tap: [0.5, 0.5] });
+  await assert.rejects(read({ slot: "ipad", tap: [0, 0] }), /READ_ONLY/);
+  await assert.rejects(read({ slot: "iphone", tap: [1, 0] }));
+  await assert.rejects(read({ slot: "iphone", action: "exec" }));
+  assert.deepEqual(ctx.actions, [
+    { task: phone.task, lease: phone.lease, action: { type: "screen" } },
+    { ...tablet, action: { type: "screen" } },
+    {
+      task: phone.task,
+      lease: phone.lease,
+      action: { type: "tap", x: 196, y: 426 },
+    },
+  ]);
+});
+test("viewer rejects unlinked, wrong, stale and expired sessions before acting", async () => {
+  const ctx = fixture();
+  assert.throws(() => linkedScreens({ iphone: phone, se: phone }, ctx.call));
+  const read = linkedScreens(
+    { iphone: tablet, ipad: { ...phone, lease: randomUUID() } },
+    ctx.call,
+  );
+  await assert.rejects(read({ slot: "mac" }), /NOT_LINKED/);
+  await assert.rejects(read({ slot: "iphone" }), /WRONG_TARGET/);
+  await assert.rejects(read({ slot: "ipad" }), /STALE_LEASE/);
+  ctx.expire();
+  await assert.rejects(
+    linkedScreens(links, ctx.call)({ slot: "iphone" }),
+    /LEASE_NOT_READY/,
+  );
+  assert.equal(ctx.actions.length, 0);
+});
+test("private loopback viewer isolates browser from service credentials", async (t) => {
+  const ctx = fixture();
+  const { server, origin, key } = await serveViewer(links, ctx.call);
+  t.after(() => {
+    server.close();
+  });
+  const page = await fetch(origin + "/live");
+  assert.match(await page.text(), /live.js/);
+  const post = (from: string, secret: string) =>
+    fetch(origin + "/frame", {
+      method: "POST",
+      headers: {
+        origin: from,
+        "x-view-key": secret,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ slot: "iphone" }),
+    });
+  assert.equal((await post("https://example.org", key)).status, 403);
+  assert.equal((await post(origin, "invalid")).status, 403);
+  assert.equal(ctx.actions.length, 0);
+  const res = await post(origin, key);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  const text = await res.text();
+  assert.ok(
+    !text.includes(phone.task) &&
+      !text.includes(phone.lease) &&
+      !text.includes(key),
+  );
+  assert.ok(text.includes(base64));
+});

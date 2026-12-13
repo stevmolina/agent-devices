@@ -4,6 +4,10 @@ Give an agent the computer or phone it needs for the next step. Let it keep work
 
 **December 13, 2026** · Private service with WorkOS, Streamable HTTP MCP, a CLI and a durable task store. Agent Computer and Limrun adapters are implemented. Cloud bookings are off by default.
 
+## View existing sessions
+
+Run `DEVICES_URL=https://devices.mcpbox.dev pnpm devices view "$DEVICES_VIEW_LINKS"` to open a private viewer for your own active leases. See [session bindings and pull request checks](docs/viewer.md). Viewing never starts or extends a reservation.
+
 ## Compare screen sizes
 
 Open [Device Preview](studio/preview/index.html) from your checkout. Choose up to nine browser sizes and try the sample shop or enter a URL that allows embedding. Only the sample mirrors actions. This local preview uses your browser and does not start cloud sessions.

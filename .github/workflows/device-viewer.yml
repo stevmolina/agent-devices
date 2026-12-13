@@ -1,0 +1,64 @@
+name: Device viewer
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm build && pnpm check
+  existing-sessions:
+    if: vars.CHECK_DEVICE_SESSIONS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    needs: integration
+    environment: device-viewer
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # No checkout or PR artifacts. Use only a protected environment with required reviewers.
+      - name: Check authorized screens without booking or saving frames
+        env:
+          TOKEN: ${{ secrets.DEVICES_TOKEN }}
+          LINKS: ${{ secrets.DEVICES_VIEW_LINKS }}
+        run: |
+          node --input-type=module <<'JS'
+          const fail = () => { throw new Error("Unable to verify all existing sessions") }
+          async function post(op, args) {
+            const res = await fetch("https://devices.mcpbox.dev/api/v1/"+op, {
+              method:"POST", redirect:"error", signal:AbortSignal.timeout(15000),
+              headers:{"Content-Type":"application/json",Authorization:"Bearer "+process.env.TOKEN},
+              body:JSON.stringify(args)
+            })
+            if(!res.ok) fail()
+            return res.json()
+          }
+          try {
+            const expected=new Map(Object.entries({
+              mac:"macos.vm", dell:"windows.vm", thinkpad:"linux.vm",
+              iphone:"ios.simulator.iphone",se:"ios.simulator.iphone",ipad:"ios.simulator.ipad",
+              galaxy:"android.emulator.phone",pixel:"android.emulator.phone",tab:"android.emulator.tablet"
+            }))
+            const links=Object.entries(JSON.parse(process.env.LINKS))
+            if(!links.length || !process.env.TOKEN || new Set(links.map(([,l])=>l.task)).size!==links.length)fail()
+            await Promise.all(links.map(async ([slot,{task,lease}])=>{
+              const info=await post("task_status",{task})
+              const session=info.leases.at(-1)
+              const {os,kind,model,capabilities}=session.target
+              const actual=[os,kind,model??({ios:"iphone",android:"phone"})[os]].filter(Boolean).join(".")
+              if(info.task!==task || lease!==session.lease || expected.get(slot)!==actual ||
+                 session.state!=="ready" || !(session.until>Date.now()) || !capabilities.includes("screen"))fail()
+              const {base64}=await post("device_act",{task,lease,action:{type:"screen"}})
+              if(!/^iVBORw0KGgo|^\/9j\//.test(base64))fail()
+            }))
+            console.log("Verified existing screens:",links.length)
+          } catch { fail() }
+          JS

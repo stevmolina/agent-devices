@@ -15,6 +15,7 @@ RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
 COPY studio/Offset.swift ./studio/
+COPY studio/preview ./studio/preview
 RUN pnpm build
 
 FROM base AS deps

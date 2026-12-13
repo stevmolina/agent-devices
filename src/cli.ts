@@ -27,7 +27,7 @@ async function main() {
   const [name, body, ...extra] = process.argv.slice(2);
   if (!name || name === "--help") {
     console.log(
-      "devices studio WORD RUN_KEY [--allow-charges [--try]]\ndevices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
+      "devices view <bindings-JSON>\ndevices studio WORD RUN_KEY [--allow-charges [--try]]\ndevices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
         Object.keys(schemas).join("\n") +
         "\n\nOptional model for device_plan, device_acquire, and task_resume.destination:\n" +
         "iOS simulator: iphone (default), ipad, watch\n" +
@@ -45,7 +45,7 @@ async function main() {
               (name === "studio" &&
                 extra.length === 3 &&
                 extra[2] === "--try")))
-        : Object.hasOwn(schemas, name) && !extra.length),
+        : (name === "view" || Object.hasOwn(schemas, name)) && !extra.length),
     "Invalid arguments. See --help.",
   );
   const base = new URL(process.env.DEVICES_URL ?? "http://127.0.0.1:8787");
@@ -90,6 +90,17 @@ async function main() {
         : "Request failed",
     );
     return data;
+  }
+  if (name === "view") {
+    const { serveViewer } = await import("./viewer.js");
+    const { origin, key } = await serveViewer(JSON.parse(body), call);
+    console.error(
+      "Private viewer (do not share). Ctrl+C stops viewing only.\n" +
+        origin +
+        "/live#" +
+        key,
+    );
+    return;
   }
   const result = recipe
     ? await handoff(

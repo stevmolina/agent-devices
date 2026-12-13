@@ -10,3 +10,4 @@
 !deploy/lim/package*.json
 !studio/
 !studio/Offset.swift
+!studio/preview/**
