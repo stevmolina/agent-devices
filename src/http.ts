@@ -132,6 +132,7 @@ export function http(
     name: Command,
     args: unknown,
     freshOnly: boolean,
+    studioView: boolean,
   ): Promise<Record<string, unknown>> => {
     requireThat(permitted(caller, name), "TEAM_ACCESS_RESTRICTED");
     const run =
@@ -171,6 +172,7 @@ export function http(
       args,
       member,
       freshOnly,
+      studioView,
     );
     // Both guided and direct commands pass here. A storage failure must
     // never replay a provider operation or prevent release.
@@ -181,6 +183,13 @@ export function http(
       typeof result.base64 === "string"
     ) {
       const { task, lease, action } = schemas.device_act.parse(args);
+      if (action.type === "screen") {
+        try {
+          config.studio.saveFrame(caller, task, lease, result.base64);
+        } catch {
+          // A preview is optional. Never retry the device action to store it.
+        }
+      }
       if (action.type === "record" && action.state === "stop") {
         let recordingId: string | null = null;
         try {
@@ -226,10 +235,11 @@ export function http(
     name: Command,
     args: unknown,
     freshOnly = false,
+    studioView = false,
   ) => {
     let outcome = "OK";
     try {
-      const result = await dispatch(caller, name, args, freshOnly);
+      const result = await dispatch(caller, name, args, freshOnly, studioView);
       if (typeof result.state === "string") outcome = result.state;
       return result;
     } catch (e) {
@@ -274,7 +284,8 @@ export function http(
             book:
               permitted(caller, "device_acquire") &&
               !bookingsDisabled("device_acquire"),
-            run: (name: Command, args: unknown) => call(caller, name, args),
+            run: (name: Command, args: unknown) =>
+              call(caller, name, args, false, true),
           };
         };
         next();

@@ -118,3 +118,16 @@ export function saveCapture({ task, lease }, blob) {
     "POST",
   );
 }
+
+export async function savedFrame(id) {
+  const response = await fetch(
+    endpoint + "live/frames/" + encodeURIComponent(id),
+    {
+      cache: "no-store",
+      redirect: "error",
+      headers: { "X-Studio": binding },
+    },
+  );
+  if (!response.ok) throw Error("Saved screen unavailable");
+  return createImageBitmap(await response.blob());
+}

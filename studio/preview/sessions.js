@@ -1,4 +1,4 @@
-import { liveRequest, saveCapture } from "./sync.js";
+import { liveRequest, savedFrame, saveCapture } from "./sync.js";
 
 const phones = { android: "Android emulator", ios: "iPhone simulator" };
 function picker(enabled) {
@@ -27,25 +27,49 @@ export function sessions(body, ask, esc, toast) {
   const root = document.createElement("div");
   root.className = "studioSessions stack";
   body.prepend(root);
-  let frameRequest,
-    closed = false,
-    watching,
-    timer,
+  const watching = new Map();
+  let closed = false,
     refresh,
     previous,
     pendingLease,
     working = false;
-  function disconnect() {
-    clearTimeout(timer);
-    if (watching?.recorder?.state === "recording") watching.recorder.stop();
-    watching = undefined;
-    root.querySelector(".deviceView")?.replaceChildren();
+  function disconnect(id) {
+    const session = watching.get(id);
+    if (!session) return;
+    clearTimeout(session.timer);
+    if (session.recorder?.state === "recording") session.recorder.stop();
+    watching.delete(id);
+    session.pane.remove();
+  }
+  function disconnectAll() {
+    for (const id of watching.keys()) disconnect(id);
+  }
+  async function showSaved(pane, frame) {
+    const note = document.createElement("p");
+    note.textContent =
+      phones[frame.os] +
+      " · Last screen · " +
+      new Date(frame.created).toLocaleString();
+    pane.append(note);
+    try {
+      const image = await savedFrame(frame.id);
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      image.close();
+      pane.append(canvas);
+    } catch {
+      note.textContent = "Saved screen unavailable.";
+    }
   }
   async function perform(fn) {
     if (working || closed) return;
     working = true;
     try {
-      await frameRequest?.catch(() => {});
+      await Promise.allSettled(
+        [...watching.values()].map((s) => s.frameRequest),
+      );
       await fn();
     } catch (e) {
       toast(e.message);
@@ -54,28 +78,32 @@ export function sessions(body, ask, esc, toast) {
       if (!closed) await load();
     }
   }
-  function watch(pair, lease) {
-    disconnect();
-    const pane = root.querySelector(".deviceView");
+  function watch(pair, lease, pane) {
     const canvas = document.createElement("canvas");
-    const session = (watching = { pair, lease, canvas });
+    const session = { pair, lease, canvas, pane };
+    watching.set(pair.lease, session);
     const note = document.createElement("p");
     note.textContent = "Connecting…";
     pane.append(canvas, note);
     const ctx = canvas.getContext("2d");
     let pending = false;
     async function frame() {
-      if (watching !== session) return;
+      if (watching.get(pair.lease) !== session) return;
       if (Date.now() >= lease.until) {
-        disconnect();
+        disconnect(pair.lease);
+        previous = undefined;
+        await load();
         return;
       }
       if (!pending && !working && !document.hidden) {
         pending = true;
         try {
-          frameRequest = liveRequest({ ...pair, op: "screen" });
-          const image = await createImageBitmap(await frameRequest);
-          if (watching === session && Date.now() < lease.until) {
+          session.frameRequest = liveRequest({ ...pair, op: "screen" });
+          const image = await createImageBitmap(await session.frameRequest);
+          if (
+            watching.get(pair.lease) === session &&
+            Date.now() < lease.until
+          ) {
             if (
               canvas.width !== image.width ||
               canvas.height !== image.height
@@ -90,20 +118,21 @@ export function sessions(body, ask, esc, toast) {
           }
           image.close();
         } catch (e) {
-          if (watching === session) {
-            disconnect();
-            toast(e.message);
+          if (watching.get(pair.lease) === session) {
+            note.textContent = "Screen paused. Retrying…";
+            session.timer = setTimeout(frame, 10000);
           }
           return;
         } finally {
           pending = false;
         }
       }
-      if (watching === session) timer = setTimeout(frame, 1800);
+      if (watching.get(pair.lease) === session)
+        session.timer = setTimeout(frame, 3000);
     }
     if (lease.capabilities.includes("tap"))
       canvas.onclick = (e) => {
-        if (watching !== session) return;
+        if (watching.get(pair.lease) !== session) return;
         const r = canvas.getBoundingClientRect();
         perform(() =>
           liveRequest({
@@ -183,26 +212,17 @@ export function sessions(body, ask, esc, toast) {
       const devices = tasks.flatMap((t) =>
         t.leases.map((l) => ({ ...l, task: t.task, goal: t.goal })),
       );
-      if (
-        watching &&
-        !devices.some(
-          (d) =>
-            d.lease === watching.pair.lease &&
-            d.state === "ready" &&
-            d.until > Date.now(),
-        )
-      )
-        disconnect();
-      const pane =
-        root.querySelector(".deviceView") || document.createElement("div");
-      pane.className = "deviceView";
+      const live = devices.filter(
+        (d) => execute && ready(d) && d.capabilities.includes("screen"),
+      );
+      for (const id of watching.keys())
+        if (!live.some((d) => d.lease === id)) disconnect(id);
       root.innerHTML = `${data.fixture ? "<p><strong>Local test · No charges</strong> · Sample frames and replay. Taps switch frames. No emulator is running.</p>" : ""}${picker(book && execute)}<h2>My devices · ${devices.length}</h2>
      ${
        devices
          .map((d, i) => {
            const active = ready(d);
            return `<div class="panel row"><div><strong>${esc(d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os)} ${esc(d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)} · until ${new Date(d.until).toLocaleTimeString()}</p></div><div class="inline" data-index="${i}">
-       ${execute && active && d.capabilities.includes("screen") ? '<button class="outline" data-action="watch">Watch</button>' : ""}
        ${execute && active && d.capabilities.includes("record") ? `<button class="outline" data-action="record">${d.recording ? "Save recording" : "Record"}</button>` : ""}
        ${execute ? '<button class="outline danger" data-action="stop">Stop and release</button>' : ""}</div></div>`;
          })
@@ -212,17 +232,47 @@ export function sessions(body, ask, esc, toast) {
      ${clips.map((c, i) => `<div class="row"><span>${esc(tasks.find((t) => t.task === c.task)?.goal || "Recording")} · ${new Date(c.created).toLocaleString()}</span><button class="outline" data-clip="${i}">Replay</button></div>`).join("")}
      <h2>My tasks · ${tasks.length}</h2>
      ${tasks.map((t) => `<div class="row"><span>${esc(t.goal)}</span><span>${t.leases.length ? "Active" : t.next === "done" ? "Complete" : "No active device"} · Revision ${t.revision}</span></div>`).join("") || "<p>Your tasks will appear here.</p>"}`;
-      root.querySelector(".deviceSlot").replaceWith(pane);
-      const launched = devices.find((d) => d.lease === pendingLease);
-      if (
-        execute &&
-        launched &&
-        ready(launched) &&
-        launched.capabilities.includes("screen")
-      ) {
-        pendingLease = undefined;
-        watch({ task: launched.task, lease: launched.lease }, launched);
-        pane.scrollIntoView({ block: "nearest" });
+      const slot = root.querySelector(".deviceSlot");
+      for (const d of live) {
+        let pane = watching.get(d.lease)?.pane;
+        if (!pane) {
+          pane = document.createElement("section");
+          pane.className = "deviceView";
+          const title = document.createElement("strong");
+          title.textContent = phones[d.os] + " · Live";
+          pane.append(title);
+          watch({ task: d.task, lease: d.lease }, d, pane);
+        }
+        slot.append(pane);
+        if (d.lease === pendingLease) {
+          pendingLease = undefined;
+          pane.scrollIntoView({ block: "nearest" });
+        }
+      }
+      for (const frame of data.frames ?? []) {
+        const pane = document.createElement("section");
+        pane.className = "deviceView saved";
+        slot.append(pane);
+        showSaved(pane, frame);
+      }
+      if (!live.length && !data.frames?.length && clips.length) {
+        const pane = document.createElement("section");
+        pane.className = "deviceView saved";
+        const video = document.createElement("video");
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = "metadata";
+        video.onloadedmetadata = () => {
+          if (Number.isFinite(video.duration))
+            video.currentTime = Math.max(0, video.duration - 0.05);
+        };
+        video.onerror = () => pane.remove();
+        video.src = "/studio-api/clips/" + clips[0].id;
+        pane.append(
+          "Last recording · " + new Date(clips[0].created).toLocaleString(),
+          video,
+        );
+        slot.append(pane);
       }
       root.onclick = (e) => {
         const btn = e.target.closest("button");
@@ -268,14 +318,15 @@ export function sessions(body, ask, esc, toast) {
         if (!btn.dataset.action) return;
         const d = devices[btn.parentElement.dataset.index],
           pair = { task: d.task, lease: d.lease };
-        if (btn.dataset.action === "watch") return watch(pair, d);
+
         perform(async () => {
           if (btn.dataset.action === "record")
             return liveRequest({
               ...pair,
               op: d.recording ? "saveRecording" : "startRecording",
             });
-          if (watching?.pair.lease === d.lease) disconnect();
+          disconnect(d.lease);
+          previous = undefined;
           try {
             if (d.recording)
               await liveRequest({ ...pair, op: "saveRecording" });
@@ -292,7 +343,7 @@ export function sessions(body, ask, esc, toast) {
         });
       };
     } catch (e) {
-      disconnect();
+      disconnectAll();
       previous = undefined;
       root.textContent = e.message;
     }
@@ -304,6 +355,6 @@ export function sessions(body, ask, esc, toast) {
   return () => {
     closed = true;
     clearInterval(refresh);
-    disconnect();
+    disconnectAll();
   };
 }

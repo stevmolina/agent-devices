@@ -66,6 +66,14 @@ export function studioLive(
     l.access = await l.studioAccess(l.identity, l.member);
     next();
   });
+  router.get("/frames/:id", (req, res) => {
+    if (!res.locals.access.execute) return res.sendStatus(403);
+    const frame = db
+      .prepare("SELECT kind,body FROM frames WHERE scope=? AND id=?")
+      .get(res.locals.scope, req.params.id);
+    if (!frame) return res.sendStatus(404);
+    res.type(String(frame.kind)).end(frame.body);
+  });
   router.get("/", (_req, res) => {
     const { subject, book, execute } = res.locals.access as Access;
     const tasks = store.owned(subject).map((t) => ({
@@ -100,7 +108,23 @@ export function studioLive(
         "SELECT r.task,r.lease,r.id,c.created FROM replays r JOIN clips c ON c.scope=r.scope AND c.id=r.id WHERE r.scope=? ORDER BY c.created DESC",
       )
       .all(res.locals.scope);
+    const active = new Set(
+      tasks.flatMap((t) =>
+        t.leases
+          .filter((l) => l.state === "ready" && l.until > Date.now())
+          .map((l) => l.lease),
+      ),
+    );
+    const frames = execute
+      ? db
+          .prepare(
+            "SELECT id,os,lease,created FROM frames WHERE scope=? ORDER BY created DESC",
+          )
+          .all(res.locals.scope)
+          .filter((f) => !active.has(String(f.lease)))
+      : [];
     res.json({
+      frames,
       tasks,
       clips,
       book,
