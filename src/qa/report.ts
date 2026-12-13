@@ -305,7 +305,21 @@ const watchable = ({ cell, attempt }: Side) =>
 const verdictOf = (cell?: Cell) =>
   cell?.status === "finished" ? cell.verdict : undefined;
 
-export const compareRuns: CompareRuns = (before, after) => {
+export const compareRuns: CompareRuns = (original, after) => {
+  // A repeat may cover only some cases or targets. Compare just those.
+  const partial =
+    after.repeatOf === original.id &&
+    (original.cases.some((c) => !after.cases.some((x) => x.id === c.id)) ||
+      original.targets.some((t) => !after.targets.includes(t)));
+  const before: Run = partial
+    ? {
+        ...original,
+        cases: original.cases.filter((c) =>
+          after.cases.some((x) => x.id === c.id),
+        ),
+        targets: original.targets.filter((t) => after.targets.includes(t)),
+      }
+    : original;
   const side = (run: Run, useFailure: boolean) => {
     const cells = buildReport(run).rows.flatMap((r) => r.cells);
     return (caseId: string, target: Target): Side => {
@@ -492,6 +506,10 @@ export const compareRuns: CompareRuns = (before, after) => {
       ],
     )}.`,
   ];
+  if (partial)
+    lines.push(
+      `Repetición parcial: compara ${cells.length} de las ${original.cases.length * original.targets.length} pruebas de la corrida original.`,
+    );
   if (!comparable)
     lines.push(
       "Las dos corridas no son equivalentes, así que no se puede dar nada por arreglado:",

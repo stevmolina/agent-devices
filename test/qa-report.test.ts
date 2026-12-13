@@ -381,3 +381,17 @@ test("the sample files match the generator and cover every result", () => {
   assert.ok(counts.passed && counts.failed && counts.blocked && counts.skipped);
   assert.equal(new Set(sample.comparison.cells.map((c) => c.outcome)).size, 5);
 });
+
+test("a partial repeat of the original run can be fixed", () => {
+  const failed = cell("android-emulator", ["failed", "failed", "failed"]);
+  const before = run("before", [cell("web-chromium", ["passed"]), failed]);
+  const after = run("after", [cell("android-emulator", ["passed"])]);
+  const repeat = compareRuns(before, { ...after, repeatOf: before.id });
+  assert.equal(repeat.comparable, true);
+  assert.deepEqual(
+    repeat.cells.map((c) => [c.target, c.outcome]),
+    [["android-emulator", "fixed"]],
+  );
+  assert.match(repeat.summary, /compara 1 de las 2 pruebas/);
+  assert.equal(compareRuns(before, after).comparable, false);
+});
