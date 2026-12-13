@@ -162,7 +162,7 @@ h1 {
   letter-spacing: -0.061em;
   line-height: 1.12;
   text-align: center;
-  margin: clamp(20px, 5vh, 86px) 12px 28px;
+  margin: clamp(20px, 5vh, 86px) 12px 14px;
 }
 em {
   font:
@@ -181,14 +181,16 @@ em {
     0 2px 6px #28397008,
     inset 0 0 0 1px #ffffff22;
 }
-form {
-  width: min(688px, 92%);
+form,
+#connect {
+  width: min(560px, 92%);
   padding: 7px;
   margin: auto;
   gap: 9px;
   border-radius: 20px;
 }
-form label {
+form label,
+#connect label {
   flex: auto;
   gap: 10px;
   padding-left: 12px;
@@ -237,7 +239,7 @@ form:focus-within {
   background: #224ee3;
 }
 #stage {
-  margin: clamp(30px, 5vh, 78px) auto 0;
+  margin: clamp(18px, 2.8vh, 52px) auto 0;
   padding-bottom: 24px;
 }
 #scroller {
@@ -560,6 +562,9 @@ dialog p {
 }
 .focus header,
 .focus h1,
+.focus #intro,
+.focus #connect,
+.focus #actions,
 .focus form {
   display: none;
 }
@@ -786,4 +791,92 @@ dialog p {
 }
 #prev svg {
   transform: rotate(180deg);
+}
+
+[hidden] {
+  display: none !important;
+}
+#intro {
+  color: var(--muted);
+  text-align: center;
+  margin: 0 auto 23px;
+  width: 92%;
+  font-size: 16px;
+  line-height: 1.5;
+}
+#connect,
+#connect label,
+#actions {
+  display: flex;
+  align-items: center;
+}
+#endpoint {
+  font:
+    500 14px ui-monospace,
+    monospace;
+  color: var(--ink);
+  min-width: 0;
+  width: 100%;
+  outline: none;
+}
+#connect label svg {
+  color: var(--blue);
+}
+#copy {
+  min-width: 166px;
+  gap: 9px;
+}
+#actions {
+  justify-content: center;
+  gap: 9px;
+  margin-top: 10px;
+  color: var(--muted);
+}
+#actions button {
+  font-size: 13px;
+}
+#actions svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 700px) {
+  #connect,
+  form {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  #connect label,
+  form label {
+    flex: auto;
+    min-height: 40px;
+    justify-content: center;
+    padding: 0;
+  }
+  #endpoint {
+    font-size: clamp(11px, 3.6vw, 14px);
+    max-width: 32ch;
+  }
+  #copy {
+    margin-left: 0;
+    width: 100%;
+  }
+  #bar button {
+    width: 100%;
+  }
+  #intro {
+    font-size: 14px;
+    max-width: 330px;
+    margin-bottom: 15px;
+  }
+  #actions {
+    gap: 1px;
+  }
+  #actions button {
+    font-size: 12px;
+    gap: 5px;
+  }
+  h1 {
+    margin: 12px auto;
+  }
 }

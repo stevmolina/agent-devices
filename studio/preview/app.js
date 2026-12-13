@@ -1,5 +1,7 @@
 const get = (id) => document.getElementById(id);
 const paths = {
+  copy: "M9 9h12v12H9zM15 6V3H3v12h3",
+  link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
   help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4 2.83Q12 12.3 12 14M12 17h.01",
   moon: "M21 13A9 9 0 0 1 11 3a9.1 9.1 0 1 0 10 10Z",
   globe:
@@ -383,3 +385,34 @@ window.onresize = () => {
   placePicker();
 };
 updateDevices();
+
+const endpoint = get("endpoint");
+endpoint.onclick = () => endpoint.select();
+let resetCopy;
+get("copy").onclick = async () => {
+  const label = get("copy").querySelector("span");
+  try {
+    await navigator.clipboard.writeText(endpoint.value);
+    label.textContent = "Copied!";
+  } catch {
+    endpoint.focus();
+    endpoint.select();
+    label.textContent = "Copy manually";
+  }
+  clearTimeout(resetCopy);
+  resetCopy = setTimeout(() => (label.textContent = "Copy MCP URL"), 2500);
+};
+const instruction = get("intro").textContent;
+get("mode").onclick = () => {
+  const preview = get("bar").hidden;
+  get("bar").hidden = !preview;
+  get("connect").hidden = preview;
+  get("mode").innerHTML = preview
+    ? icon("link") + "Connect your agent"
+    : icon("globe") + "Preview a website";
+  get("intro").textContent = preview
+    ? "Enter your site’s URL to compare browser sizes."
+    : instruction;
+  if (preview) address.focus();
+  layout();
+};

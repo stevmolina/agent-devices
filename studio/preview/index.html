@@ -21,8 +21,23 @@
       </nav>
     </header>
     <main>
-      <h1>Test your site on <em>every screen.</em></h1>
-      <form class="glass" id="bar">
+      <h1>Give your agent <em>every device.</em></h1>
+      <p id="intro">
+        Paste this URL into your agent’s MCP settings to plan app tests.
+      </p>
+      <div class="glass" id="connect">
+        <label data-icon="link"
+          ><input
+            aria-label="MCP server URL"
+            id="endpoint"
+            readonly
+            value="https://devices.mcpbox.dev/mcp"
+        /></label>
+        <button id="copy" class="primary" data-icon="copy">
+          <span aria-live="polite">Copy MCP URL</span>
+        </button>
+      </div>
+      <form class="glass" id="bar" hidden>
         <label data-icon="globe">
           <input
             type="text"
@@ -34,6 +49,12 @@
             spellcheck="false"
           />
         </label>
+        <button class="primary" type="submit">
+          Preview <span data-icon="arrow"></span>
+        </button>
+      </form>
+      <div id="actions">
+        <button id="mode" data-icon="globe">Preview a website</button>
         <i></i>
         <button
           type="button"
@@ -43,10 +64,7 @@
         >
           Devices <span id="count"></span>
         </button>
-        <button class="primary" type="submit">
-          Preview <span data-icon="arrow"></span>
-        </button>
-      </form>
+      </div>
       <section id="picker" popover class="glass">
         <div class="row">
           <strong>Devices</strong><button id="all">Select all</button>
@@ -93,6 +111,11 @@
         <strong>Quick guide</strong
         ><button data-icon="close" title="Close"></button>
       </div>
+      <p>
+        Add the URL as a remote MCP server and sign in with an approved WorkOS
+        account. The hosted service currently supports planning. Device bookings
+        are disabled.
+      </p>
       <p>
         Pick your screen sizes in Devices. The sample print shop mirrors
         interactions across previews. Add two prints and reload to check the
