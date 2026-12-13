@@ -204,6 +204,7 @@ export async function serveViewer(
     }
   });
   const dashboardOrigins = new Set([
+    "https://shiplymcp.vercel.app",
     "https://agent-devices.vercel.app",
     "http://localhost:3000",
     "http://127.0.0.1:3000",

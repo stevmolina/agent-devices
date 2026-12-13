@@ -164,7 +164,7 @@ test("dashboard capability only reads linked screens from authorized origins", a
   });
   const [port, watchKey] = watchCode.split(".");
   assert.equal(origin, "http://127.0.0.1:" + port);
-  const dashboard = "https://agent-devices.vercel.app";
+  const dashboard = "https://shiplymcp.vercel.app";
   const watch = (
     data: object,
     from = dashboard,
@@ -181,6 +181,10 @@ test("dashboard capability only reads linked screens from authorized origins", a
       },
       body: method === "POST" ? JSON.stringify(data) : undefined,
     });
+  assert.equal(
+    (await watch({}, "https://agent-devices.vercel.app")).status,
+    200,
+  );
   const options = await watch({}, dashboard, watchKey, "OPTIONS");
   assert.equal(options.status, 204);
   assert.equal(options.headers.get("access-control-allow-origin"), dashboard);

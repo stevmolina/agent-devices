@@ -1,5 +1,7 @@
 # Shiply
 
+[Website](https://shiplymcp.vercel.app/) · [Dashboard](https://shiplymcp.vercel.app/dashboard)
+
 **Give your agent one test. See where it breaks across screens.**
 
 A customer adds two prints on mobile. Do both survive a reload? Shiply helps your team compare the same steps on the same app version and open the recording where results diverge.
