@@ -102,6 +102,92 @@ function matches({ attrs: a }: Item, l: Locator) {
       return false;
   }
 }
+// Android sometimes reports Chrome's toolbar and an empty compositor instead
+// of the page. Read that tab's accessibility tree, keeping taps on the device.
+async function chromeItems(port: string, surface: Box, locator: Locator) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, {
+    timeout: 5000,
+  });
+  try {
+    const pages = browser.contexts().flatMap((c) => c.pages());
+    const page = pages[0];
+    if (
+      pages.length !== 1 ||
+      !/^https?:/.test(page.url()) ||
+      !(await page.evaluate(
+        () =>
+          document.visibilityState === "visible" &&
+          document.readyState !== "loading",
+      ))
+    )
+      throw new Blocked("No se pudo identificar la página activa");
+    const client = await page.context().newCDPSession(page);
+    const { cssVisualViewport: v } = await client.send("Page.getLayoutMetrics");
+    const scale = (surface.right - surface.left) / v.clientWidth;
+    const top = surface.bottom - v.clientHeight * scale;
+    const { nodes } = await client.send("Accessibility.getFullAXTree");
+    if (
+      !nodes.some((n) => n.role?.value === "RootWebArea" && n.childIds?.length)
+    )
+      throw new Blocked("Página inaccesible");
+    const roles: Record<string, string> = {
+      button: "Button",
+      StaticText: "TextView",
+      textbox: "EditText",
+      checkbox: "CheckBox",
+      radio: "RadioButton",
+      image: "ImageView",
+    };
+    const items: Item[] = [];
+    for (const n of nodes) {
+      const backendNodeId = n.backendDOMNodeId,
+        role = n.role?.value;
+      if (
+        n.ignored ||
+        !backendNodeId ||
+        role === "RootWebArea" ||
+        role === "InlineTextBox"
+      )
+        continue;
+      const attrs: Record<string, string> = {
+        class: roles[role] ?? role,
+        text: n.name?.value ?? "",
+      };
+      if (
+        locator.by === "testId" ||
+        locator.by === "resourceId" ||
+        locator.by === "label"
+      ) {
+        const { node } = await client.send("DOM.describeNode", {
+          backendNodeId,
+        });
+        const a = node.attributes ?? [];
+        for (let i = 0; i < a.length; i += 2) {
+          if (a[i] === "id") attrs["resource-id"] = a[i + 1];
+          if (a[i] === "aria-label") attrs["content-desc"] = a[i + 1];
+        }
+      }
+      if (!matches({ ...surface, attrs }, locator)) continue;
+      const { model } = await client.send("DOM.getBoxModel", { backendNodeId });
+      const xs = model.border
+        .filter((_, i) => !(i % 2))
+        .map((x) => surface.left + (x - v.offsetX) * scale);
+      const ys = model.border
+        .filter((_, i) => i % 2)
+        .map((y) => top + (y - v.offsetY) * scale);
+      const left = Math.max(surface.left, Math.min(...xs)),
+        right = Math.min(surface.right, Math.max(...xs)),
+        y = Math.max(top, Math.min(...ys)),
+        bottom = Math.min(surface.bottom, Math.max(...ys));
+      if (right > left && bottom > y)
+        items.push({ attrs, left, right, top: y, bottom });
+    }
+    return items;
+  } finally {
+    await browser.close();
+  }
+}
 const chrome = "com.android.chrome";
 // Chrome reads these only while it is the emulator's debug app.
 const chromeFlags =
@@ -308,7 +394,32 @@ export const android: Driver = {
           l.by === "css"
         )
           throw new Blocked("No se pudo consultar la pantalla de Android");
-        const items = nodes(dump, screen).filter((i) => matches(i, l));
+        const tree = nodes(dump, screen);
+        const items = tree.filter((i) => matches(i, l));
+        if (
+          url &&
+          !tree.some((i) => i.attrs.class === "android.webkit.WebView")
+        ) {
+          const surface = tree.find(
+            (i) =>
+              i.attrs.package === chrome &&
+              i.attrs.class === "android.view.SurfaceView",
+          );
+          if (!surface)
+            throw new Blocked("No se pudo consultar la página de Chrome");
+          const port = await run([
+            "forward",
+            "tcp:0",
+            "localabstract:chrome_devtools_remote",
+          ]);
+          if (!/^\d+$/.test(port))
+            throw new Blocked("Chrome no está disponible");
+          try {
+            items.push(...(await chromeItems(port, surface, l)));
+          } finally {
+            await run(["forward", "--remove", "tcp:" + port], true);
+          }
+        }
         return l.nth === undefined ? items : items.slice(l.nth, l.nth + 1);
       };
       const target = async (l: Locator) => {

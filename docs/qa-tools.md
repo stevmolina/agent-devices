@@ -39,7 +39,7 @@ Set `ANDROID_SERIAL` and `QA_DISPOSABLE_EMULATOR` to the same disposable emulato
 
 - To test a website, set `launch.android.url`. It opens in the emulator's Chrome, whose data is cleared on every attempt. A `localhost` or `127.0.0.1` address reaches the server on your computer.
 - To test an app, set `apk` and `packageName`. This requires `apkanalyzer` on PATH. The driver checks the APK package before installing and clearing that app’s data.
-- Write a separate `android` recipe. Start with a `waitFor`, because pages take time to appear. Locators by `css` are not available, and Chrome's own controls count as visible elements.
+- Write a separate `android` recipe. Start with a `waitFor`, because pages take time to appear. Locators by `css` are not available, and Chrome's own controls count as visible elements. If Android omits the page, the driver reads the single visible tab through Chrome DevTools over a temporary local ADB port. Taps still go through Android. An unreadable page blocks the check, including checks for hidden buttons.
 
 See the [Android example](../examples/qa/fossify-notes/README.md).
 

@@ -36,7 +36,12 @@ case "$3 $4" in
 *clear*) echo Success;;
 *'wm'*) echo 400x800;;
 *'release'*) echo 15;;
-*'uiautomator dump'*) [ -f "$LOG.offline" ] && exit 1; cat <<'XML'
+*'forward tcp:0'*) echo 41234;;
+*'uiautomator dump'*) if [ -f "$LOG.chrome" ]; then
+echo '<hierarchy><node package="com.android.chrome" class="android.view.SurfaceView" bounds="[0,50][400,750]"/></hierarchy>'
+exit 0
+fi
+ [ -f "$LOG.offline" ] && exit 1; cat <<'XML'
 <hierarchy><node scrollable="true" bounds="[0,100][400,500]">
 <node text="Chat 00" bounds="[0,20][300,98]"/>
 <node text="Chat 21" bounds="[0,145][300,185]"/>
@@ -145,6 +150,53 @@ esac
     },
   });
   await web.act({ type: "goto", path: "/mine" });
+  // Chrome can return just the compositor while a button is still on screen.
+  await writeFile(process.env.LOG! + ".chrome", "");
+  const { chromium } = await import("playwright");
+  let readable = true;
+  const client = {
+    async send(method: string) {
+      if (method === "Page.getLayoutMetrics")
+        return {
+          cssVisualViewport: {
+            clientWidth: 200,
+            clientHeight: 300,
+            offsetX: 0,
+            offsetY: 0,
+          },
+        };
+      if (method === "DOM.getBoxModel")
+        return { model: { border: [10, 20, 50, 20, 50, 40, 10, 40] } };
+      return {
+        nodes: readable
+          ? [
+              { role: { value: "RootWebArea" }, childIds: ["1"] },
+              {
+                backendDOMNodeId: 1,
+                role: { value: "button" },
+                name: { value: "Join room" },
+              },
+            ]
+          : [],
+      };
+    },
+  };
+  const page = {
+    url: () => "http://127.0.0.1:4321/mine",
+    evaluate: async () => true,
+    context: () => ({ newCDPSession: async () => client }),
+  };
+  t.mock.method(chromium, "connectOverCDP", async () => ({
+    contexts: () => [{ pages: () => [page] }],
+    close: async () => {},
+  }));
+  const joinRoom = { by: "text", value: "Join room", exact: true } as const;
+  await web.act({ type: "tap", on: joinRoom });
+  readable = false;
+  await assert.rejects(
+    web.act({ type: "waitFor", on: joinRoom, state: "hidden", timeoutMs: 100 }),
+    Blocked,
+  );
   await web.close();
   const calls = await readFile(process.env.LOG!, "utf8");
   assert.match(
@@ -152,6 +204,8 @@ esac
     /clear' 'com.android.chrome.*set-debug-app.*reverse --no-rebind tcp:4321 tcp:4321.*4321\/rooms.*4321\/mine.*clear-debug-app.*--remove tcp:4321/s,
   );
   assert.doesNotMatch(calls, /install/);
+  assert.match(calls, /'input' 'tap' '60' '210'/);
+  assert.equal(calls.match(/forward --remove tcp:41234/g)?.length, 2);
 });
 
 test("Android opens either a website or an app", () => {
