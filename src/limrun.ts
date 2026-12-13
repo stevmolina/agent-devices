@@ -9,6 +9,7 @@ import {
 } from "./provider.js";
 import { act } from "./limrun/actions.js";
 import {
+  androidActions,
   client,
   object,
   modelOptions,
@@ -48,7 +49,6 @@ const defaults = {
       "screen",
       "inspect",
       "tap",
-      "input",
     ],
   },
   macos: {
@@ -240,17 +240,22 @@ async function book(
 }
 
 export async function installedLimrun(apiKey: string, run: Runner = runLim) {
-  const [ios, android] = await Promise.all([
+  const [ios, android, actions] = await Promise.all([
     modelOptions("ios", run),
     modelOptions("android", run),
+    androidActions(run),
   ]);
-  return limrun(apiKey, run, { ios, android });
+  return limrun(apiKey, run, { ios, android, actions });
 }
 
 export function limrun(
   apiKey: string,
   run: Runner = runLim,
-  options?: { ios: string[]; android: string[] },
+  options?: {
+    ios: string[];
+    android: string[];
+    actions?: ("input" | "record")[];
+  },
 ): Provider {
   const offers = platforms.flatMap((platform) =>
     targets[platform]
@@ -261,7 +266,16 @@ export function limrun(
           target === defaults[platform] ||
           options[platform].includes(target.model!),
       )
-      .map((target) => ({ platform, target })),
+      .map((target) => ({
+        platform,
+        target:
+          platform === "android" && options?.actions
+            ? {
+                ...target,
+                capabilities: [...target.capabilities, ...options.actions],
+              }
+            : target,
+      })),
   );
   const isolated = client(apiKey, run);
   const bookings = new Map<
@@ -331,12 +345,15 @@ export function limrun(
       return matches[0];
     },
     async act(lease, action) {
-      const { platform, id, target } = parseLease(lease);
-      const cap = needs(action);
-      if (!target.capabilities.includes(cap))
+      const parsed = parseLease(lease);
+      // Recheck the installed commands even for leases restored after a downgrade.
+      const offer = offers.find((entry) =>
+        targetMatches(parsed.target, entry.target),
+      );
+      if (!offer?.target.capabilities.includes(needs(action)))
         throw new Error("Unsupported Limrun action");
-      const result = await isolated(platform, id, (call, cwd) =>
-        act(platform, call, cwd, action),
+      const result = await isolated(parsed.platform, parsed.id, (call, cwd) =>
+        act(parsed, call, cwd, action),
       );
       if (result.text)
         result.text = result.text

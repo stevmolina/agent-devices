@@ -40,7 +40,7 @@ Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set
 | macos.sandbox | limrun | Xcode build, shell, files |
 | ios.simulator (iphone, ipad) | limrun | install and launch the marker or Offset, inspect, screen, tap, files, [automation and recording](limrun.md#automate-an-iphone-or-ipad) |
 | ios.simulator (watch) | limrun | screen and tap only |
-| android.emulator (phone, tablet, foldable) | limrun | shell, files, screen, inspect, tap |
+| android.emulator (phone, tablet, foldable) | limrun | shell, files, screen, inspect, tap, [typing and recording](limrun.md#automate-an-android-emulator) when supported |
 | macos.vm | limrun | shell, files, screen, tap |
 
 The Limrun adapter also implements Android and Mac installation. Public installs currently run only through the iOS recipe. Windows and physical hardware have no adapter. A request for physical hardware always requires an exact match. The local proof uses a Linux container, a distinct class from a VM.

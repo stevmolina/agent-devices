@@ -88,6 +88,60 @@ function filename(platform: Platform, name: string) {
 
 const maxVideo = 64 * 1024 * 1024;
 
+async function recording(file: string): Promise<Result> {
+  if ((await stat(file)).size > maxVideo)
+    throw new Error("Limrun recording too large");
+  const data = await readFile(file);
+  if (data.subarray(4, 8).toString() !== "ftyp")
+    throw new Error("Invalid Limrun recording");
+  return { data };
+}
+
+async function android(
+  call: Call,
+  file: string,
+  { id, digest }: { id: string; digest: string },
+  action: Action,
+): Promise<Result> {
+  if (action.type === "type") {
+    if (!action.text.isWellFormed() || action.text.includes("\0"))
+      throw new Error("Invalid Android text");
+    const ack = object(await call("type", "--focused", "--", action.text));
+    if (
+      ack.ok !== true ||
+      ack.instanceId !== id ||
+      ack.textLength !== action.text.length ||
+      object(object(ack.target).selector).focused !== true
+    )
+      throw new Error("Unconfirmed Android input");
+    return {};
+  }
+  if (action.type !== "record") throw new Error("Unsupported Limrun action");
+
+  // Without an explicit ID, stop would select the latest recording on the guest.
+  // Use the lease digest so a server restart cannot lose the association.
+  const recordingId = "agentdevices-" + digest;
+  const start = action.state === "start";
+  const ack = object(
+    await call(
+      "record",
+      action.state,
+      recordingId,
+      ...(start ? [] : ["--output", file]),
+    ),
+  );
+  if (
+    ack.ok !== true ||
+    ack.instanceId !== id ||
+    ack.recording !== start ||
+    (start
+      ? ack.recordingId !== recordingId || ack.persist !== false
+      : ack.localPath !== file || ack.uploaded !== false)
+  )
+    throw new Error("Unconfirmed Android recording");
+  return start ? {} : recording(file);
+}
+
 // Returned as bytes, because a page may show addresses that text would redact.
 const json = (value: unknown): Result => ({
   data: Buffer.from(JSON.stringify(value)),
@@ -155,12 +209,7 @@ async function automate(
         return {};
       }
       await call("record", "stop", "--output", file);
-      if ((await stat(file)).size > maxVideo)
-        throw new Error("Limrun recording too large");
-      const data = await readFile(file);
-      if (data.subarray(4, 8).toString() !== "ftyp")
-        throw new Error("Invalid Limrun recording");
-      return { data };
+      return recording(file);
     }
     default:
       throw new Error("Unsupported Limrun action");
@@ -168,11 +217,12 @@ async function automate(
 }
 
 export async function act(
-  platform: Platform,
+  lease: { platform: Platform; id: string; digest: string },
   call: Call,
   cwd: string,
   action: Action,
 ): Promise<Result> {
+  const { platform } = lease;
   const file = join(cwd, "download");
   switch (action.type) {
     case "exec":
@@ -324,6 +374,7 @@ export async function act(
     case "type":
     case "press-key":
     case "scroll":
+      if (platform === "android" && action.type==="type") return android(call,file,lease,action);
       if (platform === "ios") return automate(call, file, action);
       if (platform !== "android" && platform !== "macos") throw Error();
       if (action.type === "type") await call("type", "--", action.text);
@@ -350,6 +401,7 @@ export async function act(
       await call("tap", String(action.x), String(action.y));
       return {};
     default:
+      if (platform === "android") return android(call, file, lease, action);
       if (platform !== "ios") throw new Error("Expected iOS");
       return automate(call, file, action);
   }
