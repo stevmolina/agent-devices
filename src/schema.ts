@@ -23,6 +23,15 @@ const coordinate = z.int().min(0).max(16000);
 const filename = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_-]{0,80}\.(swift|txt|md|js|ts|json)$/);
+const appId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/);
+// The simulator is remote. It can only reach public HTTPS addresses.
+const url = z
+  .url({ protocol: /^https$/ })
+  .max(2048)
+  .refine((v) => {
+    const { username, password } = new URL(v);
+    return !username && !password;
+  }, "Remove the credentials from the URL");
 const action = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("marker"),
@@ -43,6 +52,31 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("poster-png") }),
   z.strictObject({ type: z.literal("screen") }),
   z.strictObject({ type: z.literal("inspect") }),
+  z.strictObject({ type: z.literal("elements") }),
+  z.strictObject({ type: z.literal("info") }),
+  z.strictObject({ type: z.literal("install-url"), url, appId }),
+  z.strictObject({ type: z.literal("launch"), appId }),
+  z.strictObject({ type: z.literal("open-url"), url }),
+  z.strictObject({
+    type: z.literal("type"),
+    text: z.string().min(1).max(2000),
+  }),
+  z.strictObject({
+    type: z.literal("press-key"),
+    key: z.string().regex(/^[a-z0-9]{1,12}$/),
+    modifier: z.enum(["command", "shift"]).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("scroll"),
+    direction: z.enum(["up", "down", "left", "right"]),
+    amount: z.int().min(1).max(5000),
+    x: coordinate,
+    y: coordinate,
+  }),
+  z.strictObject({
+    type: z.literal("record"),
+    state: z.enum(["start", "stop"]),
+  }),
 ]);
 export const schemas = {
   device_plan: z.strictObject(target).refine(validTargetModel, invalidModel),

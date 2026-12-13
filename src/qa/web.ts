@@ -115,7 +115,7 @@ export const web: Driver = {
   platform: "web",
   async open({ app, target, signal, videoPath }) {
     const launch = app.launch.web;
-    if (!launch || target === "android-emulator")
+    if (!launch || !target.startsWith("web-"))
       throw new Blocked(
         "Falta la configuración web o el destino no es compatible",
       );

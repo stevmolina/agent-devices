@@ -19,6 +19,8 @@ export const capability = z.enum([
   "screen",
   "inspect",
   "tap",
+  "input",
+  "record",
 ]);
 export type OS = z.infer<typeof os>;
 export type Kind = z.infer<typeof kind>;
@@ -64,7 +66,23 @@ export type Action =
   | { type: "poster-png" }
   | { type: "screen" }
   | { type: "inspect" }
-  | { type: "tap"; x: number; y: number };
+  | { type: "tap"; x: number; y: number }
+  // Automation of an iPhone or iPad simulator.
+  | { type: "elements" }
+  | { type: "info" }
+  | { type: "install-url"; url: string; appId: string }
+  | { type: "launch"; appId: string }
+  | { type: "open-url"; url: string }
+  | { type: "type"; text: string }
+  | { type: "press-key"; key: string; modifier?: "command" | "shift" }
+  | {
+      type: "scroll";
+      direction: "up" | "down" | "left" | "right";
+      amount: number;
+      x: number;
+      y: number;
+    }
+  | { type: "record"; state: "start" | "stop" };
 export type Result = { data?: Buffer; text?: string; exitCode?: number };
 export interface Provider {
   id: string;
@@ -88,9 +106,25 @@ export function requireThat(value: unknown, code: string): asserts value {
   if (!value) throw new Fault(code);
 }
 export function needs(a: Action): Capability {
-  return a.type === "write" || a.type === "read" || a.type === "poster-png"
-    ? "files"
-    : a.type;
+  switch (a.type) {
+    case "write":
+    case "read":
+    case "poster-png":
+      return "files";
+    case "elements":
+    case "info":
+      return "inspect";
+    case "install-url":
+      return "install";
+    case "launch":
+    case "open-url":
+    case "type":
+    case "press-key":
+    case "scroll":
+      return "input";
+    default:
+      return a.type;
+  }
 }
 export class Registry {
   private entries = new Map<string, Provider>();

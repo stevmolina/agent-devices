@@ -194,7 +194,7 @@ export class Engine {
 
   private addApp(app: App) {
     // Absolute paths, because the run may start from another folder.
-    for (const launch of [app.launch.web, app.launch.android])
+    for (const launch of [app.launch.web, app.launch.android, app.launch.ios])
       for (const command of [
         ...(launch?.reset ?? []),
         ...(launch?.start ? [launch.start] : []),
@@ -307,7 +307,12 @@ export class Engine {
   private async runCell(run: Run, cell: Cell, signal: AbortSignal) {
     cell.status = "running";
     // A first failure is repeated until there are 3 attempts with a verdict.
-    for (let number = 1; number <= 3; number++) {
+    // Cloud sessions cost money, so repeating on the iPhone is a choice.
+    const attempts =
+      cell.target === "ios-simulator" && process.env.QA_IOS_RETRIES !== "1"
+        ? 1
+        : 3;
+    for (let number = 1; number <= attempts; number++) {
       const attempt = await this.runAttempt(run, cell, number, signal);
       if (number === 1) {
         cell.verdict = attempt.verdict;
@@ -446,26 +451,29 @@ export class Engine {
         throw e;
       }
     }
+    const url =
+      "apk" in launch
+        ? undefined
+        : "app" in launch && launch.app
+          ? launch.app.url
+          : launch.url;
+    const ports = "apk" in launch ? launch.reversePorts : [];
     const ready = () =>
-      "url" in launch
-        ? answers(launch.url)
-        : Promise.all(launch.reversePorts.map((p) => listens(p))).then((all) =>
+      url
+        ? answers(url)
+        : Promise.all(ports.map((p) => listens(p))).then((all) =>
             all.every(Boolean),
           );
-    const what =
-      "url" in launch ? launch.url : `Puertos ${launch.reversePorts.join()}`;
+    const what = url ?? `Puertos ${ports.join()}`;
     if (!launch.start) {
-      if ("url" in launch && !(await ready()))
-        throw new Blocked(`${what}: no responde`);
+      if (url && !(await ready())) throw new Blocked(`${what}: no responde`);
       return undefined;
     }
     // Something else there would be tested instead of this revision.
-    const busy =
-      "url" in launch
-        ? await accepts(launch.url)
-        : (await Promise.all(launch.reversePorts.map((p) => listens(p)))).some(
-            Boolean,
-          );
+    // A public address can answer through its proxy before the app is ready.
+    const busy = url
+      ? platform === "web" && (await accepts(url))
+      : (await Promise.all(ports.map((p) => listens(p)))).some(Boolean);
     if (busy)
       throw new Blocked(`${what}: ya está en uso antes de iniciar el servidor`);
 

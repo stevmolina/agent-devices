@@ -619,3 +619,47 @@ test("wrong or unconfirmed models never yield a usable booking and remain releas
     assert.equal(s.calls.filter((a) => a[1] === "create").length, 1);
   }
 });
+
+test("iPhone automation passes exact arguments and returns validated data", async () => {
+  const lease = await stub().book();
+  const mp4 = Buffer.concat([
+    Buffer.from([0, 0, 0, 24]),
+    Buffer.from("ftypisom"),
+  ]);
+  let video = mp4;
+  const tree = [{ type: "Link", AXLabel: "https://example.com/a" }];
+  const s = stub(async (args) => {
+    if (args[1] === "element-tree") return response(tree);
+    if (args[1] === "info")
+      return response({ model: "iPhone", screenWidth: 400, screenHeight: 800 });
+    if (args[1] === "record" && args.includes("stop"))
+      await writeFile(flag(args, "--output"), video);
+    return response({ ok: true });
+  });
+  const { act } = s.provider;
+  const last = () => s.calls.at(-1)!;
+  const parse = (r: { data?: Buffer }) => JSON.parse(r.data!.toString());
+  // A page can show addresses. They must survive for the checks.
+  assert.deepEqual(parse(await act(lease, { type: "elements" })), tree);
+  assert.equal(parse(await act(lease, { type: "info" })).screenWidth, 400);
+  await act(lease, { type: "type", text: "--enter" });
+  assert.deepEqual(last().slice(-3), ["--require-focus", "--", "--enter"]);
+  await act(lease, { type: "press-key", key: "a", modifier: "command" });
+  assert.deepEqual(last().slice(-3), ["a", "--modifier", "command"]);
+  await act(lease, { type: "open-url", url: "https://example.com/" });
+  assert.deepEqual(last().slice(-1), ["https://example.com/"]);
+  await act(lease, {
+    type: "scroll",
+    direction: "down",
+    amount: 300,
+    x: 1,
+    y: 2,
+  });
+  assert.equal(flag(last(), "--coordinate"), "1,2");
+  await act(lease, { type: "record", state: "start" });
+  assert.deepEqual(await act(lease, { type: "record", state: "stop" }), {
+    data: mp4,
+  });
+  video = Buffer.from("not a video");
+  await assert.rejects(act(lease, { type: "record", state: "stop" }));
+});
