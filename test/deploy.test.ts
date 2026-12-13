@@ -229,3 +229,197 @@ test("public HTTP exposes revision, enforces the owner, and lists disabled booki
   assert.equal(acquire.mock.callCount(), 0);
   assert.deepEqual(db.get(config.owner, task).leases, []);
 });
+
+test("team access is opt-in and requires exact addresses and a live owner", () => {
+  const config = (value: string) =>
+    serverConfig({ ...publicEnv, DEVICES_TEAM_EMAILS: value }).teamEmails;
+  assert.equal(serverConfig(publicEnv).teamEmails.size, 0);
+  assert.equal(config("  ").size, 0);
+  assert.deepEqual(
+    [...config(" Dev@Example.org , dev@example.org, two@example.org ")],
+    ["dev@example.org", "two@example.org"],
+  );
+  for (const value of [
+    "*",
+    "*@example.org",
+    "example.org",
+    "bad,dev@example.org",
+    "dev@example.org,",
+  ]) {
+    assert.throws(() => config(value), /DEVICES_TEAM_EMAILS/);
+  }
+  assert.throws(
+    () => serverConfig({ DEVICES_TEAM_EMAILS: "dev@example.org" }),
+    /DEVICES_TEAM_EMAILS/,
+  );
+});
+
+test("verified team members can plan and manage only their own tasks across REST and MCP", async (t) => {
+  const server = createServer();
+  const client = new Client({ name: "team", version: "1" });
+  const dir = mkdtempSync(join(tmpdir(), "ad-team-"));
+  const db = new Store(dir);
+  t.after(async () => {
+    await client.close();
+    server.closeAllConnections();
+    server.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+  assert(addr && typeof addr === "object");
+  const base = "http://127.0.0.1:" + addr.port;
+  const resource = base + "/mcp";
+  const issuer = publicEnv.WORKOS_ISSUER;
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const verify = verifyWith(
+    issuer,
+    resource,
+    createLocalJWKSet({ keys: [await exportJWK(publicKey)] }),
+  );
+  const sign = (sub: string) =>
+    new SignJWT({ email: "one@example.org", email_verified: true })
+      .setProtectedHeader({ alg: "RS256" })
+      .setSubject(sub)
+      .setIssuer(issuer)
+      .setAudience(resource)
+      .setExpirationTime("2m")
+      .sign(privateKey);
+  const owner = await sign("owner"),
+    first = await sign("first"),
+    second = await sign("second");
+  const member = {
+    sub: "first",
+    email: "One@example.org",
+    email_verified: true,
+  };
+  let profile: object | undefined = member;
+  const originalFetch = globalThis.fetch;
+  let lookups = 0;
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(url) !== issuer + "/oauth2/userinfo")
+        return originalFetch(url, init);
+      lookups++;
+      assert.equal(init?.redirect, "error");
+      assert(init?.signal);
+      const auth = new Headers(init.headers).get("authorization");
+      if (auth === "Bearer " + second)
+        return Response.json({
+          sub: "second",
+          email: "two@example.org",
+          email_verified: true,
+        });
+      assert.equal(auth, "Bearer " + first);
+      if (!profile) throw Error("WorkOS offline");
+      return Response.json(profile);
+    },
+  );
+  const catalog = new Registry([offline()]);
+  const ops = new Operations(
+    db,
+    () => assert.fail("team must never reach a provider"),
+    catalog,
+  );
+  const teamEmails = serverConfig({
+    ...publicEnv,
+    DEVICES_TEAM_EMAILS: "one@example.org,two@example.org",
+  }).teamEmails;
+  server.on(
+    "request",
+    http(ops, {
+      issuer,
+      resource,
+      verify,
+      allowedOwner: "owner",
+      teamEmails,
+      allowBookings: true,
+    }),
+  );
+  const post = (token: string, op: string, body: object) =>
+    originalFetch(base + "/api/v1/" + op, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  const input = { goal: "Test private tasks", key: "same" };
+  const ownerTask = (await (await post(owner, "task_create", input)).json())
+    .task;
+  assert(ownerTask);
+  assert.equal((await post("invalid", "task_create", input)).status, 401);
+  assert.equal(lookups, 0);
+  for (profile of [
+    { ...member, email_verified: false },
+    { ...member, email_verified: "true" },
+    { sub: "first", email: member.email },
+    { ...member, sub: "owner" },
+    { ...member, email: "other@example.org" },
+    { ...member, email: "one+extra@example.org" },
+    { ...member, email: null },
+    undefined,
+  ]) {
+    const denied = await post(first, "task_create", input);
+    assert.equal(denied.status, 401);
+    assert.deepEqual(await denied.json(), { error: "UNAUTHORIZED" });
+  }
+  profile = member;
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(resource), {
+      requestInit: { headers: { authorization: "Bearer " + first } },
+    }),
+  );
+  assert.deepEqual(
+    (await client.listTools()).tools.map((tool) => tool.name).sort(),
+    ["device_plan", "task_create", "task_status"],
+  );
+  const plan = await client.callTool({
+    name: "device_plan",
+    arguments: { os: "linux", kind: "vm", capabilities: ["files"] },
+  });
+  assert(
+    Array.isArray((plan.structuredContent as { offers?: unknown })?.offers),
+  );
+  const created = await client.callTool({
+    name: "task_create",
+    arguments: input,
+  });
+  const task = (created.structuredContent as { task?: unknown })?.task;
+  assert.equal(typeof task, "string");
+  assert.notEqual(task, ownerTask);
+  assert.equal((await post(first, "task_status", { task })).status, 200);
+  const another = await (await post(second, "task_create", input)).json();
+  assert(another.task && another.task !== task);
+  assert.deepEqual(await (await post(second, "task_status", { task })).json(), {
+    error: "NOT_FOUND",
+  });
+  for (const id of [ownerTask, another.task]) {
+    assert.equal(
+      (await client.callTool({ name: "task_status", arguments: { task: id } }))
+        .isError,
+      true,
+    );
+  }
+  for (const name of Object.keys(schemas).filter(
+    (n) => !["device_plan", "task_create", "task_status"].includes(n),
+  )) {
+    assert.deepEqual(await (await post(first, name, { task })).json(), {
+      error: "TEAM_ACCESS_RESTRICTED",
+    });
+  }
+  assert.equal(
+    (await client.callTool({ name: "device_acquire", arguments: {} })).isError,
+    true,
+  );
+  profile = { ...member, email_verified: false };
+  assert.equal((await post(first, "task_status", { task })).status, 401);
+  profile = member;
+  teamEmails.delete("one@example.org");
+  assert.equal((await post(first, "task_status", { task })).status, 401);
+});
