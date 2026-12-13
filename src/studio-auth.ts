@@ -25,7 +25,8 @@ export function authKit(
     owner?: string;
     publicAccess: boolean;
     adminEmails: ReadonlySet<string>;
-    executorOrg?:string; executorEmails?:ReadonlySet<string>;
+    executorOrg?: string;
+    executorEmails?: ReadonlySet<string>;
     teamEmails: ReadonlySet<string>;
   },
 ): AuthKit {
@@ -109,7 +110,10 @@ export function authKit(
         !owner &&
         !admin &&
         !policy.publicAccess &&
-        !(policy.executorEmails?.has(email) && (org || undefined) === policy.executorOrg) &&
+        !(
+          policy.executorEmails?.has(email) &&
+          (org || undefined) === policy.executorOrg
+        ) &&
         !policy.teamEmails.has(email)
       )
         return null;

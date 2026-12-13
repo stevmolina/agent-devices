@@ -8,17 +8,27 @@ import { Blocked } from "../src/qa/contract.js";
 
 test("Android starts clean, clips to the scroll container and finalizes on abort", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "adb-test-"));
-  const env = process.env;
-  process.env = {
-    ...env,
+  // macOS resolves child executables from the native PATH. Keep the fixture first.
+  const env = { ...process.env };
+  Object.assign(process.env, {
     ANDROID_HOME: "",
     ANDROID_SDK_ROOT: "",
     ANDROID_SERIAL: "emulator-5584",
     PATH: root + ":" + env.PATH,
     LOG: join(root, "calls"),
-  };
+  });
   t.after(async () => {
-    process.env = env;
+    for (const key of [
+      "ANDROID_HOME",
+      "ANDROID_SDK_ROOT",
+      "ANDROID_SERIAL",
+      "PATH",
+      "LOG",
+      "QA_DISPOSABLE_EMULATOR",
+    ]) {
+      if (env[key] === undefined) delete process.env[key];
+      else process.env[key] = env[key];
+    }
     await rm(root, { recursive: true, force: true });
   });
   await writeFile(join(root, "apkanalyzer"), "#!/bin/sh\necho demo.app\n", {

@@ -110,10 +110,13 @@ async function main() {
             resolve(dataDir, "studio.sqlite"),
             authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
               owner,
-              teamEmails, executorEmails, executorOrg,
+              teamEmails,
+              executorEmails,
+              executorOrg,
               adminEmails,
               publicAccess,
-            }), db,
+            }),
+            db,
           )
         : undefined,
     google:

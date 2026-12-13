@@ -107,7 +107,14 @@ function monitor(connection, device, card, signal, update) {
   poll();
 }
 
-export function showMonitors({ project, body, ask, glyph, previewFrame }) {
+export function showMonitors({
+  cloud,
+  project,
+  body,
+  ask,
+  glyph,
+  previewFrame,
+}) {
   const controller = new AbortController();
   const { signal } = controller;
   const local = project.sandboxes.filter((s) => !s.ended);
@@ -206,7 +213,9 @@ export function showMonitors({ project, body, ask, glyph, previewFrame }) {
         " of " +
         viewer.slots.length +
         " live · Read only · Updates every 3s"
-      : "No remote viewer connected";
+      : cloud
+        ? "Your account’s sessions and browser previews"
+        : "No remote viewer connected";
   }
   function remote() {
     streams = new AbortController();
@@ -269,7 +278,7 @@ export function showMonitors({ project, body, ask, glyph, previewFrame }) {
     );
   };
   function empty() {
-    if (!local.length && !viewer)
+    if (!cloud && !local.length && !viewer)
       body.innerHTML =
         '<div class="empty monitor-empty">' +
         glyph("live") +

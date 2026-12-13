@@ -90,12 +90,29 @@ export async function endSession() {
 }
 
 export async function liveRequest(action) {
- const response=await fetch(endpoint+"live",{
-   method:action?"POST":"GET",cache:"no-store",redirect:"error",
-   headers:{"X-Studio":binding,"Content-Type":"application/json"},
-   body:action?JSON.stringify(action):undefined
- });
- if([401,403].includes(response.status))throw Error("Access changed. Reload to check your account.");
- if(!response.ok)throw Error(response.status===413?"Recording exceeds private storage limits.":"Device unavailable. Refresh to check the session before retrying.");
- return action?.op==="screen"?response.blob():response.json();
+  const response = await fetch(endpoint + "live", {
+    method: action ? "POST" : "GET",
+    cache: "no-store",
+    redirect: "error",
+    headers: { "X-Studio": binding, "Content-Type": "application/json" },
+    body: action ? JSON.stringify(action) : undefined,
+  });
+  if ([401, 403].includes(response.status))
+    throw Error("Access changed. Reload to check your account.");
+  if (!response.ok)
+    throw Error(
+      response.status === 413
+        ? "Recording exceeds private storage limits."
+        : "Device unavailable. Refresh to check the session before retrying.",
+    );
+  return action?.op === "screen" ? response.blob() : response.json();
+}
+
+export function saveCapture({ task, lease }, blob) {
+  return write(
+    "clips?" + new URLSearchParams({ task, lease }),
+    blob,
+    blob.type.startsWith("video/mp4") ? "video/mp4" : "video/webm",
+    "POST",
+  );
 }

@@ -72,7 +72,8 @@ export async function unlock(email, password, initial, retain = true) {
     try {
       state = await read(
         id,
-        key, retain,
+        key,
+        retain,
         starter ? JSON.stringify(initialProfile) : raw,
       );
     } catch {

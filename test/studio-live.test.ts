@@ -1,95 +1,133 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {randomUUID} from "node:crypto";
-import {fixture} from "./studio-fixture.js";
-import {chromium} from "playwright";
+import { randomUUID } from "node:crypto";
+import { fixture } from "./studio-fixture.js";
+import { chromium } from "playwright";
 
-test("Studio device bridge validates booking intent, identity, lease, expiration, retry and cleanup",async t=>{
- const {base,stats,close,store,ops}=await fixture();
- t.after(close);
- async function login(code:string){
-   const begin=await fetch(base+"/studio-api/login",{redirect:"manual"});
-   const state=new URL(begin.headers.get("location")!).searchParams.get("state");
-   const end=await fetch(base+"/studio-api/callback?code="+code+"&state="+state,{redirect:"manual",headers:{cookie:begin.headers.get("set-cookie")!.split(";")[0]}});
-   const cookie=end.headers.getSetCookie().at(-1)!.split(";")[0];
-   const workspace=await fetch(base+"/studio-api/workspace",{headers:{cookie}});
-   const binding=workspace.ok?(await workspace.json()).binding:"";
-   return (action?:unknown,path="live")=>fetch(base+"/studio-api/"+path,{method:action?"POST":"GET",headers:{cookie,Origin:base,"Content-Type":"application/json","X-Studio":binding},body:JSON.stringify(action)});
- }
- const alice=await login("alice"),bob=await login("bob"),other=await login("alice.org_other");
- assert.equal((await (await login("expired"))()).status,401);
- assert.equal((await fetch(base+"/studio-api/live")).status,401);
- stats.disabled=true;
- assert.equal((await alice({op:"quote"})).status,403);
- stats.disabled=false;
- const quote=await (await alice({op:"quote"})).json();
- assert.equal(quote.maxCents,0);
- const launch={...quote,op:"launch",key:randomUUID(),confirmed:true};
- assert.equal((await alice({...launch,confirmed:false})).status,400);
- assert.equal((await alice({...launch,maxCents:50})).status,409);
- assert.equal((await bob(launch)).status,403);
- assert.equal(stats.acquired,0);
- const {task,lease}=await (await alice(launch)).json();
- assert.ok(task&&lease);
- await alice(launch);
- assert.equal(stats.acquired,1);
- const pair={task,lease};
- assert.equal((await alice({...pair,lease:randomUUID(),op:"screen"})).status,404);
- assert.equal((await other({...pair,op:"screen"})).ok,false);
- assert.deepEqual((await (await other()).json()).tasks,[]);
- assert.equal((await alice({...pair,op:"exec"})).status,400);
- assert.equal((await alice({...pair,op:"screen"})).status,200);
- assert.equal((await alice({...pair,op:"tap",x:0,y:0})).status,200);
- assert.equal(stats.taps,1);
- await alice({...pair,op:"startRecording"});
- const {id}=await (await alice({...pair,op:"saveRecording"})).json();
- const second=await login("alice");
- assert.equal((await (await second()).json()).clips[0].id,id);
- assert.equal((await second(undefined,"clips/"+id)).status,200);
- assert.equal((await other(undefined,"clips/"+id)).status,404);
- assert.equal((await bob(undefined,"clips/"+id)).status,404);
- stats.removed=true;
- assert.equal((await alice({...pair,op:"tap",x:2,y:2})).status,403);
- assert.equal((await alice()).status,403);
- stats.removed=false;
- const row=store.get("alice",task);
- row.leases[0].until=Date.now()-1;
- store.save(row);
- assert.equal((await alice({...pair,op:"tap",x:2,y:2})).ok,false);
- assert.equal(stats.taps,1);
- stats.failRelease=true;
- assert.equal((await (await alice({...pair,op:"stop"})).json()).state,"cleanup");
- stats.failRelease=false;
- await ops.sweep();
- assert.equal(stats.released,1);
- assert.equal((await (await alice()).json()).tasks[0].leases.length,0);
- assert.equal((await (await alice({...pair,op:"stop"})).json()).state,"released");
- assert.equal(stats.released,1);
+test("Studio device bridge validates booking intent, identity, lease, expiration, retry and cleanup", async (t) => {
+  const { base, stats, close, store, ops } = await fixture();
+  t.after(close);
+  async function login(code: string) {
+    const begin = await fetch(base + "/studio-api/login", {
+      redirect: "manual",
+    });
+    const state = new URL(begin.headers.get("location")!).searchParams.get(
+      "state",
+    );
+    const end = await fetch(
+      base + "/studio-api/callback?code=" + code + "&state=" + state,
+      {
+        redirect: "manual",
+        headers: { cookie: begin.headers.get("set-cookie")!.split(";")[0] },
+      },
+    );
+    const cookie = end.headers.getSetCookie().at(-1)!.split(";")[0];
+    const workspace = await fetch(base + "/studio-api/workspace", {
+      headers: { cookie },
+    });
+    const binding = workspace.ok ? (await workspace.json()).binding : "";
+    return (action?: unknown, path = "live") =>
+      fetch(base + "/studio-api/" + path, {
+        method: action ? "POST" : "GET",
+        headers: {
+          cookie,
+          Origin: base,
+          "Content-Type": "application/json",
+          "X-Studio": binding,
+        },
+        body: JSON.stringify(action),
+      });
+  }
+  const alice = await login("alice"),
+    bob = await login("bob"),
+    other = await login("alice.org_other");
+  assert.equal((await (await login("expired"))()).status, 401);
+  assert.equal((await fetch(base + "/studio-api/live")).status, 401);
+  stats.disabled = true;
+  assert.equal((await alice({ op: "quote" })).status, 403);
+  stats.disabled = false;
+  const quote = await (await alice({ op: "quote" })).json();
+  assert.equal(quote.maxCents, 0);
+  const launch = { ...quote, op: "launch", key: randomUUID(), confirmed: true };
+  assert.equal((await alice({ ...launch, confirmed: false })).status, 400);
+  assert.equal((await alice({ ...launch, maxCents: 50 })).status, 409);
+  assert.equal((await bob(launch)).status, 403);
+  assert.equal(stats.acquired, 0);
+  const { task, lease } = await (await alice(launch)).json();
+  assert.ok(task && lease);
+  await alice(launch);
+  assert.equal(stats.acquired, 1);
+  const pair = { task, lease };
+  assert.equal(
+    (await alice({ ...pair, lease: randomUUID(), op: "screen" })).status,
+    404,
+  );
+  assert.equal((await other({ ...pair, op: "screen" })).ok, false);
+  assert.deepEqual((await (await other()).json()).tasks, []);
+  assert.equal((await alice({ ...pair, op: "exec" })).status, 400);
+  assert.equal((await alice({ ...pair, op: "screen" })).status, 200);
+  assert.equal((await alice({ ...pair, op: "tap", x: 0, y: 0 })).status, 200);
+  assert.equal(stats.taps, 1);
+  await alice({ ...pair, op: "startRecording" });
+  const { id } = await (await alice({ ...pair, op: "saveRecording" })).json();
+  const second = await login("alice");
+  assert.equal((await (await second()).json()).clips[0].id, id);
+  assert.equal((await second(undefined, "clips/" + id)).status, 200);
+  assert.equal((await other(undefined, "clips/" + id)).status, 404);
+  assert.equal((await bob(undefined, "clips/" + id)).status, 404);
+  stats.removed = true;
+  assert.equal((await alice({ ...pair, op: "tap", x: 2, y: 2 })).status, 403);
+  assert.equal((await alice()).status, 403);
+  stats.removed = false;
+  const row = store.get("alice", task);
+  row.leases[0].until = Date.now() - 1;
+  store.save(row);
+  assert.equal((await alice({ ...pair, op: "tap", x: 2, y: 2 })).ok, false);
+  assert.equal(stats.taps, 1);
+  stats.failRelease = true;
+  assert.equal(
+    (await (await alice({ ...pair, op: "stop" })).json()).state,
+    "cleanup",
+  );
+  stats.failRelease = false;
+  await ops.sweep();
+  assert.equal(stats.released, 1);
+  assert.equal((await (await alice()).json()).tasks[0].leases.length, 0);
+  assert.equal(
+    (await (await alice({ ...pair, op: "stop" })).json()).state,
+    "released",
+  );
+  assert.equal(stats.released, 1);
 });
 
-test("Dashboard launches only on confirmation and saves replay before release",async t=>{
- const {base,stats,close}=await fixture();
- t.after(close);
- const browser=await chromium.launch();
- t.after(()=>browser.close());
- const page=await browser.newPage({baseURL:base});
- page.setDefaultTimeout(8000);
- const start=await page.request.get("/studio-api/login",{maxRedirects:0});
- const state=new URL(start.headers().location).searchParams.get("state");
- await page.request.get("/studio-api/callback?code=alice&state="+state);
- await page.goto("/dashboard#live");
- const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
- await click("Launch Android emulator");
- await page.getByText("Launch Android emulator?").waitFor();
- assert.equal(stats.acquired,0);
- await click("Confirm launch");
- await click("Watch");
- await page.getByText("Click the screen to tap.").waitFor();
- await click("Record");
- await page.getByText("Save recording").waitFor();
- await click("Stop and release");
- await click("Replay");
- await page.waitForFunction(()=>document.querySelector("video")!.readyState>=2);
- assert.equal(stats.acquired,1);
- assert.equal(stats.released,1);
+test("Dashboard launches only on confirmation and saves replay before release", async (t) => {
+  const { base, stats, close } = await fixture();
+  t.after(close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL: base });
+  page.setDefaultTimeout(8000);
+  const start = await page.request.get("/studio-api/login", {
+    maxRedirects: 0,
+  });
+  const state = new URL(start.headers().location).searchParams.get("state");
+  await page.request.get("/studio-api/callback?code=alice&state=" + state);
+  await page.goto("/dashboard#live");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Launch Android emulator");
+  await page.getByText("Launch Android emulator?").waitFor();
+  assert.equal(stats.acquired, 0);
+  await click("Confirm launch");
+  await click("Watch");
+  await page.getByText("Click the screen to tap.").waitFor();
+  await click("Record");
+  await page.getByText("Save recording").waitFor();
+  await click("Stop and release");
+  await click("Replay");
+  await page.waitForFunction(
+    () => document.querySelector("video")!.readyState >= 2,
+  );
+  assert.equal(stats.acquired, 1);
+  assert.equal(stats.released, 1);
 });

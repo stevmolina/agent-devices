@@ -1,4 +1,4 @@
-import {sessions} from "./sessions.js";
+import { sessions } from "./sessions.js";
 import {
   connect,
   checkSession,
@@ -7,7 +7,9 @@ import {
   upload,
   endSession,
 } from "./sync.js";
-const cloud = location.pathname === "/dashboard" && new URLSearchParams(location.search).get("demo") !== "1";
+const cloud =
+  location.pathname === "/dashboard" &&
+  new URLSearchParams(location.search).get("demo") !== "1";
 const local = location.pathname === "/local";
 import { showMonitors, forgetViewer } from "./monitors.js";
 import { activity, elapsed } from "./activity.js";
@@ -1114,14 +1116,18 @@ const views = {
   live() {
     heading("", "New sandbox", () => launch());
     const stop = showMonitors({
+      cloud,
       project: active,
       body: $("body"),
       ask,
       glyph,
       previewFrame,
     });
-    const leave = cloud ? sessions($("body"),ask,esc,toast) : undefined;
-    stopMonitors=()=>{stop?.();leave?.()};
+    const leave = cloud ? sessions($("body"), ask, esc, toast) : undefined;
+    stopMonitors = () => {
+      stop?.();
+      leave?.();
+    };
   },
   templates,
   sandboxes,
@@ -1222,9 +1228,7 @@ async function boot() {
           if (
             (await checkSession()) &&
             !busy &&
-            !document.querySelector(
-              "dialog[open], input:focus, select:focus",
-            )
+            !document.querySelector("dialog[open], input:focus, select:focus")
           )
             location.reload();
         } catch {
