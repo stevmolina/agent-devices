@@ -53,3 +53,7 @@ export function toggleAll(devices: Device[], live: boolean) {
   const reset = devices.every((d) => d.selected);
   for (const d of devices) d.selected = live || !reset || d.index < 6;
 }
+
+export const deviceShell =
+  '<div class="shell"><div class="view"></div><span aria-hidden="true"></span></div>';
+export const frameAllowance = { desktop: 0.34, phone: 0.054, tablet: 0.09 };

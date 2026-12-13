@@ -116,6 +116,8 @@ export async function serveViewer(raw: unknown, call: Call) {
   const read = linkedScreens(raw, call);
   const app = express();
   const key = randomBytes(32).toString("hex");
+  // A separate capability for Studio cannot authorize taps on /frame.
+  const watchKey = randomBytes(32).toString("hex");
   let origin = "";
   app.use((req, res, next) => {
     res.set({
@@ -139,11 +141,48 @@ export async function serveViewer(raw: unknown, call: Call) {
       ),
     ),
   );
-  app.post("/frame", express.json({ limit: "1kb" }), async (req, res) => {
+  const dashboardOrigins = new Set([
+    "https://agent-devices.vercel.app",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+  ]);
+  app.all("/watch", (req, res, next) => {
+    const from = req.headers.origin;
+    if (!from || !dashboardOrigins.has(from)) return void res.sendStatus(403);
+    res.vary("Origin");
+    res.set({
+      "Access-Control-Allow-Origin": from,
+      "Access-Control-Allow-Headers": "content-type, x-watch-key",
+      "Access-Control-Allow-Methods": "POST",
+      "Access-Control-Allow-Private-Network": "true",
+    });
+    if (req.method === "OPTIONS") return void res.sendStatus(204);
+    if (req.method !== "POST" || req.get("x-watch-key") !== watchKey)
+      return void res.sendStatus(403);
+    next();
+  });
+  const watch = z.strictObject({ slot: z.string().optional() });
+  const json = express.json({ limit: "1kb" });
+  app.post("/frame", json, (req, res) => {
     if (req.headers.origin !== origin || req.get("x-view-key") !== key)
       return void res.sendStatus(403);
+    return respond(req.body, res, false);
+  });
+  app.post("/watch", json, (req, res) => respond(req.body, res, true));
+  async function respond(
+    body: unknown,
+    res: express.Response,
+    readOnly: boolean,
+  ) {
     try {
-      res.json(await read(req.body));
+      if (readOnly) {
+        const data = watch.safeParse(body);
+        if (!data.success) return void res.sendStatus(400);
+        if (!data.data.slot) return void res.json({ slots: names.split(",") });
+        const frame = await read(data.data);
+        return void res.json({ ...frame, control: false });
+      }
+      res.json(await read(body));
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       res.status(409).json({
@@ -160,7 +199,7 @@ export async function serveViewer(raw: unknown, call: Call) {
           : "UNAVAILABLE",
       });
     }
-  });
+  }
   app.use(studioAssets(false));
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve, reject) => {
@@ -170,5 +209,5 @@ export async function serveViewer(raw: unknown, call: Call) {
   const addr = server.address();
   if (!addr || typeof addr === "string") throw Error();
   origin = "http://127.0.0.1:" + addr.port;
-  return { server, origin, key };
+  return { server, origin, key, watchCode: addr.port + "." + watchKey };
 }

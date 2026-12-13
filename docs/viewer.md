@@ -24,6 +24,12 @@ Frames are visual labels. The backend reports a device family, without guarantee
 
 The default is read-only. To enable single taps on a capable lease, add a touch array to its binding, for example "touch":[393,852]. Use the provider's actual tap coordinate dimensions in the current orientation. Restart with updated dimensions after rotation. Letterboxing is excluded. Keyboard input, dragging and continuous streaming are outside this viewer.
 
+## Dashboard monitoring
+
+Build the latest CLI with `pnpm install --frozen-lockfile` and `pnpm build`. Run the viewer command above on the computer where you open the dashboard. The terminal prints a separate read-only dashboard code. In [Live devices](https://agent-devices.vercel.app/dashboard#live), select **Connect viewer**, paste the code and allow local network access if your browser requests it. You can also use Studio on localhost port 3000. Keep the code private. Stop the CLI to revoke it.
+
+The dashboard asks the loopback viewer directly for the linked screens. The code stays in memory for the current project in this tab. Refreshing, signing out, disconnecting or switching projects clears it. Polling pauses when you leave the section or hide the tab. Disconnecting does not release devices. Each remote screen is a snapshot refreshed about every three seconds. Browser previews are separate interactive frames of the open local sandboxes and reload on entering the section. They do not represent remote leases.
+
 ## Pull requests
 
 The Device viewer workflow builds and runs the offline integration suite on open, update, reopen and ready for review. No cloud secrets are required for these tests.

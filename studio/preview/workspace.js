@@ -1,3 +1,4 @@
+import { showMonitors, forgetViewer } from "./monitors.js";
 import { activity, elapsed } from "./activity.js";
 import { loadReport } from "./report.js";
 import { restore, save, signOut, unlock } from "./vault.js";
@@ -7,6 +8,7 @@ import { icon } from "./ui.js";
 const $ = (id) => document.getElementById(id);
 const pages = {
   sandboxes: ["Sandboxes", "M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10"],
+  live: ["Live devices", "M2 4h20v14H2zM8 21h8M12 18v3M5 11h4l2-4 3 8 2-4h3"],
   templates: [
     "Templates",
     "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -28,6 +30,7 @@ const pages = {
   ],
 };
 const icons = {
+  expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   desktop: "M3 4h18v13H3zM8 21h8m-4-4v4",
   phone: "M7 2h10q1 0 1 1v18q0 1-1 1H7q-1 0-1-1V3q0-1 1-1M11 19h2",
   tablet: "M4 2h16v20H4zM11 19h2",
@@ -183,6 +186,8 @@ function auth(create = false) {
   };
 }
 function logout() {
+  forgetViewer();
+  stopMonitors?.();
   if (demo) return location.replace("/dashboard");
   signOut();
   sessionStorage.removeItem("studio.signed");
@@ -299,7 +304,10 @@ async function commit(change, message) {
   draw();
   if (message) toast(message);
 }
+let stopMonitors;
 function draw() {
+  stopMonitors?.();
+  stopMonitors = undefined;
   menu(false);
   clearInterval(refreshActivity);
   route = Object.hasOwn(pages, requested()) ? requested() : "sandboxes";
@@ -307,6 +315,7 @@ function draw() {
     return auth();
   document.body.classList.remove("locked");
   active = account?.projects[account.current];
+  if (loaded !== active?.id) forgetViewer();
   document.title = pages[route][0] + " · Agent Devices";
   shell();
   if (loaded !== active?.id || !run) {
@@ -526,20 +535,25 @@ function launch(template = active.templates[0]) {
           throw Error("Close a sandbox or change the project limit.");
         active.sandboxes.unshift(sandbox);
       });
+      if (route === "live") return;
       history.pushState(null, "", "#sandboxes");
       draw();
       preview(sandbox);
     },
   );
 }
-function preview(s) {
-  const device = profiles.find((p) => p.model === s.model);
+function previewFrame(s) {
   const frame = document.createElement("iframe");
   frame.title = s.name;
   frame.referrerPolicy = "no-referrer";
   frame.setAttribute("sandbox", "allow-scripts allow-forms");
   frame.src = s.url || "/sample-app.html";
   if (!s.url) frame.removeAttribute("sandbox");
+  return frame;
+}
+function preview(s) {
+  const device = profiles.find((p) => p.model === s.model);
+  const frame = previewFrame(s);
   ask(
     s.name,
     `<p>${device.name} · ${device.width} × ${device.height} · Browser preview</p><div id="canvas"></div>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">Open website ↗</a>` : ""}`,
@@ -1047,6 +1061,16 @@ function hooks() {
   );
 }
 const views = {
+  live() {
+    heading("", "New sandbox", () => launch());
+    stopMonitors = showMonitors({
+      project: active,
+      body: $("body"),
+      ask,
+      glyph,
+      previewFrame,
+    });
+  },
   templates,
   sandboxes,
   keys,

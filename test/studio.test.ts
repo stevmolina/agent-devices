@@ -39,6 +39,8 @@ test("Studio serves the workspace and QA without a live session endpoint", async
     "/qa",
     "/dashboard",
     "/workspace.js",
+    "/monitors.js",
+    "/device-frames.css",
     "/activity.js",
     "/vault.js",
     "/sample-app.html",
