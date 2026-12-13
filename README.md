@@ -6,7 +6,7 @@ Give an agent the computer or phone it needs for the next step. Let it keep work
 
 ## Compare screen sizes
 
-Open [Device Preview](studio/preview/index.html) from your checkout. Choose up to eight browser sizes and try the sample shop or enter a URL that allows embedding. Only the sample mirrors actions. This local preview uses your browser and does not start cloud sessions.
+Open [Device Preview](studio/preview/index.html) from your checkout. Choose up to nine browser sizes and try the sample shop or enter a URL that allows embedding. Only the sample mirrors actions. This local preview uses your browser and does not start cloud sessions.
 
 ## Try Offset
 
