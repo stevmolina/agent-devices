@@ -35,7 +35,13 @@ pnpm qa board <run id> [run id to compare]
 
 From an agent, add a stdio MCP server that runs `pnpm --silent --dir /path/to/agent-devices qa:mcp`. Keep `--silent`, because other output on stdout breaks the protocol.
 
-Android requires `apkanalyzer` on PATH. Set `ANDROID_SERIAL` and `QA_DISPOSABLE_EMULATOR` to the same disposable emulator serial. The driver checks the APK package before installing and clearing that app’s data. See the [Android example](../examples/qa/fossify-notes/README.md).
+Set `ANDROID_SERIAL` and `QA_DISPOSABLE_EMULATOR` to the same disposable emulator serial.
+
+- To test a website, set `launch.android.url`. It opens in the emulator's Chrome, whose data is cleared on every attempt. A `localhost` or `127.0.0.1` address reaches the server on your computer.
+- To test an app, set `apk` and `packageName`. This requires `apkanalyzer` on PATH. The driver checks the APK package before installing and clearing that app’s data.
+- Write a separate `android` recipe. Start with a `waitFor`, because pages take time to appear. Locators by `css` are not available, and Chrome's own controls count as visible elements. If Android omits the page, the driver reads the single visible tab through Chrome DevTools over a temporary local ADB port. Taps still go through Android. An unreadable page blocks the check, including checks for hidden buttons.
+
+See the [Android example](../examples/qa/fossify-notes/README.md).
 
 ### iPhone simulator
 
@@ -54,11 +60,15 @@ export QA_IOS_ALLOW_CHARGES=1 # without it the attempt is blocked and nothing is
 
 - `qa_run` returns at once. A separate process owns the run, so it continues after the CLI or MCP server closes. If that process dies, the run reads as `interrupted`.
 - Runs wait for each other, and attempts run one at a time, because they share ports and one emulator. This covers one data folder only.
-- Each attempt runs `reset`, starts the server, waits for it, opens a fresh session, runs the steps and stops the server with everything it started. Web waits for `url` to answer below status 500. Android waits for every port in `reversePorts`. `timeoutMs` limits a reset (default 5 minutes) or the wait for the server (default 2 minutes).
+- Each attempt runs `reset`, starts the server, waits for it, opens a fresh session, runs the steps and stops the server with everything it started. Web waits for `url` to answer below status 500. Android waits for its `url`, or for every port in `reversePorts` when testing an app. `timeoutMs` limits a reset (default 5 minutes) or the wait for the server (default 2 minutes).
 - The attempt is `blocked` if the URL or ports are already in use before `start`, so an old server is never tested by mistake. Without `start`, you are responsible for serving the right revision.
 - Checks read the app once, right after the step's actions. Add a `waitFor` action when the result takes time to appear.
 - A mismatch seen before a later action gets blocked still counts as `failed`. The reason shows both. Saved reasons are in Spanish, because the report shows them as is.
 - While an attempt is running, its verdict is a placeholder: `blocked` with the reason `En curso`. Use the cell's `status` and `verdict`.
+
+## Record a demo
+
+Set `QA_STEP_PAUSE_MS=2500` before `qa_run` to hold the screen after each step, so the video is easy to follow. The limit is 10 seconds per step. Checks run before the pause.
 
 ## Files
 
