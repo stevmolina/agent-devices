@@ -38,7 +38,7 @@ Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set
 | --- | --- | --- |
 | linux.vm | agent-computer | shell, files, screen |
 | macos.sandbox | limrun | Xcode build, shell, files |
-| ios.simulator | limrun | install and launch the marker, inspect, screen, tap, files |
+| ios.simulator | limrun | install and launch the marker or Offset, inspect, screen, tap, files |
 | android.emulator | limrun | shell, files, screen, inspect, tap |
 | macos.vm | limrun | shell, files, screen, tap |
 
@@ -52,7 +52,7 @@ The Limrun adapter also implements Android and Mac installation. Public installs
 2. Call `device_acquire` with that target, task, key and minutes (1–15). Use the returned lease in `device_act`. To write the demo source use `{"type":"marker","word":"Calandria"}`. Other actions are exec, write, read, screen, inspect and tap.
 3. Publish `task_checkpoint` with the task and lease, `include:["main.swift"]`, `ifRevision:0` and `next:"build-ios"`. Release the lease with `device_release`. Wait for `released`.
 4. Call `task_resume` with the task, a fresh step key, minutes and `ifRevision:1`. The Mac builds a standalone arm64 simulator zip. Release it. Resume revision 2 on a separate simulator with another key. The service checks an accessibility label and saves a frame. Release and check `task_status`. Use `artifact_read` with the task, revision 3 and name `screen` for the base64 frame.
-5. For general file handoffs use `next:"files"`. Resume with `destination` containing os and kind. The service writes and reads back each file. Checkpoints accept up to ten named UTF-8 source files of 80 KiB each. See [the schemas](../src/schema.ts) for extensions and action fields. Only the exact standalone marker source can use the build recipe.
+5. For general file handoffs use `next:"files"`. Resume with `destination` containing os and kind. The service writes and reads back each file. Checkpoints accept up to ten named UTF-8 source files of 80 KiB each. See [the schemas](../src/schema.ts) for extensions and action fields. The build recipe accepts only the exact standalone marker or the [two approved Offset files](offset.md).
 
 ## Recovery and storage
 
@@ -70,4 +70,4 @@ Implement [Provider](../src/provider.ts), register the constructor in [startup](
 
 On an Apple silicon Mac with Xcode and a running Docker daemon containing the ubuntu:24.04 image, run `pnpm native Calandria`. This test starts a network-disabled container, saves main.swift, removes and verifies the container, reopens SQLite and builds using the same script as Limrun. The command prints the app path. Install it through the T3 Device panel and inspect the accessibility tree. The local Mac is a build process on the host, with no VM isolation.
 
-On December 13, 2026, both [Jacaranda](proof/jacaranda.png) and [Calandria](proof/calandria.png) appeared on the local iPhone 18 Pro simulator running iOS 27.2. The [recording](proof/marker.mp4) shows the two builds. The local run used Xcode 27.2. No paid cloud handoff, physical phone or provider destruction was tested.
+On December 13, 2026, both [Jacaranda](proof/jacaranda.png) and [Calandria](proof/calandria.png) appeared on the local iPhone 18 Pro simulator running iOS 27.2. The [recording](proof/marker.mp4) shows the two builds. The local run used Xcode 27.2. That run did not use a cloud booking or physical phone. [Offset](offset.md) separately exercised the live cloud handoff and checked provider release.

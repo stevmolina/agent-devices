@@ -25,8 +25,9 @@ export type Action =
   | { type: "exec"; cmd: string }
   | { type: "write"; path: string; data: Buffer }
   | { type: "read"; path: string }
-  | { type: "build-ios"; source: Buffer }
+  | { type: "build-ios"; source: Buffer; seed?: Buffer }
   | { type: "install"; bundle: Buffer; appId: string }
+  | { type: "poster-png" }
   | { type: "screen" }
   | { type: "inspect" }
   | { type: "tap"; x: number; y: number };
@@ -53,7 +54,9 @@ export function requireThat(value: unknown, code: string): asserts value {
   if (!value) throw new Fault(code);
 }
 export function needs(a: Action): Capability {
-  return a.type === "write" || a.type === "read" ? "files" : a.type;
+  return a.type === "write" || a.type === "read" || a.type === "poster-png"
+    ? "files"
+    : a.type;
 }
 export class Registry {
   private entries = new Map<string, Provider>();

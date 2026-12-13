@@ -1,3 +1,4 @@
+import { studioFiles } from "./studio.js";
 import { requireThat } from "./provider.js";
 import type { Command } from "./schema.js";
 
@@ -8,6 +9,8 @@ export async function handoff(
   word: string,
   key: string,
   allowCharges: boolean,
+  recipe: "marker" | "studio" = "marker",
+  tryStudio?: (milliseconds: number) => Promise<void>,
 ) {
   requireThat(/^[A-Za-z]{1,24}$/.test(word), "INVALID_WORD");
   const targets = [
@@ -32,7 +35,10 @@ export async function handoff(
     );
   }
   const { task } = await call("task_create", {
-    goal: "Show " + word + " in the simulator",
+    goal:
+      (recipe === "studio" ? "Open Offset with " : "Show ") +
+      word +
+      " in the simulator",
     key,
   });
   requireThat(typeof task === "string", "NO_TASK");
@@ -61,15 +67,28 @@ export async function handoff(
         await call("device_act", {
           task,
           lease,
-          action: { type: "marker", word },
+          action: { type: recipe, word },
         });
         await call("task_checkpoint", {
           task,
           lease,
           ifRevision: 0,
-          include: ["main.swift"],
+          include: recipe === "studio" ? studioFiles : ["main.swift"],
           next: "build-ios",
         });
+      }
+      if (
+        i === 2 &&
+        recipe === "studio" &&
+        providers[i] === "limrun" &&
+        tryStudio
+      ) {
+        // No new booking or extension. Leave time to request verified release.
+        const ms = Math.min(
+          120_000,
+          Number(booked.until) - Date.now() - 15_000,
+        );
+        if (ms > 0) await tryStudio(ms);
       }
     } finally {
       const result = await call("device_release", { task, lease });

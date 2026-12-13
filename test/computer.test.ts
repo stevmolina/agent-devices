@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { studio } from "../src/studio.js";
 import { computer } from "../src/computer.js";
 
 const key = "0ec556cd-9b5a-444f-9ce9-00000000000a";
@@ -214,6 +215,10 @@ test("file commands round-trip bytes, truncate safely and reject symlinks and ha
   ]) {
     await write("main.swift", data);
     assert.deepEqual((await read("main.swift")).data, data);
+  }
+  for (const [path, data] of studio("Marea")) {
+    await write(path, data);
+    assert.deepEqual((await read(path)).data, data);
   }
   const original = join(dir, "original");
   writeFileSync(original, "unchanged");

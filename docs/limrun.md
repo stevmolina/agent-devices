@@ -22,10 +22,12 @@ file writes are passed as process arguments. Keep secrets out of them.
 ## Build and inspect
 
 Use a dedicated Xcode sandbox for the build. The adapter syncs a temporary
-directory containing only the supplied top-level UIKit `main.swift`. It compiles
+directory containing only the UIKit `main.swift` or the [Offset](offset.md) pair,
+`Offset.swift` and `Seed.swift`. It compiles
 for arm64 iOS Simulator, adds an Info.plist, signs locally in the sandbox with
 an ad hoc signature and downloads a zip containing `Marker.app`. Its bundle ID
-is `dev.agentdevices.Marker`. The app needs neither Metro nor a developer account.
+is `dev.agentdevices.Marker`. The SwiftUI variant uses `-parse-as-library`,
+`Offset.app` and `dev.agentdevices.Offset`. Each app needs neither Metro nor a developer account.
 
 Install accepts a simulator or Mac app zip, or an Android APK, plus its identifier.
 The CLI uploads it as a uniquely named asset with a ten-minute expiry. Releasing
@@ -54,5 +56,4 @@ list. A terminating instance still needs cleanup.
 Run `pnpm exec tsx --test test/limrun.test.ts`. The stub runner exercises lifecycle
 and action contracts without a key, device or booking. A separate local Xcode
 check compiled the UIKit fixture and verified the signature of the unpacked arm64
-simulator app. Remote compilation, capacity, billing and device behavior remain
-unverified.
+simulator app. The [Offset run](offset.md#live-proof--december-13-2026) verified a separate remote Xcode build, iOS session, PNG export and release. Capacity and overage depend on the account.

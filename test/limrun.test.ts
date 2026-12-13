@@ -390,3 +390,62 @@ test("a creating or ambiguous booking is never replaced", async () => {
   await assert.rejects(ambiguous.reconcile!(key), /Ambiguous/);
   assert.equal(s.calls.filter((c) => c[1] === "create").length, 1);
 });
+
+test("Offset stages only the fixed pair and compiles an @main SwiftUI app", async () => {
+  const lease = await stub().book("sandbox");
+  const source = Buffer.from("app"),
+    seed = Buffer.from("seed");
+  const s = stub(async (args, { cwd }) => {
+    if (args[1] === "sync") {
+      const [dir] = await readdir(cwd);
+      assert.deepEqual((await readdir(join(cwd, dir))).sort(), [
+        "Offset.swift",
+        "Seed.swift",
+      ]);
+      assert.deepEqual(await readFile(join(cwd, dir, "Seed.swift")), seed);
+      assert.deepEqual(await readFile(join(cwd, dir, "Offset.swift")), source);
+    } else if (args[1] === "run") {
+      const cmd = args.at(-1)!;
+      assert.match(
+        cmd,
+        /-parse-as-library Offset.swift Seed.swift -o Offset.app\/Offset/,
+      );
+      assert.match(cmd, /dev\.agentdevices\.Offset/);
+      assert(!cmd.includes("Marker"));
+      return response({ exitCode: 0, stdout: "", stderr: "" });
+    } else {
+      assert(args.at(-2)!.endsWith("/Offset.zip"));
+      await writeFile(args.at(-1)!, archive);
+    }
+    return response({});
+  });
+  assert.deepEqual(
+    await s.provider.act(lease, { type: "build-ios", source, seed }),
+    { data: archive },
+  );
+});
+
+test("Offset reads only the 1600 by 2000 app export", async () => {
+  const lease = await stub().book();
+  const bytes = Buffer.alloc(24);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes);
+  bytes.writeUInt32BE(1600, 16);
+  bytes.writeUInt32BE(2000, 20);
+  const s = stub(async (args, { cwd }) => {
+    assert.equal(args[1], "pull-file");
+    assert.deepEqual(args.slice(-6), [
+      "Documents/Offset.png",
+      join(cwd, "download"),
+      "--bundle-id",
+      "dev.agentdevices.Offset",
+      "--container-type",
+      "data",
+    ]);
+    await writeFile(join(cwd, "download"), bytes);
+    return response({});
+  });
+  const read = () => s.provider.act(lease, { type: "poster-png" });
+  assert.deepEqual((await read()).data, bytes);
+  bytes.writeUInt32BE(1, 16);
+  await assert.rejects(read(), /Invalid Offset/);
+});

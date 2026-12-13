@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:"
+  />
+  <title>Offset · Motion prints</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e100f;
+      --surface: #1b1e1c;
+      --ink: #fffce1;
+      --muted: #b8baad;
+      --line: #42433d;
+      --acid: #0ae448;
+      --candy: #fec5fb;
+      --iris: #9d95ff;
+      --display: Arial, Helvetica, sans-serif;
+      --mono: "Courier New", monospace;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px var(--display);
+    }
+    main,
+    dialog {
+      width: min(100%, 480px);
+      padding: 0 22px 20px;
+      margin: auto;
+    }
+    main {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 100svh;
+    }
+    header,
+    .row,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    header {
+      height: 76px;
+    }
+    h1,
+    h2 {
+      font-size: 38px;
+      font-weight: 1000;
+      letter-spacing: -2.4px;
+      margin: 0;
+    }
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      min-height: 46px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: bold;
+      border-radius: 40px;
+      transition: transform 0.16s ease;
+    }
+    button:active {
+      transform: scale(0.95);
+    }
+    button:focus-visible,
+    canvas:focus-visible,
+    input:focus-visible {
+      outline: 3px solid var(--ink);
+      outline-offset: 3px;
+    }
+    #art {
+      display: block;
+      width: min(100%, max(220px, (100svh - 346px) * 0.8));
+      margin: auto;
+      touch-action: none;
+      cursor: grab;
+      aspect-ratio: 4/5;
+    }
+    #art:active {
+      cursor: grabbing;
+    }
+    #open {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 7px);
+      gap: 3px;
+    }
+    .grid i {
+      height: 7px;
+      border: 1.5px solid;
+      border-radius: 1px;
+    }
+    .hint {
+      color: var(--muted);
+      font-size: 15px;
+      min-height: 54px;
+    }
+    #play,
+    #clear {
+      min-width: 46px;
+      font-size: 19px;
+    }
+    .field {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 4px 6px 4px 12px;
+    }
+    input {
+      min-width: 0;
+      width: 100%;
+      font-weight: 800;
+      font-size: 27px;
+      letter-spacing: -1px;
+      outline-offset: 0;
+    }
+    nav,
+    footer {
+      margin-top: 15px;
+    }
+    nav button,
+    footer button {
+      flex: 1;
+      border: 1px solid var(--color, var(--ink));
+      color: var(--color, var(--ink));
+    }
+    nav button[aria-pressed="true"],
+    #save {
+      background: var(--color, var(--ink));
+      color: var(--bg);
+    }
+    footer button {
+      min-height: 52px;
+    }
+    button:disabled {
+      opacity: 0.65;
+      cursor: default;
+    }
+    small {
+      display: block;
+      font: 11px var(--mono);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-align: center;
+      margin-top: 16px;
+    }
+    dialog {
+      max-height: 85svh;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    dialog::backdrop {
+      background: #000b;
+    }
+    #prints {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    #prints button {
+      text-align: left;
+      overflow-wrap: anywhere;
+      border-radius: 0;
+      padding: 0;
+    }
+    #prints canvas {
+      width: 100%;
+      display: block;
+      margin-bottom: 8px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      button {
+        transition: none;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>Offset</h1>
+      <button id="open">
+        <span class="grid"><i></i><i></i><i></i><i></i></span>Gallery
+      </button>
+    </header>
+    <section>
+      <canvas
+        id="art"
+        width="800"
+        height="1000"
+        tabindex="0"
+        aria-label="Motion print"
+        aria-describedby="hint"
+      ></canvas>
+      <div class="row hint">
+        <span id="hint">↔ &nbsp; Drag the print to bend it</span
+        ><button id="play" aria-label="Pause">Ⅱ</button>
+      </div>
+    </section>
+    <div class="field row">
+      <input
+        id="word"
+        aria-label="Your word"
+        placeholder="Type a word"
+        maxlength="24"
+        value="Swell"
+        autocomplete="off"
+        spellcheck="false"
+      /><button id="clear" aria-label="Clear word">×</button>
+    </div>
+    <nav class="row" aria-label="Style">
+      <button style="--color: var(--acid)">Wave</button
+      ><button style="--color: var(--candy)">Echo</button
+      ><button style="--color: var(--iris)">Twist</button>
+    </nav>
+    <footer>
+      <button id="save">+ Save</button><button id="export">↓ Export</button>
+    </footer>
+    <small id="status" role="status">Browser preview · On this device</small>
+  </main>
+  <dialog>
+    <header>
+      <h2>Gallery</h2>
+      <button id="done">Done</button>
+    </header>
+    <div id="prints"></div>
+  </dialog>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id),
+      art = $("art"),
+      word = $("word"),
+      dialog = document.querySelector("dialog");
+    const cuts = [...document.querySelectorAll("nav button")],
+      css = getComputedStyle(document.documentElement);
+    const color = (name) => css.getPropertyValue("--" + name),
+      ink = color("bg"),
+      paper = color("ink");
+    const colors = ["acid", "candy", "iris"].map(color);
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    let draft = { word: word.value, cut: 0, bend: 0.62, shift: 0.36 },
+      prints = [],
+      phase = 0,
+      last = 0,
+      running = !reduce.matches;
+    const key = "offset.gallery.v1";
+    const valid = (p) =>
+      p &&
+      typeof p.word === "string" &&
+      p.word.length <= 24 &&
+      [0, 1, 2].includes(p.cut) &&
+      [p.bend, p.shift].every((n) => Number.isFinite(n) && n >= 0 && n <= 1);
+    try {
+      prints = JSON.parse(localStorage.getItem(key) || "[]").filter(valid);
+    } catch {}
+    function draw(canvas, p, t) {
+      const c = canvas.getContext("2d"),
+        bg = colors[p.cut],
+        b = p.bend,
+        s = p.shift;
+      c.setTransform(canvas.width / 400, 0, 0, canvas.height / 500, 0, 0);
+      c.fillStyle = bg;
+      c.fillRect(0, 0, 400, 500);
+      c.fillStyle = ink;
+      c.font = "bold 12px monospace";
+      c.textAlign = "left";
+      c.fillText("✳  O F F S E T", 16, 25);
+      c.fillText(cuts[p.cut].textContent.toUpperCase() + "  /  04 S", 16, 483);
+      c.textAlign = "right";
+      c.fillText("NO. 0" + (p.cut + 1), 384, 25);
+      c.fillText("MOTION PRINT", 384, 483);
+      c.save();
+      c.beginPath();
+      c.rect(0, 40, 400, 420);
+      c.clip();
+      const text = (p.word || "Offset").toUpperCase();
+      c.font = "900 120px Arial, sans-serif";
+      c.textAlign = "left";
+      c.lineWidth = 3;
+      c.lineJoin = "round";
+      const m = c.measureText(text),
+        w = m.actualBoundingBoxRight + m.actualBoundingBoxLeft,
+        h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+      function stamp(x, y, width, height, a, fill) {
+        c.save();
+        c.translate(x, y);
+        c.rotate(a);
+        c.scale(width / w, height / h);
+        c.fillStyle = c.strokeStyle = fill;
+        const left = m.actualBoundingBoxLeft - w / 2,
+          top = m.actualBoundingBoxAscent - h / 2;
+        if (fill === paper) {
+          c.strokeStyle = ink;
+          c.lineWidth = 7;
+          c.strokeText(text, left, top);
+          c.strokeStyle = fill;
+          c.lineWidth = 3;
+        }
+        c.fillText(text, left, top);
+        c.strokeText(text, left, top);
+        c.restore();
+      }
+      const edge = (i) => 250 + i * 73 + 44 * b * Math.sin(i * 1.4 + t);
+      if (!p.cut)
+        for (let i = -4; i <= 4; i++) {
+          const start = edge(i - 0.5),
+            end = edge(i + 0.5);
+          stamp(
+            200 + (i === 0 ? 12 : 64) * s * Math.sin(i * 1.2 - t),
+            (start + end) / 2,
+            364,
+            end - start - 7,
+            0,
+            i === 0 ? paper : ink,
+          );
+        }
+      else if (p.cut === 1)
+        for (let i = 30; i >= 0; i--) {
+          const z = i / 30,
+            a = t - z * (1 + s * 3),
+            r = (0.35 + b) * (35 + 95 * z);
+          stamp(
+            200 + Math.cos(a) * r * (0.44 + 0.56 * z),
+            250 + Math.sin(a) * r,
+            308 - 110 * z,
+            124 - 50 * z,
+            0.2 * Math.sin(a),
+            !i ? paper : i % 3 === 0 ? bg : ink,
+          );
+        }
+      else
+        for (let i = 20; i >= 0; i--) {
+          const z = i / 20;
+          stamp(
+            200,
+            250,
+            300 + 310 * z,
+            92 + 260 * z,
+            (s - 0.5) * 1.7 + Math.sin(t - z * 2.4) * (0.15 + b),
+            !i ? paper : i % 2 === 0 ? bg : ink,
+          );
+        }
+      c.restore();
+    }
+    function update() {
+      cuts.forEach((el, i) => el.setAttribute("aria-pressed", draft.cut === i));
+      const saved = prints.some(
+        (p) => JSON.stringify(p) === JSON.stringify(draft),
+      );
+      $("save").disabled = saved || !draft.word;
+      $("save").textContent = saved ? "✓ Saved" : "+ Save";
+      $("export").disabled = !draft.word;
+      art.setAttribute(
+        "aria-label",
+        (draft.word || "Offset") +
+          " · " +
+          cuts[draft.cut].textContent +
+          ". Use arrow keys to bend.",
+      );
+      draw(art, draft, phase);
+    }
+    function tick(time) {
+      if (last && running && !dialog.open) {
+        phase = (phase + ((time - last) * Math.PI) / 2000) % (2 * Math.PI);
+        draw(art, draft, phase);
+      }
+      last = time;
+      requestAnimationFrame(tick);
+    }
+    function playback(on) {
+      running = on;
+      $("play").textContent = on ? "Ⅱ" : "▶";
+      $("play").setAttribute("aria-label", on ? "Pause" : "Play");
+    }
+    $("play").onclick = () => playback(!running);
+    reduce.onchange = () => playback(!reduce.matches);
+    word.onfocus = () => word.select();
+    word.oninput = () => {
+      draft.word = word.value = word.value.replace(/[^\p{L}\p{N}]/gu, "");
+      update();
+    };
+    $("clear").onclick = () => {
+      word.value = "";
+      word.oninput();
+      word.focus();
+    };
+    cuts.forEach(
+      (el, i) =>
+        (el.onclick = () => {
+          draft.cut = i;
+          update();
+        }),
+    );
+    const limit = (v) => Math.max(0, Math.min(1, v));
+    function drag(e) {
+      const r = art.getBoundingClientRect();
+      draft.shift = limit((e.clientX - r.left) / r.width);
+      draft.bend = limit(1 - (e.clientY - r.top) / r.height);
+      update();
+    }
+    art.onpointerdown = (e) => {
+      art.setPointerCapture(e.pointerId);
+      drag(e);
+    };
+    art.onpointermove = (e) => {
+      if (art.hasPointerCapture(e.pointerId)) drag(e);
+    };
+    art.onkeydown = (e) => {
+      if (!e.key.startsWith("Arrow")) return;
+      e.preventDefault();
+      draft.bend = limit(
+        draft.bend + 0.1 * ((e.key === "ArrowUp") - (e.key === "ArrowDown")),
+      );
+      draft.shift = limit(
+        draft.shift +
+          0.1 * ((e.key === "ArrowRight") - (e.key === "ArrowLeft")),
+      );
+      update();
+    };
+    $("save").onclick = () => {
+      prints.unshift({ ...draft });
+      try {
+        localStorage.setItem(key, JSON.stringify(prints));
+      } catch {
+        $("status").textContent = "Saved for this tab only";
+      }
+      update();
+    };
+    $("open").onclick = () => {
+      const list = $("prints");
+      list.replaceChildren();
+      if (!prints.length) list.textContent = "Save a print to see it here.";
+      prints.forEach((p) => {
+        const btn = document.createElement("button"),
+          thumb = document.createElement("canvas");
+        thumb.width = 400;
+        thumb.height = 500;
+        draw(thumb, p, 0);
+        btn.append(thumb, p.word + " · " + cuts[p.cut].textContent);
+        btn.onclick = () => {
+          draft = { ...p };
+          word.value = p.word;
+          dialog.close();
+          update();
+        };
+        list.append(btn);
+      });
+      dialog.showModal();
+    };
+    $("done").onclick = () => dialog.close();
+    $("export").onclick = () => {
+      const out = document.createElement("canvas");
+      out.width = 1600;
+      out.height = 2000;
+      draw(out, draft, phase);
+      const a = document.createElement("a");
+      a.download = "Offset-" + draft.word + ".png";
+      a.href = out.toDataURL();
+      a.click();
+    };
+    playback(running);
+    update();
+    requestAnimationFrame(tick);
+  </script>
+</html>

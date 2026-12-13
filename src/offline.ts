@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readStudio, studioId } from "./studio.js";
 import { readMarker } from "./marker.js";
 import { needs, requireThat, type Provider, type Target } from "./provider.js";
 
@@ -37,13 +38,27 @@ export function offline(id = "fixture"): Provider {
         case "read":
           return { data: w.files.get(a.path) };
         case "build-ios":
-          return { data: Buffer.from("fixture:" + readMarker(a.source)) };
+          return {
+            data: Buffer.from(
+              "fixture:" +
+                (a.seed
+                  ? readStudio(
+                      new Map([
+                        ["Offset.swift", a.source],
+                        ["Seed.swift", a.seed],
+                      ]),
+                    )
+                  : readMarker(a.source)),
+            ),
+          };
         case "install":
           requireThat(
             /^fixture:[A-Za-z]+$/.test(a.bundle.toString()),
             "INVALID_BUNDLE",
           );
-          w.label = a.bundle.toString().slice(8);
+          w.label =
+            (a.appId === studioId ? "Poster " : "") +
+            a.bundle.toString().slice(8);
           return {};
         case "inspect":
           return { text: w.label };
