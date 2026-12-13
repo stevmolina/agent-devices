@@ -1,0 +1,10 @@
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
+.DS_Store
+node_modules/
+coverage/
+artifacts/

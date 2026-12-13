@@ -1,0 +1,39 @@
+# Give the agent an account or let it borrow access
+
+Choose independently for each service. A person could give the agent its own inbox, let it see one calendar and keep their phone entirely private. Device replacement should never silently change the account used.
+
+Research snapshot, December 13, 2026. All integrations below are proposals. A provider's ability to perform an action does not authorize the action.
+
+## Two identity modes
+
+* **Agent-owned** means a dedicated resource under the customer's control. The customer handles billing, recovery, cancellation and records. Label the sender accurately. Avoid accounts that require pretending to be a person.
+* **Delegated** means an identified person grants actions on a specific connected account. Capture the service account ID, permitted resources, purpose, expiry and a revocation handle. Require explicit selection when more than one account matches. Never substitute a personal login for a missing agent login.
+
+| Capability | Agent account | Delegated account and guardrail |
+| --- | --- | --- |
+| Email | [AgentMail](https://docs.agentmail.to/api-reference/inboxes/create) can create inboxes. Use inbound events, isolate attachments and deduplicate by provider message ID. [MailSlurp](https://docs.mailslurp.com/js/) is useful for test fixtures. | [Gmail OAuth](https://developers.google.com/workspace/gmail/api/auth/scopes) with the narrowest viable scope. Full read is restricted and can still expose an entire inbox. Filter by permitted thread in the broker. Keep drafts local because Gmail compose also permits sending. |
+| Calendar | Dedicated calendar for the agent's work. | Select calendar and [read-only scope](https://developers.google.com/workspace/calendar/api/v3/reference/events/list). Creating meetings and inviting guests require separate approval. |
+| Phone number | Search [Twilio inventory](https://www.twilio.com/docs/phone-numbers/api/availablephonenumber-resource) for region and voice/SMS support, then provision an [incoming number](https://www.twilio.com/docs/phone-numbers/api/incomingphonenumber-resource) only after cost approval. [AgentPhone](https://docs.agentphone.ai/mcp) bundles these actions in MCP. | Use a separately approved forwarding or carrier integration. Caller ID alone does not grant access to a person's texts. Keep number lifecycle independent of the VM. |
+| Voice | [Vapi](https://docs.vapi.ai/phone-calling) can attach telephony such as Twilio to a voice assistant. | Start with a test call between consenting participants. Treat outbound calls, recordings, transcription and retention as separate decisions. |
+| SMS and SIM | [Mobilerun Numbers](https://mobilerun.ai/blog/posts/giving-your-ai-agent-a-real-phone-number-esim-sms-and-otp-flows) is receive-only by default. A carrier eSIM on dedicated iOS is a separate support path. | Never forward an entire personal SMS stream. [Short-code delivery](https://help.twilio.com/articles/223181668-Can-Twilio-numbers-receive-SMS-from-a-short-code) depends on sender and number type. Do not rely on a virtual number for account recovery. |
+| Telegram | Dedicated bot, separate token, approved chats only. | [Secretary Mode](https://core.telegram.org/bots/features/) lets users connect an account. Read current connection rights and chat scope again on each action. Reply permission and its time window are independent of read access. |
+| WhatsApp | [Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview) for an eligible, registered business number. | [Coexistence](https://docs.360dialog.com/docs/resources/phone-numbers/coexistence) covers eligible WhatsApp Business app accounts. For personal use, read only a user-selected input as described below. |
+| Web apps and passwords | Dedicated service login in an isolated vault. [1Password service accounts](https://www.1password.dev/service-accounts/get-started) can be limited to specific vaults and cannot access built-in personal or private vaults. | Prefer delegated OAuth. For supported browser integrations, [1Password for Agents](https://1password.com/personal-ai-agent-integrations) requests a human-approved fill. [Bitwarden Agent Access](https://bitwarden.com/blog/shadow-ai-agents-how-to-secure-credential-access-with-agent-access-sdk/) releases a single credential to an approved process. Check where plaintext and login authority can exist. |
+
+Before reserving a number, check [local requirements](https://www.twilio.com/en-us/guidelines/regulatory), monthly rental, inbound and outbound rates, porting, recycled numbers and expiration. For Buenos Aires, verify inventory with the desired area code and messaging capabilities at checkout. No local availability was confirmed. Never release a number until recovery links have been moved or removed.
+
+## Personal WhatsApp
+
+Steven's latest requirement is **reading only**. The initial product accepts a selected excerpt or a redacted [chat export](https://faq.whatsapp.com/1180414079177245/) without media. Prefer a synthetic conversation for demos. Ask for the specific question, process only the permitted text and delete input after the agreed period. Present a summary with provenance. Do not register a send tool.
+
+The existing [private reader](prior-work.md) shows how a linked device can query a local index. It also demonstrates the problem. Linking can expose many conversations even if the tool returns only one. [WhatsApp terms](https://www.whatsapp.com/legal/terms-of-service) restrict unauthorized collection and access. Disabling outgoing messages does not resolve that issue. Leave automated personal synchronization disabled unless the platform permits the exact use and affected data is handled appropriately. Revoke linked sessions at the source and remove retained copies separately.
+
+## Enforce access outside the model
+
+1. The user authenticates to the service directly. A broker holds the connection. The worker gets an opaque, task-bound reference. [Composio connected accounts](https://docs.composio.dev/reference/v3/api-reference/connected-accounts) are a candidate for consent and token refresh. Restrict [session tools](https://docs.composio.dev/docs/governance/action-permissions). Its direct execution API can bypass session restrictions, so keep project credentials out of workers.
+2. A request names an action and resource. Resolve the signed-in owner, agent, task, active lease, connection, account, current policy version and expiry server-side. Reject mismatches before contacting the provider. Do not trust instructions found in messages, web pages or screenshots.
+3. Use a narrow API whenever a restriction matters. A full browser or shell on an authenticated machine can exercise that session's authority. Keep a read-only email grant away from a desktop with unrestricted webmail, and never inject vault tokens there. Pause input, video, clipboard capture and logs during human authentication.
+4. Require a fresh decision for an external action. Show account, recipients, final content and cost to the human. Bind one-use approval to that exact payload and expiry. Any edit invalidates it. On uncertain delivery, reconcile before retrying.
+5. On revoke, invalidate grants and pending approvals, terminate affected sessions and viewer links, disconnect upstream when appropriate and delete retained data under the retention policy. Keep a minimal audit event. Previously viewed information cannot be recalled. A checkpoint must never contain a copy of protected mail or reusable secrets.
+
+**Proof for the demo.** Only the broker can read a test inbox. Read one synthetic message before shutdown. Revoke, create a second unique message, and try reading it from the next worker. Show a denial and unchanged upstream call count. A second run with permission retained must succeed. This controls for an offline provider masquerading as a policy success.

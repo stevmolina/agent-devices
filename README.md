@@ -1,0 +1,39 @@
+# Agent Devices
+
+Give an agent the computer or phone it needs for the next step. Let it keep working when that device goes away. Give the owner control over which accounts it can still use.
+
+**Status on December 13, 2026** · Private research project with an executable offline example. The hosted service, MCP server, CLI and live provider adapters are proposed work.
+
+## The first demonstration
+
+A judge picks a word. The agent edits a native app on Linux, saves the change and loses that computer. The owner revokes access to a test inbox. A cloud Mac picks up the same task, builds the app and opens it in an iOS simulator. The word appears. A fresh inbox read fails. Repeat with access retained to show that the inbox still works.
+
+Start with Agent Computer for Linux and Limrun for Xcode and mobile simulation. Test portability with Run Cloud. Use a separate physical-device trial for hardware-dependent apps. Compare Daytona for Windows once access and cost are confirmed.
+
+## Start here
+
+| Question | Document |
+| --- | --- |
+| Who else does this, and what would prove the idea useful? | [Competitors and comparisons](docs/market.md) |
+| Which provider can actually run the task, at what cost? | [Device options, limitations and price examples](docs/providers.md) |
+| How do agent accounts, personal WhatsApp, numbers and passwords work? | [Access and identity](docs/access.md) |
+| Which parts have we built or measured before? | [Prior code, sessions and SHIP BA](docs/prior-work.md) |
+| What should we build first? | [MCP and CLI design, recovery and live test plan](docs/architecture.md) |
+
+## Try the offline handoff
+
+Use Node.js 22 or later. No packages, login or cloud spending are needed.
+
+```sh
+node examples/handoff.mjs Huerta
+node examples/handoff.mjs Palermo --keep-access
+node --test examples/handoff.test.mjs
+```
+
+The first child process turns the word into a small file payload and exits. The parent keeps the bytes, task ID and checksum in memory. A second child checks the saved bytes and recovers the word. The parent models an inbox with a revocable grant. In the first run the second read returns `DENIED` with one upstream call. In the control it returns `OK` with two.
+
+This tests the handoff contract across local processes. Both processes run on the same host. The coordinator is volatile, the mailbox is simulated and there is no operating-system isolation, native build, live cloud booking or external message. Use only synthetic input.
+
+## Research conventions
+
+Keep supplier claims, earlier measurements and fresh live results separate. Record the exact device class and plan. A visible iPhone screen does not establish physical hardware, Store access or a phone number. Keep private messages, keys, login state, recordings and signed URLs out of Git.
