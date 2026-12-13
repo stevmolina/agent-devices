@@ -6,7 +6,7 @@ export function setupViewer() {
   viewKey = location.hash.slice(1) || sessionStorage.getItem("viewKey");
   if (viewKey) sessionStorage.setItem("viewKey", viewKey);
   history.replaceState(null, "", "/live");
-  document.title = "Agent Devices · Sessions";
+  document.title = "Shiply · Sessions";
   document.querySelector("h1").innerHTML = "Device <em>sessions</em>";
   get("intro").textContent = interactiveSlots().length
     ? "Private view · Take control to pause agent input. Recordings stay in this tab."

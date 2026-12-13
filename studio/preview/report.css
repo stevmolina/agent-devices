@@ -89,23 +89,6 @@ header {
   padding: 16px 4vw;
   border-bottom: 1px solid var(--line);
 }
-.brand {
-  font-weight: 690;
-  font-size: 17px;
-  letter-spacing: -0.65px;
-}
-.mark {
-  display: block;
-  width: 19px;
-  height: 20px;
-  border-radius: 4px;
-  background: #3759f9;
-  transform: skewY(-20deg);
-  box-shadow:
-    3px 3px 0 #9fb5ff,
-    6px 6px 0 #dbe4ff;
-  margin: 0 4px 4px 0;
-}
 nav {
   font-size: 13px;
   color: #464d57;
