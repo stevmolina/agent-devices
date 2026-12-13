@@ -1,7 +1,7 @@
 # Agent Devices Cloud
 
 Use the Streamable HTTP server at `https://devices.mcpbox.dev/mcp`. Sign in with
-the owner's WorkOS account. The hosted service uses real provider adapters.
+your own approved WorkOS account. The hosted service uses real provider adapters.
 Planning checks the configured routes only. Bookings and resumes are locked
 on this deployment, including through the CLI. The [local service](service.md)
 still defaults to loopback with simulated devices.
@@ -14,6 +14,24 @@ pnpm devices device_plan '{"os":"linux","kind":"vm","capabilities":["files"]}'
 
 Both commands use browser authorization unless the caller supplies a short-lived
 `DEVICES_TOKEN` in memory. Never put a provider credential in a client.
+
+## Team access
+
+Keep `DEVICES_OWNER` set to the provider account owner's WorkOS subject.
+For team access, set `DEVICES_TEAM_EMAILS` in the private runtime settings to
+a comma-separated list of exact addresses. Keep the list out of Git and build
+arguments. Redeploy after edits. Removing the list restores owner-only access.
+
+Team members connect to the same MCP URL using their own WorkOS sign-in.
+On every team request the server checks the signed access token and asks the
+configured issuer for UserInfo. The subject must match and the email must be
+verified and listed. Matching ignores case. Aliases require separate entries.
+Failed lookups deny access. No invitation or admin key is needed.
+
+Team members can plan targets, create tasks and check their own task status
+through MCP or the CLI. Tasks belong to the WorkOS subject, so reassigning an
+email address does not transfer tasks. Even when the owner enables bookings,
+team members cannot use provider accounts or book devices.
 
 ## Deploy on OVH
 

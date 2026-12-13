@@ -62,6 +62,7 @@ export class Operations {
   constructor(
     private db: Store,
     private registry: (owner: string) => Registry,
+    private catalog?: Pick<Registry, "plan">,
   ) {}
   async call<K extends Command>(owner: string, name: K, raw: unknown) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
@@ -90,7 +91,8 @@ export class Operations {
       this.db.save(task);
       return status(task);
     }
-    if (!("task" in args)) return { offers: this.registry(owner).plan(args) };
+    if (!("task" in args))
+      return { offers: (this.catalog ?? this.registry(owner)).plan(args) };
     const t = this.db.get(owner, args.task);
     if (args.operation === "task_status") return status(t);
     if ("revision" in args) {

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { isAbsolute } from "node:path";
 import { requireThat } from "./provider.js";
 
@@ -51,6 +52,20 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     );
   }
 
+  const teamEmails = new Set<string>();
+  const team = env.DEVICES_TEAM_EMAILS?.trim();
+  if (team) {
+    requireThat(owner, "DEVICES_TEAM_EMAILS requires a live owner");
+    for (const entry of team.split(",")) {
+      const email = entry.trim().toLowerCase();
+      requireThat(
+        !email.includes("*") && z.email().safeParse(email).success,
+        "Invalid email in DEVICES_TEAM_EMAILS",
+      );
+      teamEmails.add(email);
+    }
+  }
+
   const bookingSetting = env.DEVICES_ALLOW_BOOKINGS;
   requireThat(
     bookingSetting === undefined ||
@@ -72,6 +87,7 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     live,
     issuer,
     owner,
+    teamEmails,
     dataDir,
     allowBookings,
     revision,

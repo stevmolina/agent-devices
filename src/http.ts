@@ -1,6 +1,7 @@
 import express from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { verifyTeamMember } from "./auth.js";
 import { Fault, requireThat } from "./provider.js";
 import { schemas, type Command } from "./schema.js";
 import type { Operations } from "./operations.js";
@@ -33,13 +34,24 @@ export function http(
     resource: string;
     verify: (token: string) => Promise<string>;
     allowedOwner?: string;
+    teamEmails?: ReadonlySet<string>;
     allowBookings?: boolean;
     revision?: string;
   },
 ) {
   const app = express();
   const root = new URL(config.resource);
+  const needsTeamAccess = (subject: string) =>
+    config.allowedOwner !== undefined && subject !== config.allowedOwner;
+  const teamCommands = new Set<Command>([
+    "device_plan",
+    "task_create",
+    "task_status",
+  ]);
+  const permitted = (subject: string, name: Command) =>
+    !needsTeamAccess(subject) || teamCommands.has(name);
   const call = (owner: string, name: Command, args: unknown) => {
+    requireThat(permitted(owner, name), "TEAM_ACCESS_RESTRICTED");
     requireThat(
       config.allowBookings !== false || !booksDevice(name),
       "BOOKINGS_DISABLED",
@@ -77,10 +89,15 @@ export function http(
       )?.[1];
       if (!token) throw Error();
       const subject = await config.verify(token);
-      requireThat(
-        config.allowedOwner === undefined || subject === config.allowedOwner,
-        "OWNER_NOT_CONFIGURED",
-      );
+      if (needsTeamAccess(subject)) {
+        requireThat(config.teamEmails?.size, "UNAUTHORIZED");
+        await verifyTeamMember(
+          config.issuer,
+          token,
+          subject,
+          config.teamEmails,
+        );
+      }
       res.locals.owner = subject;
     } catch {
       res
@@ -107,6 +124,7 @@ export function http(
   app.post("/mcp", async (req, res) => {
     const server = new McpServer({ name: "agent-devices", version: "0.1.0" });
     for (const name of Object.keys(schemas) as Command[]) {
+      if (!permitted(res.locals.owner, name)) continue;
       const description =
         config.allowBookings === false && booksDevice(name)
           ? descriptions[name] + " Bookings are disabled on this server."

@@ -18,6 +18,7 @@ async function main() {
     live,
     issuer: configuredIssuer,
     owner,
+    teamEmails,
     dataDir,
     allowBookings,
     revision,
@@ -57,15 +58,20 @@ async function main() {
   const db = new Store(
     resolve(dataDir, live ? "live" : "fixture", digest(issuer)),
   );
-  const ops = new Operations(db, (subject) => {
-    requireThat(!live || subject === owner, "PROVIDER_UNAVAILABLE");
-    return registry;
-  });
+  const ops = new Operations(
+    db,
+    (subject) => {
+      requireThat(!live || subject === owner, "PROVIDER_UNAVAILABLE");
+      return registry;
+    },
+    registry,
+  );
   const app = http(ops, {
     issuer,
     resource,
     verify,
     allowedOwner: owner,
+    teamEmails,
     allowBookings,
     revision,
   });

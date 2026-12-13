@@ -22,6 +22,30 @@ export function verifyWith(
     return payload.sub;
   };
 }
+export async function verifyTeamMember(
+  issuer: string,
+  token: string,
+  subject: string,
+  teamEmails: ReadonlySet<string>,
+) {
+  const response = await fetch(issuer + "/oauth2/userinfo", {
+    method: "GET",
+    headers: { Authorization: "Bearer " + token },
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(5000),
+  });
+  requireThat(response.ok, "USERINFO_FAILED");
+  const user = await response.json();
+  requireThat(
+    user.sub === subject &&
+      user.email_verified === true &&
+      typeof user.email === "string" &&
+      teamEmails.has(user.email.toLowerCase()),
+    "UNAUTHORIZED",
+  );
+}
+
 export async function workOS(issuer: string, audience: string) {
   const url = new URL(issuer);
   requireThat(
