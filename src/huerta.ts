@@ -1,8 +1,9 @@
 import express from "express";
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { open, readdir, realpath } from "node:fs/promises";
+import { open, readdir, realpath, lstat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { crc32 } from "node:zlib";
 import { z } from "zod";
 import { id, target, verdict } from "./qa/contract.js";
 import { studioRoot } from "./studio-web.js";
@@ -69,7 +70,10 @@ async function file(path: string, limit: number, read = true) {
   );
   try {
     const stat = await handle.stat();
+    const current = await lstat(path);
     if (
+      current.ino !== stat.ino ||
+      current.dev !== stat.dev ||
       !stat.isFile() ||
       stat.nlink !== 1 ||
       stat.size < 1 ||
@@ -80,10 +84,38 @@ async function file(path: string, limit: number, read = true) {
     const data = Buffer.alloc(read ? stat.size : 0);
     if (read && (await handle.read(data)).bytesRead !== data.length)
       throw Error();
+    if (read && (await handle.stat()).ctimeMs !== stat.ctimeMs) throw Error();
     return { data, at: stat.mtime.toISOString() };
   } finally {
     await handle.close();
   }
+}
+
+function validCapture(png: Buffer) {
+  if (
+    png.length < 45 ||
+    png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+    png.readUInt32BE(8) !== 13 ||
+    png.toString("latin1", 12, 16) !== "IHDR"
+  )
+    return false;
+  const pixels = png.readUInt32BE(16) * png.readUInt32BE(20);
+  if (!pixels || pixels > 32e6) return false;
+  let hasImage = false;
+  for (let offset = 8; offset + 12 <= png.length;) {
+    const size = png.readUInt32BE(offset);
+    const end = offset + 8 + size;
+    if (
+      end + 4 > png.length ||
+      crc32(png.subarray(offset + 4, end)) !== png.readUInt32BE(end)
+    )
+      return false;
+    const kind = png.toString("latin1", offset + 4, offset + 8);
+    if (kind === "IDAT" && size) hasImage = true;
+    if (kind === "IEND") return hasImage && !size && end + 4 === png.length;
+    offset = end + 4;
+  }
+  return false;
 }
 
 function source(base: string, actor: Actor) {
@@ -145,13 +177,19 @@ async function sessions(base: string, actor: Actor, key: string) {
         target,
         attempt: attempt.number,
         actor: names[actor],
+        androidBrowser: run.app.id === "huerta-android-chrome",
         revision: run.app.revision.slice(0, 9),
         started: attempt.startedAt,
         status,
         updated: raw.at,
         done: attempt.steps.filter((s) => s.status === "done").length,
         total: task.steps.length,
-        title: task.steps.find((s) => s.id === current?.id)?.title,
+        title:
+          task.steps.find(
+            (s) =>
+              s.id === current?.id &&
+              /^[\p{L}\p{N} ·¿?¡!,.()–-]{1,90}$/u.test(s.title),
+          )?.title ?? current?.id,
         at,
         frame: at ? sha(session + "/" + step!.id + "/" + at) : undefined,
         replay: video ? sha(session + "/" + attempt.videoDigest) : undefined,
@@ -213,17 +251,7 @@ export function huertaFeed(
         if (row.view.frame === asset && row.frame) {
           const capture = await file(row.frame, 8 * mb);
           const png = capture.data;
-          if (
-            capture.at !== row.view.at ||
-            png.length < 45 ||
-            !png
-              .subarray(0, 8)
-              .equals(Buffer.from("89504e470d0a1a0a", "hex")) ||
-            png.toString("ascii", 12, 16) !== "IHDR" ||
-            png.toString("ascii", png.length - 8, png.length - 4) !== "IEND" ||
-            png.readUInt32BE(16) * png.readUInt32BE(20) > 32e6
-          )
-            throw Error();
+          if (capture.at !== row.view.at || !validCapture(png)) throw Error();
           return res.type("png").send(png);
         }
         if (row.view.replay === asset) {

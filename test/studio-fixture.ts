@@ -11,7 +11,11 @@ import { Store } from "../src/store.js";
 import { studioApi } from "../src/studio-api.js";
 import { createStudio } from "../src/studio-web.js";
 
-export async function fixture(port = 0, frames: Buffer[] = []) {
+export async function fixture(
+  port = 0,
+  frames: Buffer[] = [],
+  huerta?: Parameters<typeof studioApi>[4],
+) {
   const dir = mkdtempSync(join(tmpdir(), "studio-test-"));
   const store = new Store(dir);
   const stats = {
@@ -92,6 +96,7 @@ export async function fixture(port = 0, frames: Buffer[] = []) {
       async revoke() {},
     },
     store,
+    huerta,
   );
   const api = http(ops, {
     studio,

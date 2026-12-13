@@ -93,7 +93,9 @@ export function showHuerta(root, endpoint, binding) {
     const status = card.querySelector("b");
     status.textContent = stale(row) ? "No recent update" : row.status;
     status.dataset.state = status.textContent;
-    card.querySelector("h2").textContent = row.actor || display[row.target];
+    card.querySelector("h2").textContent =
+      row.actor ||
+      (row.androidBrowser ? "Chrome · Android emulator" : display[row.target]);
     card.querySelector("p").textContent = row.actor
       ? display[row.target] + " · Browser"
       : row.caseId + " · " + row.target;
@@ -115,7 +117,8 @@ export function showHuerta(root, endpoint, binding) {
     const button = card.querySelector("button");
     button.disabled = !row.replay;
     if (!row.replay)
-      button.textContent = isActive(row) ? "In progress" : "No replay";
+      button.textContent =
+        isActive(row) && !stale(row) ? "In progress" : "No replay";
     button.onclick = () => replay(row);
     const label = card.querySelector(".h-screen span");
     label.textContent = row.frame ? "Loading…" : "No capture yet";
