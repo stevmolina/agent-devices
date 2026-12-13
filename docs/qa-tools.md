@@ -60,6 +60,10 @@ export QA_IOS_ALLOW_CHARGES=1 # without it the attempt is blocked and nothing is
 - A mismatch seen before a later action gets blocked still counts as `failed`. The reason shows both. Saved reasons are in Spanish, because the report shows them as is.
 - While an attempt is running, its verdict is a placeholder: `blocked` with the reason `En curso`. Use the cell's `status` and `verdict`.
 
+## Record a demo
+
+Set `QA_STEP_PAUSE_MS=2500` before `qa_run` to hold the screen after each step, so the video is easy to follow. The limit is 10 seconds per step. Checks run before the pause.
+
 ## Files
 
 Everything is under `.devices/qa` in the folder you run from, or under `QA_DATA`. It is private to your user and ignored by Git.

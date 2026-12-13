@@ -600,6 +600,12 @@ export class Engine {
         }
       }
       this.store.saveRun(run);
+      // Holds the screen still, so a person can follow the recording.
+      const pause = Number(process.env.QA_STEP_PAUSE_MS);
+      if (pause > 0 && !signal.aborted)
+        await sleep(Math.min(pause, 10_000), undefined, { signal }).catch(
+          () => {},
+        );
       if (problem) throw new Blocked(`Paso ${step.id}: ${message(problem)}`);
     }
   }
