@@ -1473,3 +1473,64 @@ kbd {
   max-height: 42vh;
   border-radius: 16px;
 }
+.humboldt {
+  container-type: inline-size;
+  padding: clamp(12px, 2vw, 24px);
+  background: #ffffff80;
+  border: 1px solid #ffffffd9;
+  border-radius: 22px;
+}
+.humboldt p {
+  margin: 4px 0 18px;
+}
+.humboldt > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr 3fr;
+  align-items: end;
+  gap: clamp(12px, 2cqw, 32px);
+}
+.humboldt button[data-humboldt] {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  background: transparent;
+  color: inherit;
+  cursor: zoom-in;
+  font-size: 14px;
+}
+.humboldt img {
+  display: block;
+  width: 100%;
+  max-width: 206px;
+  box-sizing: border-box;
+  border: clamp(4px, 0.65cqw, 8px) solid #192334;
+  border-radius: 14% / 7%;
+  box-shadow: 0 8px 16px #19233420;
+}
+.humboldt [data-humboldt="web"] img {
+  max-width: 700px;
+  border-radius: 12px;
+}
+.humboldt button:hover img {
+  border-color: #2951ae;
+}
+@container (max-width:680px) {
+  .humboldt > div {
+    grid-template-columns: 1fr 1fr;
+  }
+  .humboldt [data-humboldt="web"] {
+    grid-column: 1/-1;
+  }
+}
+.humboldtZoom {
+  width: 100%;
+  max-height: 75dvh;
+  object-fit: contain;
+}
+#sheet:has(.humboldtZoom) {
+  width: min(94vw, 1200px);
+  max-width: 94vw;
+}

@@ -211,6 +211,23 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await page.goto("/studio-api/ui/dashboard#live");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const images = Array.from(
+      document.querySelectorAll<HTMLImageElement>(".humboldt img"),
+    );
+    return (
+      images.length === 3 &&
+      images.every(
+        (i) =>
+          i.naturalWidth > 0 && i.getBoundingClientRect().right <= innerWidth,
+      )
+    );
+  });
+  await click("Enlarge Android screenshot");
+  await page.locator("#sheet .humboldtZoom").waitFor();
+  await page.locator("#dismiss").click();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await click("Launch iPhone simulator");
   await page.getByText("Launch iPhone simulator?").waitFor();
   assert.equal(stats.acquired, 0);
@@ -233,6 +250,7 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await page.getByText("My devices · 0").waitFor();
   await page.reload();
   await page.locator(".saved canvas").nth(1).waitFor();
+  assert.equal(await page.locator(".humboldt img").count(), 3);
   assert.equal(stats.acquired, 2);
   assert.equal(stats.released, 2);
 });
