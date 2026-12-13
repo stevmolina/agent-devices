@@ -7,6 +7,20 @@ const display = {
   "web-webkit": "Desktop · WebKit",
   "web-firefox": "Desktop · Firefox",
 };
+// Match Studio’s device-frames.css. The shell illustrates a target, while
+// the label identifies the actual QA driver (profile, emulator or simulator).
+const frameClass = {
+  "web-iphone": "phone iphone",
+  "web-pixel": "phone pixel",
+  "android-emulator": "phone pixel native",
+  "ios-simulator": "phone iphone native",
+  "web-chromium": "desktop mac",
+  "web-webkit": "desktop mac",
+  "web-firefox": "desktop mac",
+};
+function frame(media) {
+  return `<div class="h-screen"><div class="shell"><div class="view">${media}</div><span aria-hidden="true"></span></div></div>`;
+}
 const clock = (value) =>
   new Date(value).toLocaleTimeString([], { hour12: false });
 const isActive = (row) => row.status === "running" || row.status === "queued";
@@ -22,7 +36,7 @@ export function showHuerta(root, endpoint, binding) {
   root.innerHTML = `<div class="h-title"><div><h1>Huerta</h1><p>Agent Devices QA · Step captures, no live stream</p></div>
   <div class="h-tabs"><button value="race">Patio race</button><button value="native">Native</button><button value="web">Browsers</button></div></div>
   <div class="h-grid"></div><div class="h-title"><p role="status"></p><select aria-label="Replay a previous session"><option value="">Recent replays</option></select></div>
-  <dialog aria-label="Session replay"><div class="h-title"><strong></strong><button>Close</button></div><video controls playsinline muted></video><p></p></dialog>`;
+  <dialog aria-label="Session replay"><div class="h-title"><strong></strong><button>Close</button></div>${frame("<video controls playsinline muted></video>")}<p></p></dialog>`;
   const grid = root.querySelector(".h-grid"),
     note = root.querySelector('[role="status"]');
   const dialog = root.querySelector("dialog"),
@@ -63,6 +77,7 @@ export function showHuerta(root, endpoint, binding) {
   dialog.querySelector("button").onclick = () => dialog.close();
   async function replay(row) {
     const request = ++play;
+    dialog.className = frameClass[row.target];
     dialog.querySelector("strong").textContent =
       (row.actor || row.caseId) + " · " + row.session;
     const message = dialog.querySelector("p");
@@ -85,8 +100,9 @@ export function showHuerta(root, endpoint, binding) {
   }
   function cardFor(row) {
     const card = document.createElement("article");
+    card.className = frameClass[row.target];
     card.innerHTML = `<div class="h-title"><h2></h2><b></b></div><p></p>
-      <div class="h-screen"><span></span><img hidden></div>
+      ${frame('<span class="h-placeholder"></span><img hidden>')}
       <progress></progress><div class="h-title"><strong></strong><time></time></div>
       <code></code><div class="h-title"><small></small><button class="primary">Replay</button></div>`;
     const img = card.querySelector("img");
@@ -120,7 +136,7 @@ export function showHuerta(root, endpoint, binding) {
       button.textContent =
         isActive(row) && !stale(row) ? "In progress" : "No replay";
     button.onclick = () => replay(row);
-    const label = card.querySelector(".h-screen span");
+    const label = card.querySelector(".h-placeholder");
     label.textContent = row.frame ? "Loading…" : "No capture yet";
     if (row.frame) {
       img.alt = (row.actor || row.target) + " · " + clock(row.at);
