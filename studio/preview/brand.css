@@ -1,0 +1,16 @@
+.brand {
+  display: flex;
+  align-items: center;
+  font-size: 21px;
+  font-weight: 720;
+  letter-spacing: -0.055em;
+  gap: 8px;
+  white-space: nowrap;
+}
+.brand .mark {
+  display: block;
+  width: 1.3em;
+  height: 1.3em;
+  flex: none;
+  background: center / contain no-repeat url("assets/shiply.svg");
+}

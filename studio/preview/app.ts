@@ -6,7 +6,6 @@ import {
   frameAllowance,
   type Device,
 } from "./profiles.js";
-import { renderShop } from "./shop.js";
 import "./picker.js";
 import type { DevicePicker } from "./picker.js";
 const devices = createDevices(
@@ -17,7 +16,8 @@ const devices = createDevices(
     : null,
   readPreference("platforms"),
 );
-let site = "";
+const defaultSite = "https://huertacoworking.com/";
+let site = defaultSite;
 let focused: Device | null = null;
 let savedPosition = 0;
 document.querySelectorAll<HTMLElement>("[data-icon]").forEach((el) => {
@@ -27,16 +27,13 @@ document.querySelectorAll<HTMLElement>("[data-icon]").forEach((el) => {
 function loadView(device: Device) {
   const view = device.card!.querySelector<HTMLElement>(".view")!;
   if (liveMode) return mountScreen(device, view);
-  if (!site) {
-    view.innerHTML = '<div class="shop"></div>';
-    return;
-  }
   const frame = document.createElement("iframe");
   frame.title = device.name + " preview";
   frame.width = String(device.width);
   frame.height = String(device.height);
   frame.setAttribute("sandbox", "allow-forms allow-scripts allow-same-origin");
   frame.referrerPolicy = "no-referrer";
+  if (site === defaultSite) frame.className = "default-site";
   frame.src = site;
   view.replaceChildren(frame);
 }
@@ -56,6 +53,17 @@ function makeCard(device: Device) {
     };
   device.card = card;
   loadView(device);
+  // Keep swipe and trackpad gestures on the carousel. Focus to browse Huerta.
+  card.querySelector<HTMLElement>(".view")!.onclick = () => {
+    if (
+      !liveMode &&
+      site === defaultSite &&
+      items.length > 1 &&
+      !card.classList.contains("side")
+    ) {
+      card.querySelector<HTMLButtonElement>(".device-head button")!.click();
+    }
+  };
 }
 
 const stage = get("stage"),
@@ -498,15 +506,14 @@ function updateDevices() {
       get("screens").insertBefore(d.card!, next?.card ?? null);
     }
   }
-  renderShop();
   layout();
 }
 function reload() {
   for (const d of devices) if (d.card) loadView(d);
-  renderShop();
   layout();
 }
 const address = get<HTMLInputElement>("address");
+if (!liveMode) address.value = defaultSite;
 address.oninput = () => address.setCustomValidity("");
 get("bar").onsubmit = (event) => {
   event.preventDefault();
@@ -531,12 +538,12 @@ get("bar").onsubmit = (event) => {
     return;
   }
   get<HTMLAnchorElement>("external").href = site;
-  get("notice").hidden = false;
+  get("notice").hidden = site === defaultSite;
   reload();
 };
 get("reset").onclick = () => {
-  site = "";
-  address.value = "";
+  site = defaultSite;
+  address.value = defaultSite;
   address.setCustomValidity("");
   get("notice").hidden = true;
   reload();
@@ -597,7 +604,7 @@ get("mode").onclick = () => {
   get("intro").textContent = preview
     ? "Enter your site’s URL to compare browser sizes."
     : instruction;
-  if (preview) address.focus();
+  if (preview) address.select();
   layout();
 };
 

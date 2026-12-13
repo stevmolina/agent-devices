@@ -64,11 +64,9 @@ body:before {
   gap: 3px;
 }
 #rail .brand {
-  font-size: 18px;
-  font-weight: 670;
-  letter-spacing: -0.055em;
-  gap: 15px;
-  white-space: nowrap;
+  font-size: 20px;
+  font-weight: 720;
+  gap: 8px;
   margin-bottom: 24px;
 }
 #rail .brand:hover {
@@ -640,8 +638,8 @@ textarea {
   border-radius: 24px;
   padding: 32px;
 }
-#auth .mark {
-  margin-bottom: 14px;
+#auth .brand {
+  margin-bottom: 8px;
 }
 .locked #rail,
 .locked #top {
