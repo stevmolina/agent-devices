@@ -1,3 +1,4 @@
+import { guidedSchema } from "./guided.js";
 import { simulatorUrl as url } from "./simulator-url.js";
 import { z } from "zod";
 import { routingStrategies } from "./routing.js";
@@ -90,6 +91,7 @@ const action = z.discriminatedUnion("type", [
   }),
 ]);
 export const schemas = {
+  task_run: guidedSchema,
   device_plan: z
     .strictObject({
       ...target,

@@ -170,6 +170,7 @@ async function main() {
       )
     : await call(name as Command, JSON.parse(body));
   console.log(JSON.stringify(result));
+  if (name === "task_run" && result.state !== "completed") process.exitCode = 1;
 }
 main().catch((e) => {
   console.error(

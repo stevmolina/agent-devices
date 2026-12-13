@@ -84,7 +84,7 @@ export type Action =
       duration: number;
     }
   | { type: "tap"; x: number; y: number }
-  // Automation of an iPhone or iPad simulator.
+  // iPhone and iPad automation. Android also supports type and record when probed.
   | { type: "elements" }
   | { type: "info" }
   | { type: "install-url"; url: string; appId: string }

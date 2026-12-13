@@ -1,10 +1,26 @@
+import { Operations } from "../src/operations.js";
+import { Store } from "../src/store.js";
+import { http } from "../src/http.js";
+import { promisify } from "node:util";
+import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  rm,
+  readFile,
+  readdir,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { installedLimrun, limrun } from "../src/limrun.js";
 import type { Runner } from "../src/limrun/cli.js";
+import { Registry, type Target } from "../src/provider.js";
 
 const key = "allocation-key";
 const secret = "synthetic-key";
@@ -463,7 +479,7 @@ test("a phone/tablet-only CLI cannot offer or dispatch a foldable", async () => 
   const p = await installedLimrun(secret, async (args, { env }) => {
     calls.push(args);
     assert.equal(env.LIM_API_KEY, undefined);
-    assert.deepEqual(args.slice(1), ["create", "--help"]);
+    if (args[1] !== "create") return { code: 1, stdout: "" };
     return {
       code: 0,
       stdout:
@@ -492,7 +508,12 @@ test("a phone/tablet-only CLI cannot offer or dispatch a foldable", async () => 
     }),
     /Unsupported/,
   );
-  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map((args) => args.join(" ")).sort(), [
+    "android create --help",
+    "android record --help",
+    "android type --help",
+    "ios create --help",
+  ]);
 });
 
 function androidInfo(
@@ -672,9 +693,17 @@ test("Mac and Android viewer input stays pinned to its existing Limrun instance"
         flag(args, "--id"),
         kind === "vm" ? "macos_one" : "android_one",
       );
+      if (kind === "emulator" && args[1] === "type")
+        return response({
+          ok: true,
+          instanceId: "android_one",
+          textLength: 6,
+          target: { selector: { focused: true } },
+        });
       return response({ exitCode: 0 });
     });
-    const act = s.provider.act.bind(s.provider, lease);
+    const installed = await installedLimrun(secret, androidRunner(s.run));
+    const act = installed.act.bind(installed, lease);
     await act({ type: "drag", x: 1, y: 2, endX: 3, endY: 4, duration: 150 });
     await act({ type: "type", text: "--help" });
     await act({ type: "press-key", key: "enter" });
@@ -691,4 +720,293 @@ test("Mac and Android viewer input stays pinned to its existing Limrun instance"
         : ["swipe", "1", "2", "3", "4", "150"],
     );
   }
+});
+
+// Excerpts from the pinned lim 0.78.1 help. Each action is probed separately.
+const common = "--id=<value> --json --quiet --[no-]create --[no-]daemon";
+const typeHelp = "$ lim android type TEXT --[no-]focused " + common;
+const recordHelp =
+  "$ lim android record ACTION [RECORDINGID] (start|stop) --output=<value> " +
+  common;
+function androidRunner(
+  run: Runner,
+  type = typeHelp,
+  record = recordHelp,
+): Runner {
+  return async (args, options) => {
+    if (args[2] !== "--help") return run(args, options);
+    assert.equal(options.env.LIM_API_KEY, undefined);
+    if (args[1] === "create")
+      return {
+        code: 0,
+        stdout: args[0] === "android" ? "[--model phone|tablet|foldable]" : "",
+      };
+    return { code: 0, stdout: args[1] === "type" ? type : record };
+  };
+}
+
+test("Android plans and restored leases require the specific installed command", async () => {
+  const s = stub();
+  const lease = await stub().book("emulator");
+  for (const [type, record, caps] of [
+    [typeHelp, recordHelp, ["input", "record"]],
+    [typeHelp, recordHelp.replace("[RECORDINGID]", ""), ["input"]],
+    [typeHelp, recordHelp.replace("--output", ""), ["input"]],
+    [typeHelp.replace("--[no-]focused", ""), recordHelp, ["record"]],
+    ["", "", []],
+  ] as const) {
+    const provider = await installedLimrun(
+      secret,
+      androidRunner(s.run, type, record),
+    );
+    const registry = new Registry([provider]);
+    for (const model of ["phone", "tablet", "foldable"] as const) {
+      for (const capability of ["input", "record"] as const) {
+        const requested: Target = {
+          os: "android",
+          kind: "emulator",
+          model,
+          capabilities: [capability],
+        };
+        if (caps.some((c) => c === capability)) {
+          assert.equal(registry.select(requested).provider, "limrun");
+        } else {
+          assert.throws(() => registry.select(requested), /UNSUPPORTED_TARGET/);
+          await assert.rejects(
+            provider.acquire({ target: requested, key, minutes: 1 }),
+            /Unsupported/,
+          );
+          await assert.rejects(
+            provider.act(
+              lease,
+              capability === "input"
+                ? { type: "type", text: "test" }
+                : { type: "record", state: "start" },
+            ),
+            /Unsupported/,
+          );
+        }
+      }
+    }
+    if (!caps.some((c) => c === "input"))
+      await assert.rejects(
+        provider.act(lease, { type: "press-key", key: "a" }),
+        /Unsupported/,
+      );
+  }
+  assert.equal(s.calls.length, 0);
+});
+
+test("Android types literal text only into focus, and rejects failures without leaking diagnostics", async () => {
+  const lease = await stub().book("emulator");
+  const text = "--id=other %s $(date) 'hola' 測試 🌲";
+  const ack = {
+    ok: true,
+    instanceId: "android_one",
+    textLength: text.length,
+    target: { selector: { focused: true } },
+  };
+  let result = response(ack);
+  const s = stub(async () => result);
+  const p = await installedLimrun(secret, androidRunner(s.run));
+  const type = () => p.act(lease, { type: "type", text });
+  assert.deepEqual(await type(), {});
+  assert.deepEqual(s.calls[0].slice(-5), [
+    "--id",
+    "android_one",
+    "--focused",
+    "--",
+    text,
+  ]);
+  for (result of [
+    response({ ...ack, ok: false }),
+    response({ ...ack, instanceId: "other" }),
+    response({ ...ack, textLength: 1 }),
+    response({ ...ack, target: { selector: { focused: false } } }),
+    response({ error: secret + text }, 1),
+  ]) {
+    await assert.rejects(
+      type(),
+      /^(Error: )?(Unconfirmed Android input|Limrun android type failed)$/,
+    );
+  }
+  await assert.rejects(p.act(lease, { type: "type", text: "a\0b" }));
+  assert.equal(s.calls.length, 6);
+  for (const home of s.homes) assert(!existsSync(home));
+});
+
+test("Android stops only its own recording after restart and returns bounded MP4 bytes", async () => {
+  const lease = await stub().book("emulator");
+  const recordingId = "agentdevices-" + lease.split(":")[2];
+  const ack = { ok: true, instanceId: "android_one" };
+  const mp4 = await readFile("docs/proof/limrun-models.mp4");
+  let video = mp4;
+  let oversized = false;
+  let override = {};
+  const s = stub(async (args, { cwd }) => {
+    assert.equal(flag(args, "--id"), "android_one");
+    assert.equal(args[1], "record");
+    if (args.includes("start")) {
+      assert.deepEqual(args.slice(-3), ["android_one", "start", recordingId]);
+      return response({
+        ...ack,
+        recording: true,
+        persist: false,
+        recordingId,
+        ...override,
+      });
+    }
+    const localPath = join(cwd, "download");
+    assert.deepEqual(args.slice(-5), [
+      "android_one",
+      "stop",
+      recordingId,
+      "--output",
+      localPath,
+    ]);
+    await writeFile(localPath, video);
+    if (oversized) await truncate(localPath, 64 * 1024 * 1024 + 1);
+    return response({
+      ...ack,
+      recording: false,
+      uploaded: false,
+      localPath,
+      ...override,
+    });
+  });
+  const provider = () => installedLimrun(secret, androidRunner(s.run));
+  const record = async (state: "start" | "stop") =>
+    (await provider()).act(lease, { type: "record", state });
+  assert.deepEqual(await record("start"), {});
+  assert.deepEqual((await record("stop")).data, mp4);
+  override = { recordingId: "other" };
+  await assert.rejects(record("start"), /Unconfirmed/);
+  override = { localPath: "/other" };
+  await assert.rejects(record("stop"), /Unconfirmed/);
+  override = {};
+  video = Buffer.from("no video");
+  await assert.rejects(record("stop"), /Invalid Limrun recording/);
+  oversized = true;
+  await assert.rejects(record("stop"), /recording too large/);
+  for (const home of s.homes) assert(!existsSync(home));
+});
+
+test("guided CLI and MCP replay focused typing and return the MP4 from the same lease", async (t) => {
+  const video = await readFile("docs/proof/limrun-models.mp4");
+  const driver = stub();
+  let typed = 0,
+    recording: string | undefined;
+  const provider = await installedLimrun(
+    secret,
+    androidRunner(async (args, options) => {
+      const ack = { ok: true, instanceId: "android_one" };
+      if (args[1] === "type") {
+        assert(recording);
+        assert.deepEqual(args.slice(-3), ["--focused", "--", "Tide"]);
+        typed++;
+        return response({
+          ...ack,
+          textLength: 4,
+          target: { selector: { focused: true } },
+        });
+      }
+      if (args[1] === "record") {
+        if (args.includes("start")) {
+          recording = args.at(-1);
+          return response({
+            ...ack,
+            recordingId: recording,
+            recording: true,
+            persist: false,
+          });
+        }
+        assert.equal(args.at(-3), recording);
+        recording = undefined;
+        const localPath = flag(args, "--output");
+        await writeFile(localPath, video);
+        return response({
+          ...ack,
+          recording: false,
+          uploaded: false,
+          localPath,
+        });
+      }
+      const result = await driver.run(args, options);
+      if (args[1] === "delete") driver.status("");
+      return result;
+    }),
+  );
+  const dir = await mkdtemp(join(tmpdir(), "android-guided-"));
+  const db = new Store(dir),
+    server = createServer();
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    db.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+  assert(addr && typeof addr === "object");
+  const base = "http://127.0.0.1:" + addr.port;
+  const registry = new Registry([provider]);
+  server.on(
+    "request",
+    http(new Operations(db, () => registry), {
+      resource: base + "/mcp",
+      issuer: "https://test.invalid",
+      verify: async () => "fixture",
+    }),
+  );
+  const input = {
+    goal: "Enter Tide",
+    key: "clip",
+    os: "android",
+    kind: "emulator",
+    allowCharges: true,
+    minutes: 1,
+    maxCents: 36,
+    steps: [
+      { type: "record", state: "start" },
+      { type: "type", text: "Tide" },
+      { type: "record", state: "stop" },
+    ],
+  };
+  const cli = await promisify(execFile)(
+    process.execPath,
+    ["--import", "tsx", "src/cli.ts", "task_run", JSON.stringify(input)],
+    { env: { ...process.env, DEVICES_URL: base, DEVICES_TOKEN: "fixture" } },
+  );
+  const res = await fetch(base + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer fixture",
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      method: "tools/call",
+      id: 1,
+      params: { name: "task_run", arguments: { ...input, key: "replay" } },
+    }),
+  });
+  const { result } = await res.json();
+  assert(
+    !result.isError,
+    JSON.stringify(result.content?.[0]?.text).slice(0, 100),
+  );
+  for (const run of [JSON.parse(cli.stdout), result.structuredContent]) {
+    assert.equal(run.state, "completed");
+    assert.equal(run.release.state, "released");
+    assert.deepEqual(Buffer.from(run.results[2].base64, "base64"), video);
+  }
+  assert.equal(typed, 2);
+  assert.equal(db.active().length, 0);
+  console.log(
+    "Android CLI + MCP replay •",
+    video.length,
+    "MP4 bytes matched • 2 releases • no open leases",
+  );
 });

@@ -251,7 +251,7 @@ test("public tasks are private, four admins share one spending limit across REST
       requestInit: { headers: { authorization: "Bearer two" } },
     }),
   );
-  assert.equal((await client.listTools()).tools.length, 10);
+  assert.equal((await client.listTools()).tools.length, 11);
   budget.reserve("seed", 975);
   const run = await client.callTool({
     name: "device_acquire",
