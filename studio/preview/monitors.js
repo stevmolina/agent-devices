@@ -44,7 +44,8 @@ function monitor(connection, device, card, signal, update) {
   function clear(text) {
     clearTimeout(expiry);
     screen.replaceChildren();
-    note.textContent = text;
+    note.textContent = device.name + " · " + text;
+    note.removeAttribute("title");
     card.root.classList.remove("streaming");
     update();
   }
@@ -87,7 +88,8 @@ function monitor(connection, device, card, signal, update) {
         Math.min(remaining, 2147483647),
       );
       screen.replaceChildren(image);
-      note.textContent = "Live · " + result.label;
+      note.textContent = device.name + " · Live";
+      note.title = result.label;
       card.root.classList.add("streaming");
       update();
     } catch {
@@ -162,10 +164,10 @@ export function showMonitors({ project, body, ask, glyph, previewFrame }) {
   function tile(grid, device, info, lifecycle = signal) {
     const root = document.createElement("article");
     root.className = "monitor " + device.type + " " + device.model;
-    root.innerHTML = `<div class="row"><b></b><button type="button" class="expand" aria-expanded="false" title="Expand">${glyph("expand")}</button></div><div class="monitor-screen">${deviceShell}</div><small></small>`;
-    root.querySelector("b").textContent = device.name;
+    root.setAttribute("aria-label", device.name);
+    root.innerHTML = `<div class="monitor-screen">${deviceShell}</div><div class="monitor-tools"><small></small><button type="button" class="expand" aria-expanded="false" title="Expand">${glyph("expand")}</button></div>`;
     const note = root.querySelector("small");
-    note.textContent = info;
+    note.textContent = device.name + " · " + info;
     const stage = root.querySelector(".monitor-screen");
     const shell = stage.querySelector(".shell");
     const screen = shell.querySelector(".view");
@@ -275,11 +277,7 @@ export function showMonitors({ project, body, ask, glyph, previewFrame }) {
   }
   function browser(s) {
     const device = profiles.find((d) => d.model === s.model);
-    const { screen } = tile(
-      localGrid,
-      device,
-      s.name + " · " + device.width + " × " + device.height,
-    );
+    const { screen } = tile(localGrid, device, s.name);
     const frame = previewFrame(s);
     frame.loading = "lazy";
     screen.append(frame);

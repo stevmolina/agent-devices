@@ -1266,15 +1266,19 @@ kbd {
   min-width: 0;
   display: grid;
   align-content: start;
-  background: linear-gradient(155deg, #ffffff90, #ffffff45);
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  padding: 12px 16px 16px;
-  gap: 10px;
 }
-.monitor b {
-  font-size: 15px;
-  font-weight: 590;
+.monitor-tools {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .monitor:has(iframe, img):not(:hover, :focus-within, .expanded)
+    .monitor-tools {
+    opacity: 0;
+  }
 }
 @container (max-width: 880px) {
   .monitor {
@@ -1296,11 +1300,12 @@ kbd {
   display: grid;
   place-items: center;
   padding: 0;
-  border-radius: 50%;
+  color: var(--mute);
   width: 34px;
 }
 .monitor .expand:hover {
-  background: #fff;
+  background: transparent;
+  color: var(--blue);
 }
 .monitor small {
   text-align: center;
@@ -1321,10 +1326,8 @@ kbd {
   margin-right: 7px;
 }
 .monitor-screen {
-  height: clamp(210px, 26vh, 310px);
+  height: clamp(238px, 29vh, 346px);
   position: relative;
-  overflow: hidden;
-  border-radius: 12px;
   grid-template-columns: minmax(0, 1fr);
   display: grid;
   place-items: center;
@@ -1349,14 +1352,8 @@ kbd {
   .monitor-screen {
     transition: height 0.27s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
-  .monitor {
-    transition:
-      background-color 0.2s ease,
-      box-shadow 0.2s ease;
-  }
-  .monitor:hover {
-    box-shadow: 0 8px 22px #26364a0d;
-    background-color: #ffffff40;
+  .monitor-tools {
+    transition: opacity 0.18s ease;
   }
 }
 .monitor-group .monitor-grid .monitor.expanded,
@@ -1374,7 +1371,7 @@ kbd {
   cursor: zoom-out;
 }
 .monitor:only-child:not(.expanded) .monitor-screen {
-  height: 48dvh;
+  height: 54dvh;
 }
 .monitor-empty .glyph {
   width: 40px;
