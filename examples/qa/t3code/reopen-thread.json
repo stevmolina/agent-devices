@@ -1,0 +1,96 @@
+{
+  "id": "reopen-thread",
+  "appId": "t3code",
+  "title": "Reabrir el mismo hilo",
+  "goal": "Continuar en el hilo elegido después de recargar la página.",
+  "steps": [
+    {
+      "id": "open-list",
+      "title": "Abrir la lista"
+    },
+    {
+      "id": "select-thread",
+      "title": "Elegir Chat 02"
+    },
+    {
+      "id": "relaunch",
+      "title": "Recargar la página"
+    }
+  ],
+  "checks": [
+    {
+      "id": "saved-thread",
+      "title": "Se ve el mensaje de Chat 02",
+      "afterStep": "relaunch",
+      "expected": true
+    }
+  ],
+  "recipes": {
+    "web": {
+      "steps": {
+        "open-list": [
+          {
+            "type": "tap",
+            "on": {
+              "by": "css",
+              "value": "[data-sidebar=trigger][aria-pressed=false]:visible, input[aria-label=\"Search threads\"]:visible",
+              "nth": 0
+            }
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "text",
+              "value": "Chat 00",
+              "nth": 0
+            },
+            "state": "visible",
+            "timeoutMs": 10000
+          }
+        ],
+        "select-thread": [
+          {
+            "type": "tap",
+            "on": {
+              "by": "text",
+              "value": "Chat 02",
+              "nth": 0
+            }
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "text",
+              "value": "02: question 0"
+            },
+            "state": "visible",
+            "timeoutMs": 6000
+          }
+        ],
+        "relaunch": [
+          {
+            "type": "relaunch"
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "text",
+              "value": "02: question 0"
+            },
+            "state": "visible",
+            "timeoutMs": 6000
+          }
+        ]
+      },
+      "checks": {
+        "saved-thread": {
+          "type": "visible",
+          "on": {
+            "by": "text",
+            "value": "02: question 0"
+          }
+        }
+      }
+    }
+  }
+}

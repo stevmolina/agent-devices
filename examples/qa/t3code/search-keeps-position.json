@@ -1,0 +1,116 @@
+{
+  "id": "search-keeps-position",
+  "appId": "t3code",
+  "title": "La lista conserva su posición al borrar la búsqueda",
+  "goal": "Volver al mismo hilo después de una búsqueda sin resultados.",
+  "steps": [
+    {
+      "id": "open-list",
+      "title": "Abrir la lista de hilos"
+    },
+    {
+      "id": "scroll-list",
+      "title": "Dejar Chat 20 arriba"
+    },
+    {
+      "id": "search-no-matches",
+      "title": "Buscar un texto sin coincidencias"
+    },
+    {
+      "id": "clear-search",
+      "title": "Borrar la búsqueda"
+    }
+  ],
+  "checks": [
+    {
+      "id": "first-thread",
+      "title": "El primer hilo visible sigue siendo Chat 20",
+      "afterStep": "clear-search",
+      "expected": "Chat 20"
+    }
+  ],
+  "recipes": {
+    "web": {
+      "steps": {
+        "open-list": [
+          {
+            "type": "tap",
+            "on": {
+              "by": "css",
+              "value": "[data-sidebar=trigger][aria-pressed=false]:visible, input[aria-label=\"Search threads\"]:visible",
+              "nth": 0
+            }
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "text",
+              "value": "Chat 00",
+              "nth": 0
+            },
+            "state": "visible",
+            "timeoutMs": 10000
+          }
+        ],
+        "scroll-list": [
+          {
+            "type": "scroll",
+            "on": {
+              "by": "css",
+              "value": "[data-slot=scroll-area-viewport]:has([data-thread-item])"
+            },
+            "direction": "down",
+            "screens": 3.32
+          }
+        ],
+        "search-no-matches": [
+          {
+            "type": "fill",
+            "on": {
+              "by": "label",
+              "value": "Search threads"
+            },
+            "text": "zz-no-such-qa-9382"
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "text",
+              "value": "No threads found"
+            },
+            "state": "visible",
+            "timeoutMs": 3000
+          }
+        ],
+        "clear-search": [
+          {
+            "type": "tap",
+            "on": {
+              "by": "role",
+              "value": "button",
+              "name": "Clear thread search"
+            }
+          },
+          {
+            "type": "waitFor",
+            "on": {
+              "by": "css",
+              "value": "[data-thread-item]",
+              "nth": 0
+            },
+            "state": "visible"
+          }
+        ]
+      },
+      "checks": {
+        "first-thread": {
+          "type": "firstInView",
+          "on": {
+            "by": "css",
+            "value": "[data-thread-item] span[dir]:text-matches('^Chat [0-9]+$')"
+          }
+        }
+      }
+    }
+  }
+}

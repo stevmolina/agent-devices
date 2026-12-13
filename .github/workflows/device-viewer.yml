@@ -16,6 +16,8 @@ jobs:
         with:
           node-version: 24
       - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium firefox webkit
+      - run: command -v ffmpeg || sudo apt-get install -y ffmpeg
       - run: pnpm build && pnpm check
   existing-sessions:
     if: vars.CHECK_DEVICE_SESSIONS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
