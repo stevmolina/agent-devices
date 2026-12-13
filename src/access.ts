@@ -41,7 +41,16 @@ export function guidance(
   const approved = permitted(c, "device_acquire");
   const access = {
     role: c.role,
-    canBook: approved && !disabled,
+    canBook:
+      approved &&
+      !disabled &&
+      error !== "BUDGET_UNAVAILABLE" &&
+      error !== "SPENDING_LIMIT_REACHED" &&
+      !status.offers?.some(
+        (o) =>
+          o.reason === "shared spending limit" &&
+          !status.offers?.some((x) => !x.reason),
+      ),
     scope: "own tasks",
     restrictedActions:
       c.role === "member" ? ["exec", "install-url"] : undefined,
@@ -51,7 +60,11 @@ export function guidance(
     return step(
       "Execution requires an explicit grant for your verified account and organization. Ask the operator, then reconnect and call task_status.",
     );
-  if (error === "SPENDING_LIMIT_REACHED")
+  if (
+    error === "SPENDING_LIMIT_REACHED" ||
+    (!access.canBook &&
+      status.offers?.some((o) => o.reason === "shared spending limit"))
+  )
     return step(
       "Wait for shared budget to reset. Check task_status before retrying with a new booking key.",
     );

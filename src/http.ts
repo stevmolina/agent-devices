@@ -122,6 +122,13 @@ export function http(
       const input = schemas.task_create.safeParse(args);
       if (input.success) config.checkFreeTask(caller.subject, input.data.key);
     }
+    if (caller.role === "member" && booksDevice(name)) {
+      try {
+        config.budget!.status();
+      } catch {
+        throw new Fault("BUDGET_UNAVAILABLE");
+      }
+    }
     const service = !permitted(caller, "device_act")
       ? (config.restrictedOps ?? ops)
       : ops;
