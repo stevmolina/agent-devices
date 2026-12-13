@@ -22,4 +22,4 @@ Use the [product specification](product-spec.md) for release checks and evidence
 
 ## Current limits
 
-Team members can plan and manage their own tasks. Live provider access remains owner-only and bookings default to off. The existing [Offset demo](offset.md) uses the provider console for live viewing. Shared viewing, automatic app login and full replay still need end-to-end proof.
+Team members can plan and manage their own tasks. The owner can grant admin access with a shared booking budget. Bookings default to off. The existing [Offset demo](offset.md) uses the provider console for live viewing. Shared viewing, automatic app login and full replay still need end-to-end proof.

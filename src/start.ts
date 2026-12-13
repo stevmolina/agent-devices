@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { resolve } from "node:path";
+import { Budget } from "./budget.js";
+import { metered, alertSender } from "./spending.js";
 import { workOS } from "./auth.js";
 import { computer } from "./computer.js";
 import { serverConfig } from "./config.js";
@@ -19,6 +21,8 @@ async function main() {
     issuer: configuredIssuer,
     owner,
     teamEmails,
+    adminEmails,
+    publicAccess,
     dataDir,
     allowBookings,
     revision,
@@ -49,8 +53,18 @@ async function main() {
     if (env.LIM_API_KEY)
       providers.push((await import("./limrun.js")).limrun(env.LIM_API_KEY));
   } else providers.push(offline());
+  const shared = live && (publicAccess || adminEmails.size > 0);
+  const budget = shared
+    ? new Budget(resolve(dataDir, "spending.sqlite"))
+    : undefined;
+  if (budget && allowBookings) {
+    requireThat(env.DEVICES_SPENDING_WEBHOOK, "Missing spending webhook");
+    const deliver = alertSender(budget, env.DEVICES_SPENDING_WEBHOOK);
+    void deliver();
+    setInterval(deliver, 30_000).unref();
+  }
   const registry = new Registry(
-    providers,
+    budget ? providers.map((provider) => metered(provider, budget)) : providers,
     z
       .record(z.string(), z.string().min(1))
       .parse(JSON.parse(env.DEVICES_ROUTES ?? "{}")),
@@ -61,17 +75,31 @@ async function main() {
   const ops = new Operations(
     db,
     (subject) => {
-      requireThat(!live || subject === owner, "PROVIDER_UNAVAILABLE");
+      // Only authenticated admins reach this registry. Cleanup remains possible
+      // for revoked admins, subject to the lease's provider credential binding.
+      requireThat(!live || subject === owner || budget, "PROVIDER_UNAVAILABLE");
       return registry;
     },
     registry,
   );
+  const restrictedOps = new Operations(
+    db,
+    () => {
+      throw new Fault("PROVIDER_UNAVAILABLE");
+    },
+    registry,
+  );
   const app = http(ops, {
+    budget,
+    restrictedOps,
+    checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),
     issuer,
     resource,
     verify,
     allowedOwner: owner,
     teamEmails,
+    adminEmails,
+    publicAccess,
     allowBookings,
     revision,
   });

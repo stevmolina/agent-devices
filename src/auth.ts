@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { requireThat } from "./provider.js";
 
@@ -22,11 +23,10 @@ export function verifyWith(
     return payload.sub;
   };
 }
-export async function verifyTeamMember(
+export async function verifiedEmail(
   issuer: string,
   token: string,
   subject: string,
-  teamEmails: ReadonlySet<string>,
 ) {
   const response = await fetch(issuer + "/oauth2/userinfo", {
     method: "GET",
@@ -37,13 +37,15 @@ export async function verifyTeamMember(
   });
   requireThat(response.ok, "USERINFO_FAILED");
   const user = await response.json();
+  const email = z.email().safeParse(user?.email);
   requireThat(
-    user.sub === subject &&
+    user?.sub === subject &&
       user.email_verified === true &&
-      typeof user.email === "string" &&
-      teamEmails.has(user.email.toLowerCase()),
+      email.success &&
+      !email.data.includes("*"),
     "UNAUTHORIZED",
   );
+  return email.data.toLowerCase();
 }
 
 export async function workOS(issuer: string, audience: string) {

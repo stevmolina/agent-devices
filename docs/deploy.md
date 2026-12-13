@@ -1,9 +1,9 @@
 # Agent Devices Cloud
 
 Use the Streamable HTTP server at `https://devices.mcpbox.dev/mcp`. Sign in with
-your own approved WorkOS account. The hosted service uses real provider adapters.
-Planning checks the configured routes only. Bookings and resumes are locked
-on this deployment, including through the CLI. The [local service](service.md)
+your own WorkOS account. The hosted service uses real provider adapters.
+Planning checks the configured routes only. Paid runs require admin access and
+explicit deployment settings. The [local service](service.md)
 still defaults to loopback with simulated devices.
 
 ```sh
@@ -17,21 +17,58 @@ Both commands use browser authorization unless the caller supplies a short-lived
 
 ## Team access
 
-Keep `DEVICES_OWNER` set to the provider account owner's WorkOS subject.
-For team access, set `DEVICES_TEAM_EMAILS` in the private runtime settings to
-a comma-separated list of exact addresses. Keep the list out of Git and build
-arguments. Redeploy after edits. Removing the list restores owner-only access.
+The live server defaults to the provider owner's WorkOS subject in
+`DEVICES_OWNER`. Keep credentials, webhook URLs and address lists in private
+runtime settings. Change permissions by redeploying. Never share an account.
 
-Team members connect to the same MCP URL using their own WorkOS sign-in.
-On every team request the server checks the signed access token and asks the
-configured issuer for UserInfo. The subject must match and the email must be
-verified and listed. Matching ignores case. Aliases require separate entries.
-Failed lookups deny access. No invitation or admin key is needed.
+- `DEVICES_PUBLIC_ACCESS=1` admits anyone with a verified WorkOS email. They
+  can plan targets, create private tasks and read their status for free.
+  Free creation stops at 50 saved tasks per person or 10,000 total stored tasks.
+  Reads and retries of the same key still work. There is no automatic deletion.
+- `DEVICES_TEAM_EMAILS` lists exact addresses with the same free tools even
+  when public access is off. No wildcards or alias matching.
+- `DEVICES_ADMIN_EMAILS` grants the full MCP and CLI toolset to exact addresses.
+  Admins can use the configured provider accounts when spending is enabled.
+  They cannot read one another's tasks, billing credentials or private files.
+  All sign-ins require a signed token for this service. On each non-owner
+  request WorkOS UserInfo must confirm a matching subject and verified email.
 
-Team members can plan targets, create tasks and check their own task status
-through MCP or the CLI. Tasks belong to the WorkOS subject, so reassigning an
-email address does not transfer tasks. Even when the owner enables bookings,
-team members cannot use provider accounts or book devices.
+## Shared booking limits
+
+With public access or admin emails configured, set `DEVICES_ALLOW_BOOKINGS=1`
+only after approval and provide `DEVICES_SPENDING_WEBHOOK` from the private
+Doppler project. Use a dedicated T3 webhook for Steven. Keep the spending
+database at `/data/spending.sqlite` on the same persistent volume and back it
+up with the tasks. Never remove it to retry a failed deployment.
+
+The server reserves USD cents before the provider create call. All admins and
+providers share **$10 per UTC day and $50 per UTC calendar month**. Limits
+apply to bookings started in each period. Each attempt counts at full estimated
+cost even if the provider times out or the device is released early. Retrying
+the same operation key cannot book a second device. A refused request needs a
+new key when funds are available. Cleanup never requires spare budget.
+
+| Target | Reservation |
+| --- | --- |
+| Agent Computer standard Linux | $0.25 for the 55-minute provider deadline at the [E2B compute rate](https://e2b.dev/pricing) for 2 vCPU and 8 GiB, rounded up |
+| Limrun iOS simulator or Xcode | $0.12 × (requested minutes + 1) × 3 |
+| Limrun Android emulator | $0.06 × (requested minutes + 1) × 3 |
+| Full macOS VM or unpriced route | Blocked before creation |
+
+[Limrun trial overage](https://limrun.com/pricing) covers the highest listed
+standard rates. Allow one rounding minute and up to three create attempts
+including the two automatic SDK retries. Only scoped instances with a
+[hard timeout](https://docs.limrun.com/reference/instances) are supported.
+Recheck rates, limits and retry behavior before changing a plan, CLI or SDK.
+These caps cover reservations through this deployment. Provider invoices can
+differ because of pricing changes, credits, taxes, storage, subscriptions or
+use elsewhere. No provider billing settings change.
+
+The MCP and CLI report shared reservations to admins. The server queues
+private alerts at 50% and 80% and the first denial per day or month. Delivery
+retries every 30 seconds until T3 accepts the notice. T3 reads the latest
+aggregate alert on OVH. The private T3 client needs SSH access to OVH.
+No account details, user emails, task data or provider keys go in the notice.
 
 ## Deploy on OVH
 
@@ -53,9 +90,9 @@ team members cannot use provider accounts or book devices.
    registration settings. Verify the owner using the same issuer.
 4. Set runtime `DEVICES_LIVE=1`, `DEVICES_URL=https://devices.mcpbox.dev` and
    `DEVICES_ALLOW_BOOKINGS=0`. The image sets `DEVICES_BIND=0.0.0.0` and
-   `DEVICES_DATA=/data`. Inject only `WORKOS_ISSUER`, `DEVICES_OWNER`,
+   `DEVICES_DATA=/data`. Inject `WORKOS_ISSUER`, `DEVICES_OWNER`,
    `COMPUTER_API_KEY` and `LIM_API_KEY` from agent-devices/prd in Doppler
-   into Dokploy runtime settings. Use an in-memory transfer to
+   into Dokploy runtime settings. Add the approved access settings above. Use an in-memory transfer to
    `application.saveEnvironment` with createEnvFile false. Disable shell tracing.
    Never include credentials in build arguments, Docker context, logs or Git.
    The image pins the Node digest and installs Limrun from its own lockfile.

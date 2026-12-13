@@ -67,6 +67,19 @@ async function main() {
       body: JSON.stringify(input),
     });
     const data = await res.json();
+    for (const window of ["daily", "monthly"]) {
+      const status = data.spending?.[window];
+      if (status?.warnings?.length || status?.denied) {
+        const { reservedCents, limitCents } = status;
+        if (
+          Number.isSafeInteger(reservedCents) &&
+          Number.isSafeInteger(limitCents)
+        )
+          console.error(
+            `Spending alert. ${window} reservations $${(reservedCents / 100).toFixed(2)} of $${(limitCents / 100).toFixed(2)} USD.`,
+          );
+      }
+    }
     requireThat(
       res.ok,
       typeof data.error === "string" && /^[A-Z_]+$/.test(data.error)
