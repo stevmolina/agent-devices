@@ -76,7 +76,7 @@ Replace the placeholders with the task and lease IDs.
 ```
 
 Use test data only. Text travels as a process argument and can appear in
-the video. Android `input` supports only `type`. Check the field with `inspect`
+the video. For typing, check the field with `inspect`
 or `screen` if its final value matters. Stop on the same lease before release.
 The server requests one named recording per lease without cloud persistence
 or upload. Stop returns the MP4 in `base64` with a 64 MiB limit.

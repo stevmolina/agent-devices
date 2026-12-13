@@ -1,6 +1,21 @@
+import { Operations } from "../src/operations.js";
+import { Store } from "../src/store.js";
+import { http } from "../src/http.js";
+import { promisify } from "node:util";
+import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { readFile, readdir, truncate, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  rm,
+  readFile,
+  readdir,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { installedLimrun, limrun } from "../src/limrun.js";
@@ -877,15 +892,6 @@ test("Android stops only its own recording after restart and returns bounded MP4
 });
 
 test("guided CLI and MCP replay focused typing and return the MP4 from the same lease", async (t) => {
-  const { createServer } = await import("node:http");
-  const { once } = await import("node:events");
-  const { tmpdir } = await import("node:os");
-  const { mkdtemp, rm } = await import("node:fs/promises");
-  const { execFile } = await import("node:child_process");
-  const { promisify } = await import("node:util");
-  const { http } = await import("../src/http.js");
-  const { Store } = await import("../src/store.js");
-  const { Operations } = await import("../src/operations.js");
   const video = await readFile("docs/proof/limrun-models.mp4");
   const driver = stub();
   let typed = 0,
