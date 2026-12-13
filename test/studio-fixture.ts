@@ -102,7 +102,8 @@ export async function fixture(port = 0, frames: Buffer[] = []) {
     get allowBookings() {
       return !stats.disabled;
     },
-    verify: async () => {
+    verify: async (token) => {
+      if (!port && token === "test-owner") return "alice";
       throw Error();
     },
   });
@@ -113,6 +114,11 @@ export async function fixture(port = 0, frames: Buffer[] = []) {
     req.url = req.originalUrl;
     api(req, res, next);
   });
+  if (!port)
+    app.use("/api", (req, res, next) => {
+      req.url = req.originalUrl;
+      api(req, res, next);
+    });
   app.use(createStudio());
   const sweep = setInterval(() => void ops.sweep(), 5000);
   return {

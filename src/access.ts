@@ -5,6 +5,7 @@ import { closed } from "./store.js";
 export type Caller = {
   subject: string;
   account: string;
+  org?: string;
   role: "owner" | "admin" | "member" | "team" | "public";
 };
 const free = new Set<Command>(["device_plan", "task_create", "task_status"]);

@@ -82,6 +82,32 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
   assert.equal((await second(undefined, "clips/" + id)).status, 200);
   assert.equal((await other(undefined, "clips/" + id)).status, 404);
   assert.equal((await bob(undefined, "clips/" + id)).status, 404);
+  const guided = await fetch(base + "/api/v1/task_run", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer test-owner",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      goal: "Guided QA",
+      key: randomUUID(),
+      os: "android",
+      kind: "emulator",
+      steps: [
+        { type: "record", state: "start" },
+        { type: "record", state: "stop" },
+      ],
+    }),
+  });
+  const report = await guided.json();
+  assert.equal(report.state, "completed", JSON.stringify(report.error));
+  const synced = await (await second()).json();
+  assert.equal(synced.clips.length, 2);
+  assert.equal(synced.clips[0].task, report.task);
+  assert.equal(
+    (await other(undefined, "clips/" + synced.clips[0].id)).status,
+    404,
+  );
   stats.removed = true;
   assert.equal((await alice({ ...pair, op: "tap", x: 2, y: 2 })).status, 403);
   assert.equal((await alice()).status, 403);
@@ -98,13 +124,13 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
   );
   stats.failRelease = false;
   await ops.sweep();
-  assert.equal(stats.released, 1);
+  assert.equal(stats.released, 2);
   assert.equal((await (await alice()).json()).tasks[0].leases.length, 0);
   assert.equal(
     (await (await alice({ ...pair, op: "stop" })).json()).state,
     "released",
   );
-  assert.equal(stats.released, 1);
+  assert.equal(stats.released, 2);
 });
 
 test("Dashboard launches only on confirmation and saves replay before release", async (t) => {

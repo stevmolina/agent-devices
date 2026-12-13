@@ -1,4 +1,4 @@
-import { studioLive } from "./studio-live.js";
+import { studioLive, saveRecording } from "./studio-live.js";
 import type { Store } from "./store.js";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
@@ -306,5 +306,22 @@ export function studioApi(
     res.sendStatus(
       err.status === 413 ? 413 : err.status === 400 ? 400 : 503,
     )) as express.ErrorRequestHandler);
-  return router;
+  return Object.assign(router, {
+    saveRecording(
+      account: string,
+      org: string | undefined,
+      task: string,
+      lease: string,
+      base64: string,
+    ) {
+      if (!store) return null;
+      return saveRecording(
+        db,
+        hash(JSON.stringify([auth.client, org ?? "", account])),
+        task,
+        lease,
+        base64,
+      );
+    },
+  });
 }

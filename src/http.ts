@@ -52,7 +52,7 @@ export function http(
     checkFreeTask?: (subject: string, key: string) => void;
     allowBookings?: boolean;
     budget?: Pick<Budget, "status">;
-    studio?: express.Router;
+    studio?: ReturnType<typeof import("./studio-api.js").studioApi>;
     fleet?: ReturnType<typeof import("./private.js").privateFleet>;
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
@@ -82,7 +82,7 @@ export function http(
       config.publicAccess;
     if (config.allowedOwner === undefined) {
       requireThat(!shared, "UNAUTHORIZED");
-      return { subject, account: sub, role: "owner" };
+      return { subject, account: sub, org, role: "owner" };
     }
     // In public mode the verified list is authoritative, including for the
     // provider owner. Removing an address must revoke admin on the next call.
@@ -91,17 +91,17 @@ export function http(
       !config.publicAccess &&
       !config.adminEmails?.size
     )
-      return { subject, account: sub, role: "owner" };
+      return { subject, account: sub, org, role: "owner" };
     requireThat(shared && config.allowedOwner.trim(), "UNAUTHORIZED");
     const email = verified ?? (await verifiedEmail(config.issuer, token, sub));
     if (config.adminEmails?.has(email))
-      return { subject, account: sub, role: "admin" };
+      return { subject, account: sub, org, role: "admin" };
     if (config.executorEmails?.has(email) && org === config.executorOrg)
-      return { subject, account: sub, role: "member" };
+      return { subject, account: sub, org, role: "member" };
     if (config.teamEmails?.has(email))
-      return { subject, account: sub, role: "team" };
+      return { subject, account: sub, org, role: "team" };
     requireThat(config.publicAccess, "UNAUTHORIZED");
-    return { subject, account: sub, role: "public" };
+    return { subject, account: sub, org, role: "public" };
   }
   const bookingsDisabled = (name: Command) =>
     booksDevice(name) &&
@@ -171,6 +171,31 @@ export function http(
       member,
       freshOnly,
     );
+    // Both guided and direct commands pass here. A storage failure must
+    // never replay a provider operation or prevent release.
+    if (
+      config.studio &&
+      name === "device_act" &&
+      "base64" in result &&
+      typeof result.base64 === "string"
+    ) {
+      const { task, lease, action } = schemas.device_act.parse(args);
+      if (action.type === "record" && action.state === "stop") {
+        let recordingId: string | null = null;
+        try {
+          recordingId = config.studio.saveRecording(
+            caller.account,
+            caller.org,
+            task,
+            lease,
+            result.base64,
+          );
+        } catch {
+          /* Preserve the original transient recording for the caller. */
+        }
+        return { ...result, recordingId, ...spending(caller) };
+      }
+    }
     if (member && "offers" in result && result.offers) {
       const request = schemas.device_plan.parse(args);
       result.offers = result.offers.map((o) => ({

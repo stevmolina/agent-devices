@@ -109,7 +109,7 @@ export function studioLive(
     if (!parsed.success) return res.sendStatus(400);
     const a = parsed.data;
     const { subject, book, execute, run } = res.locals.access as Access;
-    const { scope, token } = res.locals;
+    const { token } = res.locals;
     if (!execute) return res.sendStatus(403);
     if (a.op === "quote" || a.op === "launch") {
       if (!book) return res.sendStatus(403);
@@ -160,45 +160,14 @@ export function studioLive(
       !!current.recording === (action.state === "start")
     )
       return res.sendStatus(409);
-    const { base64 } = await run("device_act", { task, lease, action });
+    const { base64, recordingId } = await run("device_act", {
+      task,
+      lease,
+      action,
+    });
     if (a.op === "saveRecording") {
-      const bytes = Buffer.from(base64, "base64");
-      requireThat(
-        bytes.length <= 64 * MB && bytes.toString("ascii", 4, 8) === "ftyp",
-        "INVALID_VIDEO",
-      );
-      const usage = db
-        .prepare(
-          "SELECT sum(length(body)) AS total,sum(CASE WHEN scope=? THEN length(body) ELSE 0 END) AS personal FROM clips",
-        )
-        .get(scope)!;
-      if (
-        Number(usage.personal) + bytes.length > 256 * MB ||
-        Number(usage.total) + bytes.length > 4096 * MB
-      )
-        return res.sendStatus(413);
-      const id = randomUUID();
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        db.prepare("INSERT INTO clips VALUES(?,?,?,?,?)").run(
-          scope,
-          id,
-          "video/mp4",
-          Date.now(),
-          bytes,
-        );
-        db.prepare("INSERT INTO replays VALUES(?,?,?,?)").run(
-          scope,
-          id,
-          task,
-          lease,
-        );
-        db.exec("COMMIT");
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
-      return res.json({ id });
+      if (!recordingId) return res.sendStatus(413);
+      return res.json({ id: recordingId });
     }
     if (!valid(token)) return res.sendStatus(401);
     if (a.op === "screen") {
@@ -215,4 +184,50 @@ export function studioLive(
     res.json({ ok: true });
   });
   return router;
+}
+
+export function saveRecording(
+  db: DatabaseSync,
+  scope: string,
+  task: string,
+  lease: string,
+  base64: string,
+) {
+  const bytes = Buffer.from(base64, "base64");
+  requireThat(
+    bytes.length <= 64 * MB && bytes.toString("ascii", 4, 8) === "ftyp",
+    "INVALID_VIDEO",
+  );
+  const usage = db
+    .prepare(
+      "SELECT sum(length(body)) AS total,sum(CASE WHEN scope=? THEN length(body) ELSE 0 END) AS personal FROM clips",
+    )
+    .get(scope)!;
+  if (
+    Number(usage.personal) + bytes.length > 256 * MB ||
+    Number(usage.total) + bytes.length > 4096 * MB
+  )
+    return null;
+  const id = randomUUID();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare("INSERT INTO clips VALUES(?,?,?,?,?)").run(
+      scope,
+      id,
+      "video/mp4",
+      Date.now(),
+      bytes,
+    );
+    db.prepare("INSERT INTO replays VALUES(?,?,?,?)").run(
+      scope,
+      id,
+      task,
+      lease,
+    );
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return id;
 }
