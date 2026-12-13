@@ -1,6 +1,11 @@
 import { get, icon, readPreference, savePreference } from "./ui.js";
 import { liveMode, setupViewer, mountScreen } from "./live.js";
-import { createDevices, type Device } from "./profiles.js";
+import {
+  createDevices,
+  deviceShell,
+  frameAllowance,
+  type Device,
+} from "./profiles.js";
 import { renderShop } from "./shop.js";
 import "./picker.js";
 import type { DevicePicker } from "./picker.js";
@@ -38,7 +43,7 @@ function loadView(device: Device) {
 function makeCard(device: Device) {
   const card = document.createElement("section");
   card.className = "device " + device.type + " " + device.model;
-  card.innerHTML = `<div class="shell"><div class="view"></div><span aria-hidden="true"></span></div>
+  card.innerHTML = `${deviceShell}
     <div class="device-head"><button title="Focus ${device.name}"><span>${device.name} </span>${icon("focus")}</button>
     ${liveMode ? "<small></small>" : ""}</div>`;
   card.querySelector<HTMLButtonElement>(".device-head button")!.onclick =
@@ -411,9 +416,7 @@ function layout() {
     if (!d.card) continue;
     d.card.hidden = !items.includes(d);
     if (d.card.hidden) continue;
-    const ratio =
-      d.width / d.height +
-      { desktop: 0.34, phone: 0.054, tablet: 0.09 }[d.type];
+    const ratio = d.width / d.height + frameAllowance[d.type];
     const h = Math.floor(
       Math.min(
         (pageWidth * (items.length === 1 ? 0.9 : mobile ? 0.68 : 0.375)) /

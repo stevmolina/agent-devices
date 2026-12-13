@@ -6,8 +6,9 @@ import {
   upload,
   endSession,
 } from "./sync.js";
-const cloud = location.pathname === "/dashboard";
+const cloud = location.pathname === "/dashboard" && new URLSearchParams(location.search).get("demo") !== "1";
 const local = location.pathname === "/local";
+import { showMonitors, forgetViewer } from "./monitors.js";
 import { activity, elapsed } from "./activity.js";
 import { loadReport } from "./report.js";
 import { restore, save, signOut, unlock } from "./vault.js";
@@ -16,6 +17,7 @@ import { icon } from "./ui.js";
 const $ = (id) => document.getElementById(id);
 const pages = {
   sandboxes: ["Sandboxes", "M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10"],
+  live: ["Live devices", "M2 4h20v14H2zM8 21h8M12 18v3M5 11h4l2-4 3 8 2-4h3"],
   templates: [
     "Templates",
     "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -39,6 +41,7 @@ const pages = {
 if (cloud)
   for (const key of ["keys", "hooks", "secrets", "members"]) delete pages[key];
 const icons = {
+  expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   desktop: "M3 4h18v13H3zM8 21h8m-4-4v4",
   phone: "M7 2h10q1 0 1 1v18q0 1-1 1H7q-1 0-1-1V3q0-1 1-1M11 19h2",
   tablet: "M4 2h16v20H4zM11 19h2",
@@ -83,11 +86,34 @@ const project = (name) => ({
   max: 6,
   budget: 0,
 });
+// A demo never opens or saves a vault, even in a tab with an existing ticket.
+const demo =
+  location.pathname === "/dashboard" &&
+  new URLSearchParams(location.search).get("demo") === "1";
+function demoAccount() {
+  const vista = project("Vista");
+  const now = Date.now();
+  vista.sandboxes = profiles.slice(0, 6).map((p, i) => ({
+    id: uid(),
+    name: ["Checkout", "Storefront", "Catalog", "Cart", "Studio", "Sign in"][i],
+    model: p.model,
+    browser: ["WebKit", "Edge", "Chrome", "WebKit", "WebKit", "Chrome"][i],
+    url: "",
+    started: now - [56, 48, 36, 17, 25, 9][i] * 60000,
+    ...(i === 4 ? { ended: now - 12 * 60000 } : {}),
+  }));
+  return {
+    email: "demo@example.com",
+    workspace: "Demo workspace",
+    projects: [vista],
+    current: 0,
+  };
+}
 const sheet = $("sheet"),
   section = $("section");
 let account, active, route, toastTimer, run, loaded;
 const requested = () =>
-  location.hash.slice(1) || (cloud || local ? "sandboxes" : "qa");
+  location.hash.slice(1) || (cloud || local || demo ? "sandboxes" : "qa");
 const showError = (e) =>
   e.name === "QuotaExceededError"
     ? "Browser storage is full. Export your data and make space."
@@ -132,6 +158,7 @@ function auth(create = false) {
  ${field("Password", "pass", "", "password", `minlength="10" autocomplete="${create ? "new" : "current"}-password" placeholder="At least 10 characters"`)}
  ${create ? field("Confirm password", "confirm", "", "password", 'autocomplete="new-password"') : ""}
  <p role="alert" class="danger"></p><button class="primary">${create ? "Create local profile" : "Sign in"}</button>
+ ${create ? "" : '<a class="outline action" id="demo" href="/dashboard?demo=1">Continue as demo</a>'}
  <button type="button" id="switch">${create ? "Already have a profile? Sign in" : "Create a local profile"}</button><a href="/qa">Explore the demo report →</a></form>`;
   $("switch").onclick = () => auth(!create);
   $("auth").onsubmit = async (e) => {
@@ -168,6 +195,9 @@ function auth(create = false) {
 function logout() {
   if (cloud) return endSession().catch((e) => toast(e.message));
 
+  forgetViewer();
+  stopMonitors?.();
+  if (demo) return location.replace("/dashboard");
   signOut();
   sessionStorage.removeItem("studio.signed");
   location.replace("/local");
@@ -211,6 +241,7 @@ function shell() {
     `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
  <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
  ${account ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">+ New project</option></select>` : "Demo project"}</div>
+ ${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
  <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
  ${account ? "" : '<a class="primary action" href="/studio-api/login">Sign in</a>'}`;
   $("rail").innerHTML =
@@ -233,6 +264,7 @@ function shell() {
   $("rail").onclick = () => menu(false);
   $("jump").onclick = jump;
   if (!account) return;
+
   $("account").onclick = () => {
     if (cloud) {
       ask(
@@ -307,7 +339,7 @@ async function commit(change, message) {
   try {
     change();
     if (cloud) await persist(account);
-    else await save(account);
+    else if (!demo) await save(account);
   } catch (e) {
     account = backup;
     active = account.projects[account.current];
@@ -318,7 +350,10 @@ async function commit(change, message) {
   draw();
   if (message) toast(message);
 }
+let stopMonitors;
 function draw() {
+  stopMonitors?.();
+  stopMonitors = undefined;
   menu(false);
   clearInterval(refreshActivity);
   route = Object.hasOwn(pages, requested()) ? requested() : "sandboxes";
@@ -326,6 +361,7 @@ function draw() {
     return local ? auth() : location.replace("/studio-api/login");
   document.body.classList.remove("locked");
   active = account?.projects[account.current];
+  if (loaded !== active?.id) forgetViewer();
   document.title = pages[route][0] + " · Agent Devices";
   shell();
   if (loaded !== active?.id || !run) {
@@ -545,20 +581,25 @@ function launch(template = active.templates[0]) {
           throw Error("Close a sandbox or change the project limit.");
         active.sandboxes.unshift(sandbox);
       });
+      if (route === "live") return;
       history.pushState(null, "", "#sandboxes");
       draw();
       preview(sandbox);
     },
   );
 }
-function preview(s) {
-  const device = profiles.find((p) => p.model === s.model);
+function previewFrame(s) {
   const frame = document.createElement("iframe");
   frame.title = s.name;
   frame.referrerPolicy = "no-referrer";
   frame.setAttribute("sandbox", "allow-scripts allow-forms");
   frame.src = s.url || "/sample-app.html";
   if (!s.url) frame.removeAttribute("sandbox");
+  return frame;
+}
+function preview(s) {
+  const device = profiles.find((p) => p.model === s.model);
+  const frame = previewFrame(s);
   ask(
     s.name,
     `<p>${device.name} · ${device.width} × ${device.height} · Browser preview</p><div id="canvas"></div>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">Open website ↗</a>` : ""}`,
@@ -594,6 +635,7 @@ function localBrowser() {
   if (/Chrome|CriOS/.test(ua)) return "Chrome";
   return ua.includes("Safari") ? "Safari" : "Local";
 }
+
 let refreshActivity;
 function renderActivity() {
   const now = Date.now();
@@ -785,7 +827,9 @@ function billing() {
 }
 function secrets() {
   heading(
-    "Values are encrypted in your local profile. They are never injected into preview websites.",
+    demo
+      ? "Use sample values only. Changes reset on reload."
+      : "Values are encrypted in your local profile. They are never injected into preview websites.",
     "Add secret",
     () => {
       ask(
@@ -1063,6 +1107,16 @@ function hooks() {
   );
 }
 const views = {
+  live() {
+    heading("", "New sandbox", () => launch());
+    stopMonitors = showMonitors({
+      project: active,
+      body: $("body"),
+      ask,
+      glyph,
+      previewFrame,
+    });
+  },
   templates,
   sandboxes,
   keys,
@@ -1135,6 +1189,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 async function boot() {
+  if (demo) account = demoAccount();
   if (local) {
     try {
       account = await restore();

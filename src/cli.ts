@@ -129,12 +129,17 @@ async function main() {
   }
   if (name === "view") {
     const { serveViewer } = await import("./viewer.js");
-    const { origin, key } = await serveViewer(JSON.parse(body), call);
+    const { origin, key, watchCode } = await serveViewer(
+      JSON.parse(body),
+      call,
+    );
     console.error(
       "Private viewer (do not share). Ctrl+C stops viewing only.\n" +
         origin +
         "/live#" +
-        key,
+        key +
+        "\nDashboard → Live devices → Connect viewer (private, read-only code)\n" +
+        watchCode,
     );
     return;
   }

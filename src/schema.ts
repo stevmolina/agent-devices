@@ -1,5 +1,6 @@
 import { simulatorUrl as url } from "./simulator-url.js";
 import { z } from "zod";
+import { routingStrategies } from "./routing.js";
 import { capability, kind, model, os, validTargetModel } from "./provider.js";
 const task = z.uuid(),
   lease = z.uuid(),
@@ -19,6 +20,15 @@ const invalidModel = {
   path: ["model"],
 };
 const expectedProvider = key.optional();
+const routing = {
+  strategy: z.enum(routingStrategies).optional(),
+  maxCents: z.int().nonnegative().optional(),
+  idleSeconds: z.int().min(0).max(900).optional(),
+  quoteId: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]{1,128}$/)
+    .optional(),
+};
 const minutes = z.int().min(1).max(15);
 const coordinate = z.int().min(0).max(16000);
 const filename = z
@@ -72,7 +82,15 @@ const action = z.discriminatedUnion("type", [
   }),
 ]);
 export const schemas = {
-  device_plan: z.strictObject(target).refine(validTargetModel, invalidModel),
+  device_plan: z
+    .strictObject({
+      ...target,
+      task: task.optional(),
+      minutes: minutes.optional(),
+      expectedProvider,
+      ...routing,
+    })
+    .refine(validTargetModel, invalidModel),
   task_create: z.strictObject({ goal: z.string().min(1).max(512), key }),
   task_status: z.strictObject({ task }),
   device_acquire: z
@@ -82,6 +100,7 @@ export const schemas = {
       minutes,
       expectedProvider,
       ...target,
+      ...routing,
     })
     .refine(validTargetModel, invalidModel),
   device_act: z.strictObject({ task, lease, action }),
@@ -102,6 +121,7 @@ export const schemas = {
       .strictObject(destination)
       .refine(validTargetModel, invalidModel)
       .optional(),
+    ...routing,
   }),
   device_release: z.strictObject({ task, lease }),
   inbox_read: z.strictObject({ task, lease }),
