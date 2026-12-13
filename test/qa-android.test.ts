@@ -4,7 +4,7 @@ import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { android } from "../src/qa/android.js";
-import { Blocked } from "../src/qa/contract.js";
+import { app as appSchema, Blocked } from "../src/qa/contract.js";
 
 test("Android starts clean, clips to the scroll container and finalizes on abort", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "adb-test-"));
@@ -111,6 +111,11 @@ esac
   await s.act({ type: "relaunch" });
   await writeFile(process.env.LOG! + ".offline", "");
   await assert.rejects(s.observe({ type: "count", on: missing }), Blocked);
+  // An unreadable screen never counts as hidden.
+  await assert.rejects(
+    s.act({ type: "waitFor", on: missing, state: "hidden", timeoutMs: 300 }),
+    /uiautomator|ejecutar waitFor/,
+  );
   controller.abort();
   // The stub writes container markers but no video frames.
   assert.deepEqual(await s.close(), { video: false });
@@ -121,4 +126,48 @@ esac
   );
   assert.equal(log.match(/clear/g)?.length, 1);
   assert.ok(log.includes("'it'\\''s%s$(date);'"));
+
+  // A website opens in a clean Chrome, without any APK.
+  await rm(process.env.LOG!);
+  await rm(process.env.LOG! + ".offline");
+  const web = await android.open({
+    ...args,
+    signal: new AbortController().signal,
+    app: {
+      ...args.app,
+      launch: {
+        android: {
+          url: "http://127.0.0.1:4321/rooms",
+          reset: [],
+          reversePorts: [],
+        },
+      },
+    },
+  });
+  await web.act({ type: "goto", path: "/mine" });
+  await web.close();
+  const calls = await readFile(process.env.LOG!, "utf8");
+  assert.match(
+    calls,
+    /clear' 'com.android.chrome.*set-debug-app.*reverse --no-rebind tcp:4321 tcp:4321.*4321\/rooms.*4321\/mine.*clear-debug-app.*--remove tcp:4321/s,
+  );
+  assert.doesNotMatch(calls, /install/);
+});
+
+test("Android opens either a website or an app", () => {
+  const define = (android: object) =>
+    appSchema.safeParse({
+      id: "demo",
+      name: "Demo",
+      revision: "a".repeat(40),
+      launch: { android },
+    }).success;
+  const url = "http://127.0.0.1:4321/";
+  const apk = { apk: "demo.apk", packageName: "demo.app" };
+  assert.ok(define({ url }));
+  assert.ok(define(apk));
+  assert.ok(!define({}));
+  assert.ok(!define({ apk: "demo.apk" }));
+  assert.ok(!define({ url, ...apk }));
+  assert.ok(!define({ url: "javascript:alert(1)" }));
 });

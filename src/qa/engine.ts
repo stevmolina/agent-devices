@@ -202,7 +202,7 @@ export class Engine {
       ])
         command.cwd = resolve(command.cwd ?? ".");
     const { android } = app.launch;
-    if (android) android.apk = resolve(android.apk);
+    if (android?.apk) android.apk = resolve(android.apk);
     this.store.saveApp(app);
     return { appId: app.id, revision: app.revision };
   }
@@ -459,13 +459,8 @@ export class Engine {
         throw e;
       }
     }
-    const url =
-      "apk" in launch
-        ? undefined
-        : "app" in launch && launch.app
-          ? launch.app.url
-          : launch.url;
-    const ports = "apk" in launch ? launch.reversePorts : [];
+    const url = "app" in launch && launch.app ? launch.app.url : launch.url;
+    const ports = "reversePorts" in launch ? launch.reversePorts : [];
     const ready = () =>
       url
         ? answers(url)
@@ -480,7 +475,7 @@ export class Engine {
     // Something else there would be tested instead of this revision.
     // A public address can answer through its proxy before the app is ready.
     const busy = url
-      ? platform === "web" && (await accepts(url))
+      ? platform !== "ios" && (await accepts(url))
       : (await Promise.all(ports.map((p) => listens(p)))).some(Boolean);
     if (busy)
       throw new Blocked(`${what}: ya está en uso antes de iniciar el servidor`);

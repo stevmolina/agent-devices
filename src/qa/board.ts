@@ -1,5 +1,8 @@
 import type { Cell, Run, Scalar, TestCase, Verdict } from "./contract.js";
 
+// Recorded video can show a result slightly after the check reads it.
+const videoLagMs = 500;
+
 // Converts saved runs to the import format of studio/preview/report.html.
 const statuses: Record<Verdict, string> = {
   passed: "Passed",
@@ -86,7 +89,7 @@ function result(
       (incomplete && reason) || values.join("\n") || reason || "No result",
     ...(log.length && { log: log.join("\n") }),
     ...(first?.video && { video: videoName(run, cell, first.video) }),
-    ...(at !== undefined && { second: Math.max(0, at / 1000) }),
+    ...(at !== undefined && { second: Math.max(0, at + videoLagMs) / 1000 }),
   };
 }
 
