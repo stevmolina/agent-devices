@@ -182,4 +182,45 @@ test("real Streamable HTTP client and CLI share signed identity, artifacts and t
       receipt.leases.every((l: { state: string }) => l.state === "released"),
     );
   }
+
+  const studio = await invoke("task_create", {
+    goal: "Open Offset with Tide in the simulator",
+    key: "offset",
+  });
+  const first = await invoke("device_acquire", {
+    task: studio.task,
+    key: "step-0",
+    minutes: 5,
+    os: "linux",
+    kind: "vm",
+    capabilities: ["files"],
+    expectedProvider: "fixture",
+  });
+  await invoke("device_act", {
+    task: studio.task,
+    lease: first.lease,
+    action: { type: "studio", word: "Tide" },
+  });
+  await invoke("task_checkpoint", {
+    task: studio.task,
+    lease: first.lease,
+    ifRevision: 0,
+    next: "build-ios",
+    include: ["Offset.swift", "Seed.swift"],
+  });
+  await invoke("device_release", { task: studio.task, lease: first.lease });
+  for (let i = 0; i < 2; i++) {
+    const run = await promisify(execFile)(
+      process.execPath,
+      ["--import", "tsx", "src/cli.ts", "studio", "Tide", "offset"],
+      { env: { ...process.env, DEVICES_URL: base, DEVICES_TOKEN: alice } },
+    );
+    const receipt = JSON.parse(run.stdout);
+    assert.equal(receipt.observed, "Tide");
+    assert.equal(receipt.task, studio.task);
+    assert.equal(receipt.leases.length, 3);
+    assert(
+      receipt.leases.every((l: { state: string }) => l.state === "released"),
+    );
+  }
 });

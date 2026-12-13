@@ -5,18 +5,22 @@ import type { Platform } from "../limrun.js";
 import type { Action, Result } from "../provider.js";
 import { object, type Call } from "./cli.js";
 
-// The server supplies one source file. No Xcode project, signing identity or
+// The server supplies a fixed set of sources. No Xcode project, signing identity or
 // simulator is required in the build sandbox.
-export function buildScript(dir: string) {
+export function buildScript(dir: string, studio = false) {
+  const app = studio ? "Offset" : "Marker";
+  const sources = studio
+    ? "-parse-as-library Offset.swift Seed.swift"
+    : "main.swift";
   return `set -eu
 cd ${dir}
-mkdir Marker.app
-cat > Marker.app/Info.plist <<'PLIST'
+mkdir ${app}.app
+cat > ${app}.app/Info.plist <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>dev.agentdevices.Marker</string>
-<key>CFBundleExecutable</key><string>Marker</string>
-<key>CFBundleName</key><string>Marker</string>
+<key>CFBundleIdentifier</key><string>dev.agentdevices.${app}</string>
+<key>CFBundleExecutable</key><string>${app}</string>
+<key>CFBundleName</key><string>${app}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
@@ -27,9 +31,9 @@ cat > Marker.app/Info.plist <<'PLIST'
 <key>UILaunchScreen</key><dict/>
 </dict></plist>
 PLIST
-xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios16.0-simulator main.swift -o Marker.app/Marker
-codesign --force --sign - Marker.app
-ditto -c -k --norsrc --keepParent Marker.app Marker.zip`;
+xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios16.0-simulator ${sources} -o ${app}.app/${app}
+codesign --force --sign - ${app}.app
+ditto -c -k --norsrc --keepParent ${app}.app ${app}.zip`;
 }
 
 async function execute(platform: Platform, call: Call, cmd: string) {
@@ -120,10 +124,20 @@ export async function act(
       // Only the explicitly staged source directory is synced. HOME and the
       // CLI cache live outside this directory.
       await mkdir(join(cwd, dir));
-      await writeFile(join(cwd, dir, "main.swift"), action.source);
+      const studio = action.seed !== undefined;
+      await writeFile(
+        join(cwd, dir, studio ? "Offset.swift" : "main.swift"),
+        action.source,
+      );
+      if (action.seed)
+        await writeFile(join(cwd, dir, "Seed.swift"), action.seed);
       await call("sync", cwd, "--no-install");
-      await xcode(call, buildScript(dir));
-      await call("pull-file", `${dir}/Marker.zip`, file);
+      await xcode(call, buildScript(dir, studio));
+      await call(
+        "pull-file",
+        `${dir}/${studio ? "Offset" : "Marker"}.zip`,
+        file,
+      );
       const data = await readFile(file);
       if (!data.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4])))
         throw new Error("Invalid simulator archive");

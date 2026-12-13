@@ -15,6 +15,10 @@ const action = z.discriminatedUnion("type", [
     type: z.literal("marker"),
     word: z.string().regex(/^[A-Za-z]{1,24}$/),
   }),
+  z.strictObject({
+    type: z.literal("studio"),
+    word: z.string().regex(/^[A-Za-z]{1,24}$/),
+  }),
   z.strictObject({ type: z.literal("exec"), cmd: z.string().min(1).max(8192) }),
   z.strictObject({
     type: z.literal("write"),

@@ -25,7 +25,7 @@ export type Action =
   | { type: "exec"; cmd: string }
   | { type: "write"; path: string; data: Buffer }
   | { type: "read"; path: string }
-  | { type: "build-ios"; source: Buffer }
+  | { type: "build-ios"; source: Buffer; seed?: Buffer }
   | { type: "install"; bundle: Buffer; appId: string }
   | { type: "screen" }
   | { type: "inspect" }

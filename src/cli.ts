@@ -3,21 +3,45 @@ import { schemas, type Command } from "./schema.js";
 import { Fault, requireThat } from "./provider.js";
 import { handoff } from "./handoff.js";
 
+async function preview(ms: number) {
+  console.error(
+    `Offset is ready. Open the new simulator in your private Limrun console. Press Enter to release early. Closing in ${Math.ceil(ms / 1000)}s.`,
+  );
+  await new Promise<void>((resolve) => {
+    function done() {
+      clearTimeout(timer);
+      process.stdin.removeListener("data", done);
+      process.stdin.pause();
+      process.removeListener("SIGINT", done);
+      process.removeListener("SIGTERM", done);
+      resolve();
+    }
+    const timer = setTimeout(done, ms);
+    process.once("SIGINT", done);
+    process.once("SIGTERM", done);
+    if (process.stdin.isTTY) process.stdin.once("data", done);
+  });
+}
+
 async function main() {
   const [name, body, ...extra] = process.argv.slice(2);
   if (!name || name === "--help") {
     console.log(
-      "devices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
+      "devices studio WORD RUN_KEY [--allow-charges [--try]]\ndevices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
         Object.keys(schemas).join("\n"),
     );
     return;
   }
-  const recipe = name === "handoff";
+  const recipe = name === "handoff" || name === "studio";
   requireThat(
     body &&
       (recipe
         ? extra.length === 1 ||
-          (extra.length === 2 && extra[1] === "--allow-charges")
+          (extra[1] === "--allow-charges" &&
+            (extra.length === 2 ||
+              (name === "studio" &&
+                extra.length === 3 &&
+                extra[2] === "--try")))
         : Object.hasOwn(schemas, name) && !extra.length),
     "Invalid arguments. See --help.",
   );
@@ -52,7 +76,14 @@ async function main() {
     return data;
   }
   const result = recipe
-    ? await handoff(call, body, extra[0], extra[1] === "--allow-charges")
+    ? await handoff(
+        call,
+        body,
+        extra[0],
+        extra[1] === "--allow-charges",
+        name === "studio" ? "studio" : "marker",
+        extra[2] === "--try" ? preview : undefined,
+      )
     : await call(name as Command, JSON.parse(body));
   console.log(JSON.stringify(result));
 }

@@ -4,6 +4,10 @@ Give an agent the computer or phone it needs for the next step. Let it keep work
 
 **December 13, 2026** · Private service with WorkOS, Streamable HTTP MCP, a CLI and a durable task store. Agent Computer and Limrun adapters are implemented. Cloud bookings are off by default.
 
+## Try Offset
+
+[Open the private browser preview](studio/Offset.html) from your checkout. Type a word, bend it, save a print and export a PNG. [Run the SwiftUI handoff](docs/offset.md) through the CLI or MCP. The browser preview works independently of the native build.
+
 ## Quick start
 
 Use Node 24.14+ and pnpm 12. After installation the demo and tests work offline.

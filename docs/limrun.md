@@ -22,10 +22,12 @@ file writes are passed as process arguments. Keep secrets out of them.
 ## Build and inspect
 
 Use a dedicated Xcode sandbox for the build. The adapter syncs a temporary
-directory containing only the supplied top-level UIKit `main.swift`. It compiles
+directory containing only the UIKit `main.swift` or the [Offset](offset.md) pair,
+`Offset.swift` and `Seed.swift`. It compiles
 for arm64 iOS Simulator, adds an Info.plist, signs locally in the sandbox with
 an ad hoc signature and downloads a zip containing `Marker.app`. Its bundle ID
-is `dev.agentdevices.Marker`. The app needs neither Metro nor a developer account.
+is `dev.agentdevices.Marker`. The SwiftUI variant uses `-parse-as-library`,
+`Offset.app` and `dev.agentdevices.Offset`. Each app needs neither Metro nor a developer account.
 
 Install accepts a simulator or Mac app zip, or an Android APK, plus its identifier.
 The CLI uploads it as a uniquely named asset with a ten-minute expiry. Releasing

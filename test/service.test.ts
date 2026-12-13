@@ -260,3 +260,105 @@ test("a build failure preserves the source and retry never replays a completed b
   assert.deepEqual(await ops.call(owner, "task_resume", args), result);
   assert.equal(builds, 2);
 });
+
+test("studio rejects substitutions and resumes from private durable sources", async (t) => {
+  const { ops, restart } = setup(t);
+  const { task, lease } = await begin(ops);
+  const act = (action: object) =>
+    ops.call(owner, "device_act", { task, lease, action });
+  const edit = () => act({ type: "studio", word: "Marea" });
+  const checkpoint = (include = ["Seed.swift", "Offset.swift"]) =>
+    ops.call(owner, "task_checkpoint", {
+      task,
+      lease,
+      next: "build-ios",
+      ifRevision: 0,
+      include,
+    });
+  await assert.rejects(
+    act({ type: "studio", word: '"; exit(1)' }),
+    /INVALID_INPUT/,
+  );
+  await edit();
+  for (const bad of [
+    ["Offset.swift"],
+    ["Seed.swift", "Seed.swift"],
+    ["main.swift", "Seed.swift"],
+  ])
+    await assert.rejects(checkpoint(bad), /INVALID_RECIPE/);
+  for (const path of ["Seed.swift", "Offset.swift"]) {
+    await act({
+      type: "write",
+      path,
+      text: 'let initialWord = "Marea"\nprint(42)\n',
+    });
+    await assert.rejects(checkpoint(), /INVALID_SOURCE/);
+    await edit();
+  }
+  await checkpoint();
+  const args = { task, revision: 1, name: "Seed.swift" };
+  await assert.rejects(ops.call("bob", "artifact_read", args), /NOT_FOUND/);
+  await ops.call(owner, "device_release", { task, lease });
+  const fresh = restart();
+  const artifact = await fresh.call(owner, "artifact_read", args);
+  assert("base64" in artifact && artifact.base64);
+  assert.equal(
+    Buffer.from(artifact.base64, "base64").toString(),
+    'let initialWord = "Marea"\n',
+  );
+  for (const n of [1, 2]) {
+    const res = await fresh.call(owner, "task_resume", {
+      task,
+      ifRevision: n,
+      key: "r" + n,
+      minutes: 2,
+    });
+    assert("lease" in res);
+    await fresh.call(owner, "device_release", { task, lease: res.lease });
+  }
+  const result = await fresh.call(owner, "task_status", { task });
+  assert("observed" in result && result.observed === "Marea");
+  assert(result.leases.every((l) => l.state === "released"));
+});
+
+test("a limited studio preview never bypasses consent or release, even if interrupted", async (t) => {
+  const { handoff } = await import("../src/handoff.js");
+  const { ops } = setup(t, offline("limrun"));
+  const call = (name: import("../src/schema.js").Command, args: object) =>
+    ops.call(owner, name, args);
+  const run = (allow: boolean) =>
+    handoff(call, "Print", "preview", allow, "studio", async (ms) => {
+      assert(ms > 0 && ms <= 120_000);
+      throw Error("interrupt");
+    });
+  await assert.rejects(run(false), /allow-charges/);
+  await assert.rejects(run(true), /interrupt/);
+  const receipt = await run(true);
+  assert.equal(receipt.observed, "Print");
+  assert(
+    Array.isArray(receipt.leases) &&
+      receipt.leases.length === 3 &&
+      receipt.leases.every((l) => l.state === "released"),
+  );
+});
+
+test("a button named after the seed cannot attest to the poster", async (t) => {
+  const { handoff } = await import("../src/handoff.js");
+  const provider = offline();
+  const act = provider.act;
+  let inspections = 0;
+  provider.act = async (id, action) => {
+    if (action.type === "inspect" && ++inspections === 1)
+      return { text: "Gallery\nSave\nExport" };
+    return act(id, action);
+  };
+  const { ops } = setup(t, provider);
+  await handoff(
+    (name, body) => ops.call(owner, name, body),
+    "Save",
+    "control",
+    false,
+    "studio",
+  );
+  assert.equal(inspections, 2);
+});

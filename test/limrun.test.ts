@@ -390,3 +390,37 @@ test("a creating or ambiguous booking is never replaced", async () => {
   await assert.rejects(ambiguous.reconcile!(key), /Ambiguous/);
   assert.equal(s.calls.filter((c) => c[1] === "create").length, 1);
 });
+
+test("Offset stages only the fixed pair and compiles an @main SwiftUI app", async () => {
+  const lease = await stub().book("sandbox");
+  const source = Buffer.from("app"),
+    seed = Buffer.from("seed");
+  const s = stub(async (args, { cwd }) => {
+    if (args[1] === "sync") {
+      const [dir] = await readdir(cwd);
+      assert.deepEqual((await readdir(join(cwd, dir))).sort(), [
+        "Offset.swift",
+        "Seed.swift",
+      ]);
+      assert.deepEqual(await readFile(join(cwd, dir, "Seed.swift")), seed);
+      assert.deepEqual(await readFile(join(cwd, dir, "Offset.swift")), source);
+    } else if (args[1] === "run") {
+      const cmd = args.at(-1)!;
+      assert.match(
+        cmd,
+        /-parse-as-library Offset.swift Seed.swift -o Offset.app\/Offset/,
+      );
+      assert.match(cmd, /dev\.agentdevices\.Offset/);
+      assert(!cmd.includes("Marker"));
+      return response({ exitCode: 0, stdout: "", stderr: "" });
+    } else {
+      assert(args.at(-2)!.endsWith("/Offset.zip"));
+      await writeFile(args.at(-1)!, archive);
+    }
+    return response({});
+  });
+  assert.deepEqual(
+    await s.provider.act(lease, { type: "build-ios", source, seed }),
+    { data: archive },
+  );
+});

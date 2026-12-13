@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { studio, studioFiles, readStudio, studioId } from "./studio.js";
 import { appId, marker, readMarker } from "./marker.js";
 import {
   Fault,
@@ -107,6 +108,11 @@ export class Operations {
       const l = current(t, args.lease);
       if ("action" in args) {
         const a = args.action;
+        if (a.type === "studio") {
+          for (const [path, data] of studio(a.word))
+            await this.act(t, l, { type: "write", path, data });
+          return { text: studioFiles.join(", ") };
+        }
         const result = await this.act(
           t,
           l,
@@ -126,7 +132,9 @@ export class Operations {
         requireThat(args.ifRevision === t.revision, "STALE_REVISION");
         requireThat(
           args.next === "files" ||
-            (args.include.length === 1 && args.include[0] === "main.swift"),
+            (args.include.length === 1 && args.include[0] === "main.swift") ||
+            (args.include.length === studioFiles.length &&
+              studioFiles.every((name) => args.include.includes(name))),
           "INVALID_RECIPE",
         );
         const files = new Map<string, Buffer>();
@@ -136,7 +144,9 @@ export class Operations {
         }
         t.word =
           args.next === "build-ios"
-            ? readMarker(files.get("main.swift")!)
+            ? files.has("main.swift")
+              ? readMarker(files.get("main.swift")!)
+              : readStudio(files)
             : undefined;
         t.next = args.next;
         t.observed = undefined;
@@ -285,29 +295,39 @@ export class Operations {
       }
       this.db.save(t);
     } else if (t.next === "build-ios") {
-      const source = files.get("main.swift")!;
-      requireThat(readMarker(source) === t.word, "INTEGRITY_FAILURE");
-      const { data } = await this.act(t, l, { type: "build-ios", source });
+      const seed = files.get("Seed.swift");
+      const source = files.get(seed ? "Offset.swift" : "main.swift")!;
+      requireThat(
+        (seed ? readStudio(files) : readMarker(source)) === t.word,
+        "INTEGRITY_FAILURE",
+      );
+      const { data } = await this.act(t, l, {
+        type: "build-ios",
+        source,
+        seed,
+      });
       requireThat(data?.length, "BUILD_FAILED");
       t.next = "verify-ios";
-      this.db.save(t, new Map([["Marker.zip", data]]));
+      this.db.save(t, new Map([[seed ? "Offset.zip" : "Marker.zip", data]]));
     } else {
       await this.act(t, l, {
         type: "install",
-        bundle: files.get("Marker.zip")!,
-        appId,
+        bundle: files.get("Offset.zip") ?? files.get("Marker.zip")!,
+        appId: files.has("Offset.zip") ? studioId : appId,
       });
+      // A word such as "Save" must match the artwork, not a toolbar button.
+      const label = files.has("Offset.zip") ? "Poster " + t.word : t.word;
       let observed: string | undefined;
       for (let attempt = 0; attempt < 10; attempt++) {
         const { text } = await this.act(t, l, { type: "inspect" });
-        observed = text?.split(/\r?\n/).find((s) => s === t.word);
+        observed = text?.split(/\r?\n/).find((s) => s === label);
         if (observed) break;
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
       requireThat(observed, "MARKER_NOT_VISIBLE");
       const { data } = await this.act(t, l, { type: "screen" });
       requireThat(data?.length, "NO_FRAME");
-      t.observed = observed;
+      t.observed = t.word;
       t.next = "done";
       this.db.save(t, new Map([["screen", data]]));
     }
