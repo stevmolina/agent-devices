@@ -1,0 +1,501 @@
+{
+  "before": {
+    "run": "sample-before",
+    "revision": "3f9c2a1b3f9c2a1b3f9c2a1b3f9c2a1b3f9c2a1b"
+  },
+  "after": {
+    "run": "sample-after",
+    "revision": "7d04e8c67d04e8c67d04e8c67d04e8c67d04e8c6"
+  },
+  "comparable": true,
+  "differencesInSetup": [],
+  "cells": [
+    {
+      "caseId": "keep-scroll",
+      "target": "web-chromium",
+      "outcome": "passing",
+      "checks": [
+        {
+          "id": "chat-opened",
+          "expected": "Chat 20",
+          "before": "Chat 20",
+          "after": "Chat 20"
+        },
+        {
+          "id": "first-visible",
+          "expected": "Chat 20",
+          "before": "Chat 20",
+          "after": "Chat 20"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/keep-scroll/web-chromium/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/keep-scroll/web-chromium/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-list",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "scroll-list",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        },
+        {
+          "id": "open-chat",
+          "beforeMs": 7600,
+          "afterMs": 6200
+        },
+        {
+          "id": "go-back",
+          "beforeMs": 10800,
+          "afterMs": 8700
+        }
+      ]
+    },
+    {
+      "caseId": "keep-scroll",
+      "target": "web-webkit",
+      "outcome": "passing",
+      "checks": [
+        {
+          "id": "chat-opened",
+          "expected": "Chat 20",
+          "before": "Chat 20",
+          "after": "Chat 20"
+        },
+        {
+          "id": "first-visible",
+          "expected": "Chat 20",
+          "before": "Chat 20",
+          "after": "Chat 20"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/keep-scroll/web-webkit/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/keep-scroll/web-webkit/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-list",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "scroll-list",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        },
+        {
+          "id": "open-chat",
+          "beforeMs": 7600,
+          "afterMs": 6200
+        },
+        {
+          "id": "go-back",
+          "beforeMs": 10800,
+          "afterMs": 8700
+        }
+      ]
+    },
+    {
+      "caseId": "keep-scroll",
+      "target": "web-pixel",
+      "outcome": "fixed",
+      "checks": [
+        {
+          "id": "chat-opened",
+          "expected": "Chat 20",
+          "before": "Chat 20",
+          "after": "Chat 20"
+        },
+        {
+          "id": "first-visible",
+          "expected": "Chat 20",
+          "before": "Chat 00",
+          "after": "Chat 20"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/keep-scroll/web-pixel/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/keep-scroll/web-pixel/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-list",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "scroll-list",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        },
+        {
+          "id": "open-chat",
+          "beforeMs": 7600,
+          "afterMs": 6200
+        },
+        {
+          "id": "go-back",
+          "beforeMs": 10800,
+          "afterMs": 8700
+        }
+      ]
+    },
+    {
+      "caseId": "keep-scroll",
+      "target": "android-emulator",
+      "outcome": "fixed",
+      "checks": [
+        {
+          "id": "chat-opened",
+          "expected": "Chat 20",
+          "before": "Chat 20",
+          "after": "Chat 20"
+        },
+        {
+          "id": "first-visible",
+          "expected": "Chat 20",
+          "before": "Chat 00",
+          "after": "Chat 20"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/keep-scroll/android-emulator/attempt-1/video.mp4",
+      "afterVideo": "runs/sample-after/keep-scroll/android-emulator/attempt-1/video.mp4",
+      "steps": [
+        {
+          "id": "open-list",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "scroll-list",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        },
+        {
+          "id": "open-chat",
+          "beforeMs": 7600,
+          "afterMs": 6200
+        },
+        {
+          "id": "go-back",
+          "beforeMs": 10800,
+          "afterMs": 8700
+        }
+      ]
+    },
+    {
+      "caseId": "unread-total",
+      "target": "web-chromium",
+      "outcome": "still-failing",
+      "checks": [
+        {
+          "id": "unread",
+          "expected": 2,
+          "before": 3,
+          "after": 3
+        }
+      ],
+      "beforeVideo": "runs/sample-before/unread-total/web-chromium/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/unread-total/web-chromium/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-list",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "read-chat",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "unread-total",
+      "target": "web-webkit",
+      "outcome": "still-failing",
+      "checks": [
+        {
+          "id": "unread",
+          "expected": 2,
+          "before": 3,
+          "after": 3
+        }
+      ],
+      "beforeVideo": "runs/sample-before/unread-total/web-webkit/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/unread-total/web-webkit/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-list",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "read-chat",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "unread-total",
+      "target": "web-pixel",
+      "outcome": "still-failing",
+      "checks": [
+        {
+          "id": "unread",
+          "expected": 2,
+          "before": 3,
+          "after": 3
+        }
+      ],
+      "beforeVideo": "runs/sample-before/unread-total/web-pixel/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/unread-total/web-pixel/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-list",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "read-chat",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "unread-total",
+      "target": "android-emulator",
+      "outcome": "inconclusive",
+      "checks": [
+        {
+          "id": "unread",
+          "expected": 2,
+          "before": 3,
+          "after": 2
+        }
+      ],
+      "beforeVideo": "runs/sample-before/unread-total/android-emulator/attempt-1/video.mp4",
+      "afterVideo": "runs/sample-after/unread-total/android-emulator/attempt-1/video.mp4",
+      "steps": [
+        {
+          "id": "open-list",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "read-chat",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "search",
+      "target": "web-chromium",
+      "outcome": "passing",
+      "checks": [
+        {
+          "id": "result",
+          "expected": "Ana Prueba",
+          "before": "Ana Prueba",
+          "after": "Ana Prueba"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/search/web-chromium/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/search/web-chromium/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-search",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "type-name",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "search",
+      "target": "web-webkit",
+      "outcome": "broken",
+      "checks": [
+        {
+          "id": "result",
+          "expected": "Ana Prueba",
+          "before": "Ana Prueba",
+          "after": null
+        }
+      ],
+      "beforeVideo": "runs/sample-before/search/web-webkit/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/search/web-webkit/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-search",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "type-name",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "search",
+      "target": "web-pixel",
+      "outcome": "passing",
+      "checks": [
+        {
+          "id": "result",
+          "expected": "Ana Prueba",
+          "before": "Ana Prueba",
+          "after": "Ana Prueba"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/search/web-pixel/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/search/web-pixel/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-search",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "type-name",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "search",
+      "target": "android-emulator",
+      "outcome": "passing",
+      "checks": [
+        {
+          "id": "result",
+          "expected": "Ana Prueba",
+          "before": "Ana Prueba",
+          "after": "Ana Prueba"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/search/android-emulator/attempt-1/video.mp4",
+      "afterVideo": "runs/sample-after/search/android-emulator/attempt-1/video.mp4",
+      "steps": [
+        {
+          "id": "open-search",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "type-name",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "export-chat",
+      "target": "web-chromium",
+      "outcome": "passing",
+      "checks": [
+        {
+          "id": "exported",
+          "expected": "Archivo listo",
+          "before": "Archivo listo",
+          "after": "Archivo listo"
+        }
+      ],
+      "afterVideo": "runs/sample-after/export-chat/web-chromium/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-chat",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "export",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "export-chat",
+      "target": "web-webkit",
+      "outcome": "inconclusive",
+      "checks": [
+        {
+          "id": "exported",
+          "expected": "Archivo listo",
+          "after": "Archivo listo"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/export-chat/web-webkit/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/export-chat/web-webkit/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-chat",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "export",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "export-chat",
+      "target": "web-pixel",
+      "outcome": "passing",
+      "checks": [
+        {
+          "id": "exported",
+          "expected": "Archivo listo",
+          "before": "Archivo listo",
+          "after": "Archivo listo"
+        }
+      ],
+      "beforeVideo": "runs/sample-before/export-chat/web-pixel/attempt-1/video.webm",
+      "afterVideo": "runs/sample-after/export-chat/web-pixel/attempt-1/video.webm",
+      "steps": [
+        {
+          "id": "open-chat",
+          "beforeMs": 1200,
+          "afterMs": 1200
+        },
+        {
+          "id": "export",
+          "beforeMs": 4400,
+          "afterMs": 3700
+        }
+      ]
+    },
+    {
+      "caseId": "export-chat",
+      "target": "android-emulator",
+      "outcome": "inconclusive",
+      "checks": [
+        {
+          "id": "exported",
+          "expected": "Archivo listo"
+        }
+      ],
+      "steps": [
+        {
+          "id": "open-chat"
+        },
+        {
+          "id": "export"
+        }
+      ]
+    }
+  ],
+  "summary": "Comparación de «Chat de ejemplo (datos inventados)»: antes 3f9c2a1, después 7d04e8c. 16 pruebas: 2 arregladas, 1 dejó de pasar, 3 siguen fallando, 7 siguen pasando y 3 sin conclusión.\nDejó de pasar: «Buscar un contacto por nombre» en WebKit. Primer resultado: esperaba «Ana Prueba». Ahora no apareció nada. Se repitió en 3 de 3 intentos.\nSigue fallando: «El contador baja al leer un mensaje» en Chromium. Mensajes sin leer: esperaba 2. Ahora apareció 3. Se repitió en 3 de 3 intentos.\nSigue fallando: «El contador baja al leer un mensaje» en WebKit. Mensajes sin leer: esperaba 2. Ahora apareció 3. Se repitió en 3 de 3 intentos.\nSigue fallando: «El contador baja al leer un mensaje» en Chromium con perfil Pixel (navegador). Mensajes sin leer: esperaba 2. Ahora apareció 3. Se repitió en 3 de 3 intentos.\nArreglada: «Volver a la lista conserva la posición» en Chromium con perfil Pixel (navegador). Primer chat visible: esperaba «Chat 20». Antes apareció «Chat 00» y ahora apareció «Chat 20».\nArreglada: «Volver a la lista conserva la posición» en emulador Android. Primer chat visible: esperaba «Chat 20». Antes apareció «Chat 00» y ahora apareció «Chat 20».\nSin conclusión: «El contador baja al leer un mensaje» en emulador Android: antes falló y ahora pasa, pero el fallo de antes era intermitente.\nSin conclusión: «Exportar un chat desde la web» en WebKit: no se pudo probar en la corrida de antes (El botón Exportar no respondió en 15 segundos).\nSin conclusión: «Exportar un chat desde la web» en emulador Android: se omitió en la corrida de antes (El caso no tiene pasos para Android)."
+}
