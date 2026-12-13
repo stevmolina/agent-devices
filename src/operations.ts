@@ -1,0 +1,327 @@
+import { randomUUID } from "node:crypto";
+import { appId, readMarker } from "./marker.js";
+import {
+  Fault,
+  Registry,
+  needs,
+  requireThat,
+  type Target,
+  type Action,
+} from "./provider.js";
+import { schemas, type Command, type Inputs } from "./schema.js";
+import { Store, digest, type Lease, type Task } from "./store.js";
+
+function receipt(l: Lease) {
+  const { id, provider, target, state, until, releasedAt } = l;
+  return { lease: id, provider, target, state, until, releasedAt };
+}
+function status(t: Task) {
+  return {
+    task: t.id,
+    goal: t.goal,
+    revision: t.revision,
+    next: t.next,
+    files: t.files,
+    observed: t.observed,
+    leases: t.leases.map(receipt),
+    inboxCalls: t.inbox.calls,
+  };
+}
+function ready(l: Lease) {
+  requireThat(l.state === "ready" && l.remote, "LEASE_NOT_READY");
+  requireThat(Date.now() < l.until, "LEASE_EXPIRED");
+  return l.remote;
+}
+function current(t: Task, id: string) {
+  const l = t.leases.at(-1);
+  requireThat(l && l.id === id, "STALE_LEASE");
+  ready(l);
+  return l;
+}
+function validateSource(name: string, data: Buffer | undefined) {
+  requireThat(
+    data && data.length > 0 && data.length <= 80 * 1024,
+    "INVALID_FILE",
+  );
+  const text = data.toString();
+  requireThat(
+    Buffer.from(text).equals(data) &&
+      !text.includes("\0") &&
+      !/PRIVATE KEY|(?:api[_-]?key|password|secret|authorization|token)\s*["']?\s*[:=]|bearer\s+|gh[pousr]_|sk-(?:live|proj)|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.eyJ/i.test(
+        text,
+      ),
+    "UNSAFE_FILE",
+  );
+  if (name === "main.swift") readMarker(data);
+  return data;
+}
+export class Operations {
+  private busy = new Set<string>();
+  constructor(
+    private db: Store,
+    private registry: (owner: string) => Registry,
+  ) {}
+  async call<K extends Command>(owner: string, name: K, raw: unknown) {
+    requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
+    const input = schemas[name].safeParse(raw);
+    requireThat(input.success, "INVALID_INPUT");
+    const args = { ...input.data, operation: name } as {
+      [K in Command]: Inputs[K] & { operation: K };
+    }[Command];
+    if ("goal" in args) {
+      const previous = this.db.find(owner, args.key);
+      if (previous) {
+        requireThat(previous.goal === args.goal, "KEY_CONFLICT");
+        return status(previous);
+      }
+      const task: Task = {
+        id: randomUUID(),
+        key: args.key,
+        owner,
+        goal: args.goal,
+        revision: 0,
+        files: {},
+        next: "files",
+        leases: [],
+        inbox: { allowed: false, calls: 0, message: "A" },
+      };
+      this.db.save(task);
+      return status(task);
+    }
+    if (!("task" in args)) return { offers: this.registry(owner).plan(args) };
+    const t = this.db.get(owner, args.task);
+    if (args.operation === "task_status") return status(t);
+    if ("revision" in args) {
+      const data = this.db.read(t, args.revision, args.name);
+      return { base64: data.toString("base64"), sha256: digest(data) };
+    }
+    return this.lock(t, async () => {
+      if ("minutes" in args) return this.book(t, args);
+      requireThat("lease" in args, "INVALID_INPUT");
+      if (args.operation === "device_release") {
+        const l = t.leases.find((l) => l.id === args.lease);
+        requireThat(l, "NOT_FOUND");
+        return this.release(t, l);
+      }
+      const l = current(t, args.lease);
+      if ("action" in args) {
+        const a = args.action;
+        const result = await this.act(
+          t,
+          l,
+          a.type === "write"
+            ? { type: "write", path: a.path, data: Buffer.from(a.text) }
+            : a,
+        );
+        return {
+          text: result.text,
+          exitCode: result.exitCode,
+          base64: result.data?.toString("base64"),
+        };
+      }
+      if ("include" in args) {
+        requireThat(args.ifRevision === t.revision, "STALE_REVISION");
+        requireThat(
+          args.next === "files" ||
+            (args.include.length === 1 && args.include[0] === "main.swift"),
+          "INVALID_RECIPE",
+        );
+        const files = new Map<string, Buffer>();
+        for (const path of new Set(args.include)) {
+          const { data } = await this.act(t, l, { type: "read", path });
+          files.set(path, validateSource(path, data));
+        }
+        t.word =
+          args.next === "build-ios"
+            ? readMarker(files.get("main.swift")!)
+            : undefined;
+        t.next = args.next;
+        t.observed = undefined;
+        this.db.save(t, files);
+        return status(t);
+      }
+      requireThat(name === "inbox_read", "INVALID_INPUT");
+      if (!t.inbox.allowed) return { decision: "DENIED", calls: t.inbox.calls };
+      t.inbox.calls++;
+      this.db.save(t);
+      return { decision: "OK", calls: t.inbox.calls, message: t.inbox.message };
+    });
+  }
+  // Harness-only owner control. Never registered as an agent operation.
+  syntheticInbox(
+    owner: string,
+    task: string,
+    allowed: boolean,
+    message: "A" | "B",
+  ) {
+    const t = this.db.get(owner, task);
+    requireThat(!this.busy.has(task), "BUSY");
+    t.inbox = { ...t.inbox, allowed, message };
+    this.db.save(t);
+  }
+  private async lock<R>(t: Task, run: () => Promise<R>) {
+    requireThat(!this.busy.has(t.id), "BUSY");
+    this.busy.add(t.id);
+    try {
+      return await run();
+    } finally {
+      this.busy.delete(t.id);
+    }
+  }
+  private async act(t: Task, l: Lease, a: Action) {
+    requireThat(l.target.capabilities.includes(needs(a)), "UNSUPPORTED_ACTION");
+    const result = await this.registry(t.owner)
+      .get(l.provider)
+      .act(ready(l), a);
+    ready(l);
+    return result;
+  }
+  private async book(
+    t: Task,
+    input: Inputs["device_acquire"] | Inputs["task_resume"],
+  ) {
+    const fingerprint = digest(JSON.stringify(input));
+    const prior = t.leases.find((l) => l.key === input.key);
+    if (prior) {
+      requireThat(prior.fingerprint === fingerprint, "KEY_CONFLICT");
+      return receipt(prior);
+    }
+    requireThat(
+      !t.leases.some((l) => l.state !== "released"),
+      "LEASE_OUTSTANDING",
+    );
+    let request: Target;
+    const files = new Map<string, Buffer>();
+    if ("ifRevision" in input) {
+      requireThat(t.revision === input.ifRevision, "STALE_REVISION");
+      requireThat(t.next !== "done", "ALREADY_COMPLETE");
+      for (const path of Object.keys(t.files))
+        files.set(path, this.db.read(t, t.revision, path));
+      if (t.next === "files") {
+        requireThat(input.destination, "DESTINATION_REQUIRED");
+        request = { ...input.destination, capabilities: ["files"] };
+      } else {
+        requireThat(!input.destination, "FIXED_RECIPE_TARGET");
+        request =
+          t.next === "build-ios"
+            ? { os: "macos", kind: "sandbox", capabilities: ["build-ios"] }
+            : {
+                os: "ios",
+                kind: "simulator",
+                capabilities: ["install", "inspect", "screen"],
+              };
+      }
+    } else request = input;
+    const registry = this.registry(t.owner);
+    const { provider, target } = registry.select(request);
+    const adapter = registry.get(provider);
+    const l: Lease = {
+      id: randomUUID(),
+      fingerprint,
+      key: input.key,
+      provider,
+      target,
+      until: Date.now() + input.minutes * 60000,
+      state: "pending",
+    };
+    t.leases.push(l);
+    this.db.save(t);
+    try {
+      l.remote = await adapter.acquire({
+        target,
+        key: l.id,
+        minutes: input.minutes,
+      });
+      requireThat(l.remote, "UNKNOWN_ALLOCATION");
+      // A crash during restore must trigger cleanup, never replay a half-finished action.
+      l.state = "cleanup";
+      this.db.save(t);
+      l.state = "ready";
+      ready(l);
+      if ("ifRevision" in input) await this.restore(t, l, files);
+      else this.db.save(t);
+      return receipt(l);
+    } catch (e) {
+      // Reload the last committed revision. Never publish in-memory changes after a failed commit.
+      const saved = this.db.get(t.owner, t.id);
+      const lease = saved.leases.at(-1)!;
+      lease.remote ||= l.remote;
+      await this.release(saved, lease);
+      if (lease.state !== "released")
+        throw new Fault(
+          lease.remote ? "CLEANUP_PENDING" : "UNKNOWN_ALLOCATION",
+        );
+      throw e instanceof Fault ? e : new Fault("PROVIDER_FAILED");
+    }
+  }
+  private async restore(t: Task, l: Lease, files: Map<string, Buffer>) {
+    if (t.next === "files") {
+      for (const [path, data] of files) {
+        await this.act(t, l, { type: "write", path, data });
+        requireThat(
+          (await this.act(t, l, { type: "read", path })).data?.equals(data),
+          "RESTORE_MISMATCH",
+        );
+      }
+      this.db.save(t);
+    } else if (t.next === "build-ios") {
+      const source = files.get("main.swift")!;
+      requireThat(readMarker(source) === t.word, "INTEGRITY_FAILURE");
+      const { data } = await this.act(t, l, { type: "build-ios", source });
+      requireThat(data?.length, "BUILD_FAILED");
+      t.next = "verify-ios";
+      this.db.save(t, new Map([["Marker.zip", data]]));
+    } else {
+      await this.act(t, l, {
+        type: "install",
+        bundle: files.get("Marker.zip")!,
+        appId,
+      });
+      let observed: string | undefined;
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const { text } = await this.act(t, l, { type: "inspect" });
+        observed = text?.split(/\r?\n/).find((s) => s === t.word);
+        if (observed) break;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      requireThat(observed, "MARKER_NOT_VISIBLE");
+      const { data } = await this.act(t, l, { type: "screen" });
+      requireThat(data?.length, "NO_FRAME");
+      t.observed = observed;
+      t.next = "done";
+      this.db.save(t, new Map([["screen", data]]));
+    }
+  }
+  private async release(t: Task, l: Lease) {
+    if (l.state === "released") return receipt(l);
+    l.state = "cleanup";
+    this.db.save(t);
+    try {
+      const p = this.registry(t.owner).get(l.provider);
+      l.remote ||= await p.reconcile?.(l.id);
+      if (l.remote && (await p.release(l.remote))) {
+        l.state = "released";
+        l.releasedAt = Date.now();
+      }
+    } catch {
+      /* Keep the reservation until destruction is verified. */
+    }
+    this.db.save(t);
+    return receipt(l);
+  }
+  async sweep() {
+    await Promise.all(
+      this.db.active().map(async (t) => {
+        if (this.busy.has(t.id)) return;
+        await this.lock(t, async () => {
+          for (const l of t.leases)
+            if (
+              l.state !== "released" &&
+              (l.state !== "ready" || l.until <= Date.now())
+            )
+              await this.release(t, l);
+        });
+      }),
+    );
+  }
+}

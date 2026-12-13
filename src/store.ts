@@ -1,0 +1,112 @@
+import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
+import { mkdirSync, chmodSync } from "node:fs";
+import { join } from "node:path";
+import { requireThat, type Target } from "./provider.js";
+export const digest = (data: Buffer | string) =>
+  createHash("sha256").update(data).digest("hex");
+export type Lease = {
+  id: string;
+  key: string;
+  fingerprint: string;
+  provider: string;
+  target: Target;
+  until: number;
+  remote?: string;
+  state: "pending" | "ready" | "cleanup" | "released";
+  releasedAt?: number;
+};
+export type Task = {
+  id: string;
+  owner: string;
+  goal: string;
+  key: string;
+  leases: Lease[];
+  revision: number;
+  next: "files" | "build-ios" | "verify-ios" | "done";
+  files: Record<string, string>;
+  word?: string;
+  observed?: string;
+  inbox: { allowed: boolean; message: string; calls: number };
+};
+export class Store {
+  private db: DatabaseSync;
+  constructor(dir: string) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+    this.db = new DatabaseSync(join(dir, "tasks.sqlite"));
+    // One local coordinator. Retain the exclusive file lock until close.
+    this.db.exec(`PRAGMA locking_mode=EXCLUSIVE;
+ PRAGMA synchronous=FULL;
+ BEGIN EXCLUSIVE;
+ CREATE TABLE IF NOT EXISTS tasks(owner TEXT, id TEXT, request TEXT, body TEXT NOT NULL,PRIMARY KEY(owner,id), UNIQUE(owner,request));
+ CREATE TABLE IF NOT EXISTS blobs(owner TEXT, task TEXT, revision INTEGER, name TEXT, data BLOB NOT NULL, sha TEXT NOT NULL, PRIMARY KEY(owner,task,revision,name));
+ COMMIT;`);
+  }
+  close() {
+    this.db.close();
+  }
+  find(owner: string, key: string) {
+    const row = this.db
+      .prepare("SELECT body FROM tasks WHERE owner=? AND request=?")
+      .get(owner, key);
+    return row ? (JSON.parse(String(row.body)) as Task) : undefined;
+  }
+  get(owner: string, id: string): Task {
+    const row = this.db
+      .prepare("SELECT body FROM tasks WHERE owner=? AND id=?")
+      .get(owner, id);
+    requireThat(row, "NOT_FOUND");
+    return JSON.parse(String(row.body));
+  }
+  active() {
+    return this.db
+      .prepare("SELECT body FROM tasks")
+      .all()
+      .map((r) => JSON.parse(String(r.body)) as Task)
+      .filter((t) => t.leases.some((l) => l.state !== "released"));
+  }
+  save(t: Task, files?: Map<string, Buffer>) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (files) {
+        t.revision++;
+        t.files = {};
+        for (const [name, data] of files) {
+          requireThat(
+            data.length > 0 && data.length <= 32 * 1024 * 1024,
+            "INVALID_ARTIFACT",
+          );
+          t.files[name] = digest(data);
+          this.db
+            .prepare("INSERT INTO blobs VALUES(?,?,?,?,?,?)")
+            .run(t.owner, t.id, t.revision, name, data, t.files[name]);
+        }
+      }
+      this.db
+        .prepare(
+          "INSERT INTO tasks VALUES(?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET body=excluded.body",
+        )
+        .run(t.owner, t.id, t.key, JSON.stringify(t));
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  read(t: Task, revision: number, name: string) {
+    const row = this.db
+      .prepare(
+        "SELECT data,sha FROM blobs WHERE owner=? AND task=? AND revision=? AND name=?",
+      )
+      .get(t.owner, t.id, revision, name);
+    requireThat(row, "NOT_FOUND");
+    const data = Buffer.from(row.data as Uint8Array);
+    requireThat(
+      digest(data) === row.sha &&
+        (revision !== t.revision || t.files[name] === row.sha),
+      "INTEGRITY_FAILURE",
+    );
+    return data;
+  }
+}

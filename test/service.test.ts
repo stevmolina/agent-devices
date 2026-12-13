@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import { offline } from "../src/offline.js";
+import { Operations } from "../src/operations.js";
+import { Registry, type Provider, type Target } from "../src/provider.js";
+import { Store } from "../src/store.js";
+import { scenario } from "../src/scenario.js";
+
+const linux: Target = { os: "linux", kind: "vm", capabilities: ["files"] };
+const owner = "alice";
+function setup(t: TestContext, p: Provider = offline()) {
+  const dir = mkdtempSync(join(tmpdir(), "devices-"));
+  const r = new Registry([p]);
+  let db = new Store(dir);
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return {
+    dir,
+    db,
+    ops: new Operations(db, () => r),
+    restart(fn?: () => void) {
+      db.close();
+      fn?.();
+      db = new Store(dir);
+      return new Operations(db, () => r);
+    },
+  };
+}
+async function create(ops: Operations) {
+  const result = await ops.call(owner, "task_create", {
+    goal: "handoff",
+    key: "one",
+  });
+  assert("task" in result);
+  return result.task;
+}
+async function begin(ops: Operations) {
+  const task = await create(ops);
+  const input = { ...linux, task, key: "first", minutes: 2 };
+  const result = await ops.call(owner, "device_acquire", input);
+  assert("lease" in result);
+  return { task, lease: result.lease, input };
+}
+for (const keep of [false, true])
+  test("whole handoff with grant retained = " + keep, async (t) => {
+    const { ops } = setup(t);
+    const r = await scenario(ops, owner, "Azul", keep);
+    assert.equal(r.observed, "Azul");
+    assert.deepEqual(
+      r.inbox,
+      keep ? { decision: "OK", calls: 2 } : { decision: "DENIED", calls: 1 },
+    );
+    assert.deepEqual(
+      r.leases.map((l) => l.at(-1)),
+      ["released", "released", "released"],
+    );
+    assert.equal(r.leases.length, 3);
+    await assert.rejects(
+      ops.call(owner, "task_resume", {
+        task: r.task,
+        key: "new",
+        minutes: 1,
+        ifRevision: 3,
+      }),
+      /ALREADY_COMPLETE/,
+    );
+  });
+test("durable files, stale leases, ownership, unsupported actions and tampering", async (t) => {
+  const { ops, restart, dir } = setup(t);
+  const { task, lease, input } = await begin(ops);
+  assert.equal(await create(ops), task);
+  await assert.rejects(
+    ops.call(owner, "task_create", { goal: "other", key: "one" }),
+    /KEY_CONFLICT/,
+  );
+  await assert.rejects(
+    ops.call(owner, "device_acquire", { ...input, minutes: 1 }),
+    /KEY_CONFLICT/,
+  );
+  await assert.rejects(
+    ops.call(owner, "device_act", {
+      task,
+      lease,
+      action: { type: "tap", x: 0, y: 0 },
+    }),
+    /UNSUPPORTED_ACTION/,
+  );
+  const checkpoint = {
+    task,
+    lease,
+    ifRevision: 0,
+    include: ["note.txt"],
+    next: "files",
+  };
+  await assert.rejects(
+    ops.call(owner, "task_checkpoint", {
+      ...checkpoint,
+      include: ["../note.txt"],
+    }),
+    /INVALID_INPUT/,
+  );
+  const write = (text: string) =>
+    ops.call(owner, "device_act", {
+      task,
+      lease,
+      action: { type: "write", path: "note.txt", text },
+    });
+  await write("token = fake");
+  await assert.rejects(
+    ops.call(owner, "task_checkpoint", checkpoint),
+    /UNSAFE_FILE/,
+  );
+  await write("a real file");
+  await ops.call(owner, "task_checkpoint", checkpoint);
+  await assert.rejects(
+    ops.call(owner, "task_checkpoint", checkpoint),
+    /STALE_REVISION/,
+  );
+  for (const [name, args] of [
+    ["task_status", { task }],
+    ["device_release", { task, lease }],
+    ["artifact_read", { task, revision: 1, name: "note.txt" }],
+    ["inbox_read", { task, lease }],
+    ["task_checkpoint", checkpoint],
+  ] as const)
+    await assert.rejects(ops.call("bob", name, args), /NOT_FOUND/);
+  await ops.call(owner, "device_release", { task, lease });
+  const next = restart();
+  const resume = {
+    task,
+    key: "again",
+    minutes: 1,
+    ifRevision: 1,
+    destination: { os: "linux", kind: "vm" },
+  };
+  const n = await next.call(owner, "task_resume", resume);
+  assert("lease" in n);
+  const action = { type: "read", path: "note.txt" };
+  await assert.rejects(
+    next.call(owner, "device_act", { task, lease, action }),
+    /STALE_LEASE/,
+  );
+  const file = await next.call(owner, "device_act", {
+    task,
+    lease: n.lease,
+    action,
+  });
+  assert(
+    "base64" in file &&
+      file.base64 === Buffer.from("a real file").toString("base64"),
+  );
+  await next.call(owner, "device_release", { task, lease: n.lease });
+  const corrupt = restart(() => {
+    const db = new DatabaseSync(join(dir, "tasks.sqlite"));
+    db.prepare("UPDATE blobs SET data=?").run(Buffer.from("tampered"));
+    db.close();
+  });
+  await assert.rejects(
+    corrupt.call(owner, "task_resume", { ...resume, key: "retry" }),
+    /INTEGRITY_FAILURE/,
+  );
+});
+test("lost booking response blocks replacements across restart, then sweeps by label", async (t) => {
+  const p = offline();
+  let count = 0,
+    found = false;
+  p.acquire = async () => {
+    count++;
+    throw Error("lost");
+  };
+  p.reconcile = async () => (found ? "remote" : undefined);
+  const { ops, restart } = setup(t, p);
+  const task = await create(ops);
+  const input = { ...linux, task, key: "first", minutes: 1 };
+  await assert.rejects(
+    ops.call(owner, "device_acquire", input),
+    /UNKNOWN_ALLOCATION/,
+  );
+  const next = restart();
+  const retry = await next.call(owner, "device_acquire", input);
+  assert("state" in retry && retry.state === "cleanup");
+  await assert.rejects(
+    next.call(owner, "device_acquire", { ...input, key: "new" }),
+    /LEASE_OUTSTANDING/,
+  );
+  assert.equal(count, 1);
+  found = true;
+  await next.sweep();
+  const done = await next.call(owner, "task_status", { task });
+  assert("leases" in done && done.leases[0].state === "released");
+});
+test("one writer and expiry block actions before cleanup confirmation", async (t) => {
+  const p = offline();
+  const acquire = p.acquire;
+  const gate = Promise.withResolvers<void>();
+  let count = 0;
+  p.acquire = async (a) => {
+    count++;
+    await gate.promise;
+    return acquire(a);
+  };
+  p.release = async () => false;
+  const { ops, db } = setup(t, p);
+  const task = await create(ops);
+  const input = { ...linux, task, key: "first", minutes: 1 };
+  const first = ops.call(owner, "device_acquire", input);
+  await assert.rejects(ops.call(owner, "device_acquire", input), /BUSY/);
+  gate.resolve();
+  const result = await first;
+  assert("lease" in result);
+  assert.deepEqual(await ops.call(owner, "device_acquire", input), result);
+  assert.equal(count, 1);
+  const stored = db.get(owner, task);
+  stored.leases[0].until = 0;
+  db.save(stored);
+  await assert.rejects(
+    ops.call(owner, "inbox_read", { task, lease: result.lease }),
+    /LEASE_EXPIRED/,
+  );
+  await ops.sweep();
+  assert.equal(db.get(owner, task).leases[0].state, "cleanup");
+  p.release = async () => true;
+  await ops.sweep();
+  assert.equal(db.get(owner, task).leases[0].state, "released");
+});
+test("no silent fallback from physical phones or unknown routes", () => {
+  const r = new Registry([offline()], { "linux.vm": "missing" });
+  assert.throws(
+    () => r.select({ kind: "physical", os: "ios", capabilities: ["screen"] }),
+    /UNSUPPORTED_TARGET/,
+  );
+  assert.throws(() => r.select(linux), /UNSUPPORTED_TARGET/);
+});
+test("a build failure preserves the source and retry never replays a completed build", async (t) => {
+  const p = offline();
+  const act = p.act;
+  let builds = 0;
+  p.act = async (id, a) => {
+    if (a.type === "build-ios" && ++builds === 1) throw Error("lost");
+    return act(id, a);
+  };
+  const { ops, db } = setup(t, p);
+  let task = "";
+  const save = db.save.bind(db);
+  db.save = (v, f) => {
+    task = v.id;
+    save(v, f);
+  };
+  await assert.rejects(scenario(ops, owner, "Rio", false), /PROVIDER_FAILED/);
+  assert.equal(db.get(owner, task).revision, 1);
+  const args = { task, ifRevision: 1, key: randomUUID(), minutes: 1 };
+  const result = await ops.call(owner, "task_resume", args);
+  assert.deepEqual(await ops.call(owner, "task_resume", args), result);
+  assert.equal(builds, 2);
+});

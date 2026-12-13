@@ -8,3 +8,7 @@
 node_modules/
 coverage/
 artifacts/
+
+dist/
+.devices/
+*.sqlite*

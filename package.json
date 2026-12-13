@@ -1,0 +1,35 @@
+{
+  "name": "agent-devices",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.14"
+  },
+  "packageManager": "pnpm@12.11.2",
+  "bin": {
+    "devices": "dist/src/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsx --test test/*.test.ts examples/*.test.mjs",
+    "start": "tsx src/start.ts",
+    "devices": "tsx src/cli.ts",
+    "native": "tsx scripts/native.ts",
+    "demo": "tsx src/demo.ts",
+    "check": "tsc --noEmit && pnpm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.1.0",
+    "jose": "^6.2.0",
+    "zod": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/express": "^5.0.0",
+    "typescript": "^5.9.0",
+    "tsx": "^4.20.0",
+    "prettier": "^3.8.0"
+  }
+}

@@ -7,7 +7,7 @@ import { object, type Call } from "./cli.js";
 
 // The server supplies one source file. No Xcode project, signing identity or
 // simulator is required in the build sandbox.
-function buildScript(dir: string) {
+export function buildScript(dir: string) {
   return `set -eu
 cd ${dir}
 mkdir Marker.app
@@ -23,6 +23,7 @@ cat > Marker.app/Info.plist <<'PLIST'
 <key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
 <key>MinimumOSVersion</key><string>16.0</string>
 <key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict/></dict>
 <key>UILaunchScreen</key><dict/>
 </dict></plist>
 PLIST
