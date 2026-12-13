@@ -5,7 +5,7 @@ export function setupViewer() {
   viewKey = location.hash.slice(1) || sessionStorage.getItem("viewKey");
   if (viewKey) sessionStorage.setItem("viewKey", viewKey);
   history.replaceState(null, "", "/live");
-  document.title = "Agent Devices · Sessions";
+  document.title = "Shiply · Sessions";
   document.querySelector("h1").innerHTML = "Device <em>sessions</em>";
   get("intro").textContent =
     "Private view · Screens refresh every three seconds. Only linked sessions are shown.";
