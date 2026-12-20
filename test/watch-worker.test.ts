@@ -7,7 +7,8 @@ import { duplexPair, Readable } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { observation } from "../src/qa/contract.js";
-import { isolated, type Send } from "../src/qa/isolated.js";
+import { spawn } from "node:child_process";
+import { isolated, workerStream, type Send } from "../src/qa/isolated.js";
 import { browsers } from "../src/qa/humboldt.js";
 import { watchPage } from "../src/qa/watch-page.js";
 import { maxCommandBytes, record, records } from "../src/qa/watch.js";
@@ -338,4 +339,25 @@ test("transport rejects a missing result and bounds both partial and complete re
   await assert.rejects(next(["123", "45\n"]), /too large/);
   await assert.rejects(next(["123"]), /Incomplete/);
   assert.deepEqual((await next(["1234\n"])).value, 1234);
+});
+
+test("worker may close input before final output drains, but must exit successfully", async () => {
+  const receive = (code: number) =>
+    isolated(input, undefined, () => {
+      const child = spawn(process.execPath, [
+        "-e",
+        `
+      process.stdin.once("data", () => {
+        process.stdin.destroy();
+        setTimeout(() => {
+          process.stdout.write(${JSON.stringify(record({ type: "result", value: evidence }))});
+          process.exitCode = ${code};
+        }, 40);
+      })
+    `,
+      ]);
+      return workerStream(child, () => {});
+    });
+  assert.deepEqual(await receive(0), evidence);
+  await assert.rejects(receive(1), /Isolated Linux run failed/);
 });

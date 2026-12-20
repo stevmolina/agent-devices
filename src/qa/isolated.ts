@@ -1,6 +1,10 @@
-import { execFile, spawn } from "node:child_process";
+import {
+  execFile,
+  spawn,
+  type ChildProcessWithoutNullStreams,
+} from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { Duplex, Readable } from "node:stream";
+import { Duplex, Readable, Writable } from "node:stream";
 import { z } from "zod";
 import { change, result, type Change, type Result } from "./beta.js";
 import {
@@ -41,6 +45,15 @@ export function dockerWorker(): Duplex {
     "--log-driver=none",
     "shiply-qa:beta",
   ]);
+  return workerStream(child, () =>
+    execFile("docker", ["rm", "-f", name], { timeout: 8000 }, () => {}),
+  );
+}
+
+export function workerStream(
+  child: ChildProcessWithoutNullStreams,
+  cleanup: () => void,
+): Duplex {
   child.stderr.resume();
   const exit = new Promise<number | null>((done) => {
     child.once("error", () => done(null));
@@ -54,7 +67,15 @@ export function dockerWorker(): Duplex {
       completed = true;
     })(),
   );
-  const stream = Duplex.from({ readable: output, writable: child.stdin });
+  // A successful child may close stdin before Node drains its last stdout
+  // buffers. Let the validated result and process exit decide completion.
+  const commands = new Writable({
+    write(chunk, _, done) {
+      child.stdin.write(chunk, done);
+    },
+  });
+  child.stdin.on("error", (error) => commands.destroy(error));
+  const stream = Duplex.from({ readable: output, writable: commands });
   const limit = setTimeout(
     () => stream.destroy(Error("Isolated Linux worker timed out")),
     deadlineMs + 30_000,
@@ -63,7 +84,7 @@ export function dockerWorker(): Duplex {
     clearTimeout(limit);
     if (completed) return;
     child.kill();
-    execFile("docker", ["rm", "-f", name], { timeout: 8000 }, () => {});
+    cleanup();
   });
   return stream;
 }
