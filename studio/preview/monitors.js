@@ -114,20 +114,27 @@ export function showMonitors({
   ask,
   glyph,
   previewFrame,
+  fallback = false,
 }) {
   const controller = new AbortController();
   const { signal } = controller;
   const local = project.sandboxes.filter((s) => !s.ended);
   const profiles = createDevices(null);
-  const count = body.previousElementSibling.querySelector("p");
+  const count = fallback
+    ? document.createElement("p")
+    : body.previousElementSibling.querySelector("p");
   const buttons = document.createElement("div");
   buttons.className = "inline";
   const connect = document.createElement("button");
   connect.className = "action outline";
   connect.textContent = viewer ? "Disconnect viewer" : "Connect local viewer";
   buttons.append(connect);
-  document.getElementById("create").before(buttons);
-  buttons.append(document.getElementById("create"));
+  if (fallback) body.append(count, buttons);
+  else {
+    const create = document.getElementById("create");
+    create.before(buttons);
+    buttons.append(create);
+  }
 
   let expanded, streams;
   function resizeCard(card) {
@@ -214,7 +221,7 @@ export function showMonitors({
         viewer.slots.length +
         " live · Read only · Updates every 3s"
       : cloud
-        ? "Your account’s sessions and browser previews"
+        ? "Local browser previews"
         : "No remote viewer connected";
   }
   function remote() {

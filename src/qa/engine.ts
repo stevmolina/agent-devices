@@ -281,7 +281,7 @@ export class Engine {
   }
 
   // Runs in the worker.
-  async execute(runId: string, signal: AbortSignal) {
+  async execute(runId: string, signal: AbortSignal, parallel: 1 | 2 = 1) {
     await this.store.claim(runId, process.pid);
     const run = await this.store.run(runId);
     if (run.status !== "running") return;
@@ -290,9 +290,17 @@ export class Engine {
       unlock = await this.store.lock(signal);
       const orphan = await this.store.active();
       if (orphan) await stopTree(orphan.pid);
-      for (const cell of run.cells) {
-        if (signal.aborted) break;
-        if (cell.status === "queued") await this.runCell(run, cell, signal);
+      const queued = run.cells.filter((cell) => cell.status === "queued");
+      const work = async () => {
+        while (!signal.aborted && queued.length)
+          await this.runCell(run, queued.shift()!, signal);
+      };
+      // Only use two slots with drivers that isolate every attempt.
+      if (parallel === 1) await work();
+      else {
+        const workers = await Promise.allSettled([work(), work()]);
+        for (const outcome of workers)
+          if (outcome.status === "rejected") throw outcome.reason;
       }
     } catch (e) {
       if (!signal.aborted) throw e;
@@ -549,6 +557,7 @@ export class Engine {
     signal: AbortSignal,
   ) {
     const now = () => Math.max(0, Date.now() - session.videoStartedAt);
+    await session.betweenSteps?.(0);
     for (const step of attempt.steps) {
       let problem: unknown;
       step.startMs = now();
@@ -596,11 +605,12 @@ export class Engine {
       }
       this.store.saveRun(run);
       // Holds the screen still, so a person can follow the recording.
-      const pause = Number(process.env.QA_STEP_PAUSE_MS);
-      if (pause > 0 && !signal.aborted)
-        await sleep(Math.min(pause, 10_000), undefined, { signal }).catch(
-          () => {},
-        );
+      const pause = Math.min(Number(process.env.QA_STEP_PAUSE_MS) || 0, 10_000);
+      if (!signal.aborted) {
+        if (session.betweenSteps) await session.betweenSteps(pause);
+        else if (pause > 0)
+          await sleep(pause, undefined, { signal }).catch(() => {});
+      }
       if (problem) throw new Blocked(`Paso ${step.id}: ${message(problem)}`);
     }
   }

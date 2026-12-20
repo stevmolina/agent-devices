@@ -1,3 +1,4 @@
+import { change } from "./qa/beta.js";
 import { guidance, permitted, privileged, type Caller } from "./access.js";
 import { digest } from "./store.js";
 import express from "express";
@@ -241,6 +242,21 @@ export function http(
     try {
       const result = await dispatch(caller, name, args, freshOnly, studioView);
       if (typeof result.state === "string") outcome = result.state;
+      if (
+        config.studio &&
+        [
+          "task_create",
+          "task_status",
+          "task_run",
+          "device_acquire",
+          "task_resume",
+          "device_release",
+        ].includes(name)
+      ) {
+        const task = result.task ?? (args as { task?: string })?.task;
+        if (typeof task === "string")
+          return { ...result, viewerUrl: config.studio.taskUrl(task) };
+      }
       return result;
     } catch (e) {
       outcome = safe(e);
@@ -281,6 +297,10 @@ export function http(
           return {
             subject: caller.subject,
             execute: permitted(caller, "device_act"),
+            view:
+              privileged(caller) && caller.account === config.allowedOwner
+                ? (request: unknown) => ops.view(caller.subject, true, request)
+                : undefined,
             book:
               permitted(caller, "device_acquire") &&
               !bookingsDisabled("device_acquire"),
@@ -409,6 +429,36 @@ export function http(
   });
   app.post("/mcp", async (req, res) => {
     const server = new McpServer({ name: "agent-devices", version: "0.1.0" });
+    const caller: Caller = res.locals.caller;
+    const studio = config.studio;
+    if (
+      studio?.qaEnabled() &&
+      caller.account === config.allowedOwner &&
+      privileged(caller)
+    ) {
+      server.registerTool(
+        "qa_humboldt",
+        {
+          description:
+            "Start the fixed synthetic Huerta Humboldt demo on isolated Linux browsers. Returns a private Studio viewer URL immediately. Paths only select a simulated native plan. No paid bookings.",
+          inputSchema: change,
+        },
+        async (args) => {
+          const job = studio.runLinux(caller.account, caller.org, args);
+          if (!job)
+            return {
+              isError: true,
+              content: [
+                { type: "text", text: "Linux run unavailable or at capacity" },
+              ],
+            };
+          return {
+            content: [{ type: "text", text: JSON.stringify(job) }],
+            structuredContent: job,
+          };
+        },
+      );
+    }
     for (const name of Object.keys(schemas) as Command[]) {
       // A guessed hidden command receives the same actionable denial as REST.
       if (

@@ -9,6 +9,7 @@ import { testCase, type Driver, type Target } from "./contract.js";
 import { Engine, defaultParts } from "./engine.js";
 import { Store } from "./store.js";
 import { localWeb } from "./web.js";
+import type { Live } from "./watch.js";
 
 export const browsers: Target[] = [
   "web-chromium",
@@ -83,20 +84,21 @@ const patio = testCase.parse({
 });
 
 // Fixed local CLI fixture only. Never accept a command, remote URL or module from a request.
-async function fixture() {
+async function fixture(live?: Live) {
   const root = resolve("artifacts/huerta");
   await access(resolve(root, "dist/index.html"));
   const load = (name: string) =>
     import(pathToFileURL(resolve(root, "server", name + ".ts")).href);
   const { Store: World } = await load("store");
   const { api } = await load("index");
-  let world: { close(): void } | undefined;
-  let backend: Server | undefined;
-  const token = randomUUID();
+  const sessions = new Map<
+    string,
+    { backend: Server; world: { close(): void } }
+  >();
   const app = express();
   app.get("/ready", (_, res) => res.sendStatus(200));
   app.use((req, res, next) => {
-    if (req.get("x-shiply-test") !== token) {
+    if (!sessions.has(req.get("x-shiply-test") ?? "")) {
       res.sendStatus(403);
       return;
     }
@@ -107,7 +109,8 @@ async function fixture() {
     next();
   });
   app.use("/api", (req, res) => {
-    if (backend) backend.emit("request", req, res);
+    const session = sessions.get(req.get("x-shiply-test") ?? "");
+    if (session) session.backend.emit("request", req, res);
     else res.sendStatus(503);
   });
   // Expo embeds pnpm paths in the exported font URLs. Mount only that asset directory.
@@ -123,13 +126,30 @@ async function fixture() {
   const driver: Driver = {
     platform: "web",
     async open(input) {
-      world?.close();
-      world = new World(":memory:");
-      backend = api(world);
-      return localWeb(origin, token).open({
-        ...input,
-        app: { ...input.app, launch: { web: { url: origin, reset: [] } } },
-      });
+      const token = randomUUID();
+      const world = new World(":memory:");
+      const drop = () => {
+        if (sessions.delete(token)) world.close();
+      };
+      try {
+        sessions.set(token, { backend: api(world), world });
+      } catch (error) {
+        world.close();
+        throw error;
+      }
+      try {
+        const session = await localWeb(origin, token, live).open({
+          ...input,
+          app: { ...input.app, launch: { web: { url: origin, reset: [] } } },
+        });
+        return {
+          ...session,
+          close: () => session.close().finally(drop),
+        };
+      } catch (error) {
+        drop();
+        throw error;
+      }
     },
   };
   return {
@@ -140,7 +160,8 @@ async function fixture() {
         server.close(() => done());
         server.closeAllConnections();
       });
-      world?.close();
+      for (const { world } of sessions.values()) world.close();
+      sessions.clear();
     },
   };
 }
@@ -149,13 +170,14 @@ export async function runHumboldt(
   store: Store,
   targets = browsers,
   signal = AbortSignal.timeout(300000),
+  live?: Live,
 ) {
   if (
     process.platform !== "linux" ||
     targets.some((t) => !browsers.includes(t))
   )
     throw Error("Linux web only");
-  const local = await fixture();
+  const local = await fixture(live);
   try {
     const engine = new Engine(
       store,
@@ -182,7 +204,7 @@ export async function runHumboldt(
     } finally {
       unlock();
     }
-    await engine.execute(runId, signal);
+    await engine.execute(runId, signal, live ? 2 : 1);
     return await store.run(runId);
   } finally {
     await local.close();

@@ -24,6 +24,12 @@ const request = z.discriminatedUnion("op", [
   }),
   z.strictObject({
     ...pair,
+    op: z.enum(["take", "beat", "resume"]),
+    tab: z.uuid(),
+  }),
+  z.strictObject({
+    ...pair,
+    tab: z.uuid(),
     op: z.literal("tap"),
     x: z.int().nonnegative(),
     y: z.int().nonnegative(),
@@ -31,11 +37,13 @@ const request = z.discriminatedUnion("op", [
   z.strictObject({
     ...pair,
     op: z.literal("type"),
+    tab: z.uuid(),
     text: z.string().min(1).max(256),
   }),
 ]);
 type Access = {
   subject: string;
+  view?: (args: unknown) => Promise<any>;
   book: boolean;
   execute: boolean;
   run: (name: Command, args: unknown) => Promise<any>;
@@ -45,8 +53,12 @@ const targets = {
   ios: { os: "ios", kind: "simulator", model: "iphone" },
 };
 export function studioDevice(target: { os: string; kind: string }) {
-  return Object.values(targets).some(
-    (t) => t.os === target.os && t.kind === target.kind,
+  return (
+    (target.kind === "vm" &&
+      ["macos", "linux", "windows"].includes(target.os)) ||
+    Object.values(targets).some(
+      (t) => t.os === target.os && t.kind === target.kind,
+    )
   );
 }
 const MB = 1024 * 1024;
@@ -56,6 +68,18 @@ export function studioLive(
   valid: (token: string) => boolean,
 ) {
   const router = express.Router();
+  // Studio stores the provider-independent control grant on the server. An
+  // expired controller leaves the agent paused until explicit recovery.
+  const grants = new Map<
+    string,
+    {
+      token: string;
+      tab: string;
+      session: string;
+      epoch: string;
+      until: number;
+    }
+  >();
   db.exec(
     "CREATE TABLE IF NOT EXISTS replays(scope TEXT,id TEXT PRIMARY KEY,task TEXT,lease TEXT)",
   );
@@ -91,11 +115,17 @@ export function studioLive(
           lease: l.id,
           os: l.target.os,
           kind: l.target.kind,
-          state: l.humanPaused
-            ? "Under viewer control"
-            : l.until <= Date.now() && l.state === "ready"
-              ? "Expired"
-              : l.state,
+          paused: !!l.humanPaused,
+          watchable:
+            !l.privateOwner &&
+            studioDevice(l.target) &&
+            l.target.capabilities.includes("screen"),
+          controllable:
+            !l.privateOwner &&
+            !!res.locals.access.view &&
+            l.target.capabilities.includes("tap"),
+          state:
+            l.until <= Date.now() && l.state === "ready" ? "Expired" : l.state,
           until: l.until,
           recording: !!l.recording,
           capabilities: l.target.capabilities.filter((c) =>
@@ -176,18 +206,83 @@ export function studioLive(
       const { state } = await run("device_release", { task, lease });
       return res.json({ state });
     }
-    if (!studioDevice(current.target)) return res.sendStatus(409);
+    if (!studioDevice(current.target) || current.privateOwner)
+      return res.sendStatus(409);
+    if ("tab" in a) {
+      const { view } = res.locals.access as Access;
+      if (!view || !valid(token)) return res.sendStatus(403);
+      for (const [id, g] of grants)
+        if (g.until <= Date.now() || !valid(g.token)) grants.delete(id);
+      const pair = { task, lease };
+      try {
+        const until = Math.min(current.until, Date.now() + 12000);
+        if (a.op === "take") {
+          if (grants.has(lease)) return res.sendStatus(409);
+          const { session, control } = await view({
+            ...pair,
+            op: "open",
+            role: "control",
+          });
+          try {
+            if (!control || !valid(token)) throw Error();
+            const { epoch } = await view({ ...pair, op: "take", session });
+            grants.set(lease, { token, tab: a.tab, session, epoch, until });
+          } catch (e) {
+            await view({ ...pair, op: "close", session });
+            throw e;
+          }
+        } else {
+          const g = grants.get(lease);
+          if (!g || g.tab !== a.tab || g.token !== token)
+            return res.sendStatus(409);
+          const link = { ...pair, session: g.session };
+          if (a.op === "beat") {
+            const beat = await view({ ...link, op: "beat" });
+            if (!beat.mine) throw Error();
+            g.until = until;
+          } else if (a.op === "resume") {
+            await view({ ...link, op: "resume", epoch: g.epoch });
+            grants.delete(lease);
+            await view({ ...link, op: "close" });
+          } else {
+            if (
+              !current.target.capabilities.includes(
+                a.op === "tap" ? "tap" : "input",
+              )
+            )
+              return res.sendStatus(409);
+            if (a.op !== "tap" && a.op !== "type") return res.sendStatus(400);
+            const action =
+              a.op === "tap"
+                ? { type: "tap", x: a.x, y: a.y }
+                : { type: "type", text: a.text };
+            await view({
+              ...link,
+              op: "input",
+              epoch: g.epoch,
+              ticket: randomUUID(),
+              action,
+            });
+          }
+        }
+        return res.json({ ok: true });
+      } catch {
+        return res.sendStatus(409);
+      }
+    }
+    if (
+      !current.target.capabilities.includes(
+        a.op === "screen" ? "screen" : "record",
+      )
+    )
+      return res.sendStatus(409);
     const action =
-      a.op === "tap"
-        ? { type: "tap", x: a.x, y: a.y }
-        : a.op === "type"
-          ? { type: "type", text: a.text }
-          : a.op === "screen"
-            ? { type: "screen" }
-            : {
-                type: "record",
-                state: a.op === "startRecording" ? "start" : "stop",
-              };
+      a.op === "screen"
+        ? { type: "screen" }
+        : {
+            type: "record",
+            state: a.op === "startRecording" ? "start" : "stop",
+          };
     if (
       action.type === "record" &&
       !!current.recording === (action.state === "start")

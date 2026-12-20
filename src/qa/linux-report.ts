@@ -6,6 +6,7 @@ import { Store } from "./store.js";
 import { browsers, runHumboldt } from "./humboldt.js";
 import { coordinate, needsRetry, userFolder, settings } from "./linux-first.js";
 import { z } from "zod";
+import type { Live } from "./watch.js";
 
 export const request = settings
   .extend({
@@ -37,6 +38,7 @@ export async function linuxReport(
   input: z.input<typeof request>,
   detect: () => string[],
   signal?: AbortSignal,
+  live?: Live,
 ) {
   const { retry, compare, changes, ...config } = request.parse(input);
   const files = changes ?? detect();
@@ -47,7 +49,7 @@ export async function linuxReport(
   if (!targets.length) throw Error("No hay destinos fallidos para repetir");
   let run!: Run;
   const plan = await coordinate(root, config, files, async () => {
-    run = await runHumboldt(store, targets, signal);
+    run = await runHumboldt(store, targets, signal, live);
     if (retry) {
       run.repeatOf = retry;
       store.saveRun(run);

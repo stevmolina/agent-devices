@@ -1,4 +1,5 @@
 import { beta } from "./sync.js";
+import { safeViewerUrl } from "./beta-viewer.js";
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 const money = (minutes) => "$" + (minutes * 0.02).toFixed(2);
 export function linux(root, esc, usage = false) {
@@ -8,6 +9,8 @@ export function linux(root, esc, usage = false) {
     plan = root.children[1],
     history = root.lastChild;
   const fail = (e) => (message.textContent = e.message);
+  const lifecycle = new AbortController();
+  const { signal } = lifecycle;
   let timer;
   function usageCard(title, data) {
     return `<article class="panel"><h2>${title} · ${data.runs} ${data.runs === 1 ? "run" : "runs"}</h2>
@@ -57,7 +60,10 @@ export function linux(root, esc, usage = false) {
       button.disabled = files.disabled = ready.disabled = true;
       message.textContent = "Starting isolated Linux run…";
       try {
-        await beta("runs", approved);
+        const run = await beta("runs", approved);
+        if (!root.isConnected) return;
+        const viewer = safeViewerUrl(run.viewerUrl, run.id);
+        if (viewer) return location.assign(viewer);
         await refresh();
       } catch (e) {
         fail(e);
@@ -69,9 +75,10 @@ export function linux(root, esc, usage = false) {
   }
   let running = false;
   async function refresh() {
-    if (!root.isConnected) return;
-    const data = await beta("runs");
-    if (!root.isConnected) return;
+    clearTimeout(timer);
+    if (signal.aborted || document.hidden) return;
+    const data = await beta("runs", undefined, signal);
+    if (signal.aborted || document.hidden) return;
     message.textContent = "";
     if (usage) {
       history.innerHTML = `<h2>Linux QA · All projects</h2><div class="betaGrid">${usageCard("You", data.user)}${usageCard("Team", data.team)}</div><p>Linux QA beta · Last 30 days · Estimates and simulations overlap. Neither is billed. Interrupted runs may lack timing.</p>`;
@@ -93,6 +100,7 @@ export function linux(root, esc, usage = false) {
     history.innerHTML = data.runs
       .map((r, i) => {
         const url = "/studio-api/beta/runs/" + encodeURIComponent(r.id) + "/";
+        const viewer = safeViewerUrl(r.viewerUrl, r.id);
         const label = {
           simulated: "Linux passed · Native simulated",
           "linux-only": "Linux passed · Linux only",
@@ -104,8 +112,9 @@ export function linux(root, esc, usage = false) {
         return `<details class="panel" ${i === 0 ? "open" : ""}><summary>${label} · ${new Date(r.created).toLocaleString()}</summary>
         <p>${esc(r.input.changes.join(", "))} · iOS build ${r.input.iosBuildReady ? "ready" : "needed"}</p>
         <p>Linux ${seconds(r.elapsed)} · Estimate ${r.estimate} min · Simulated ${r.simulated} min · Actual external $0.00</p>
+        ${viewer ? `<a href="${viewer}">${r.status === "running" ? "Watch live" : "Open private replay"} ↗</a>` : ""}
         ${
-          r.summary
+          r.summary && !viewer
             ? `<p>Private evidence · 24 h · Fixture ${esc(r.summary.revision.slice(0, 8))}</p>
         <div class="betaGrid">${r.summary.profiles
           .map(
@@ -130,6 +139,17 @@ export function linux(root, esc, usage = false) {
         plan.scrollIntoView();
       };
   }
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) clearTimeout(timer);
+      else void refresh().catch(fail);
+    },
+    { signal },
+  );
   void refresh().catch(fail);
-  return () => clearTimeout(timer);
+  return () => {
+    lifecycle.abort();
+    clearTimeout(timer);
+  };
 }

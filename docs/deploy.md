@@ -141,3 +141,15 @@ the app if verification fails. Do not delete the volume.
 Only enable `DEVICES_ALLOW_BOOKINGS=1` with separate spending approval.
 It permits billable requests. Disabling new bookings does not cancel existing
 leases. Keep cleanup running and confirm releases before rotating account keys.
+
+## Private Linux QA on a single Linux host
+
+Build the pinned [synthetic worker](qa-linux.md) with the matching revision. Keep both the fixture server and the Docker API off the public network. The production web image needs neither Docker access nor a host shell. The host service accepts a Unix socket and executes one fixed command in a fresh container per run. It allows one job at a time on this host. Check the service user, Docker group and UID 1000 against the host and image before installing the supplied systemd units.
+
+```sh
+sudo install -m 0644 deploy/shiply-qa.socket deploy/shiply-qa@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now shiply-qa.socket
+```
+
+Mount only /run/shiply-qa read-only at the same path in the coordinator. Set SHIPLY_QA_SOCKET=/run/shiply-qa/job.sock, DEVICES_ZERO_COST=1, DEVICES_ALLOW_BOOKINGS=0 and SHIPLY_QA_BETA=1. The hosted beta admits only the configured owner. Keep the existing Studio origin, WorkOS settings, data volume and one stop-first replica. Use the same mount and variables on redeploy. Verify an anonymous 401, then start the fixed demo, watch two profiles and verify replay after the worker exits. The 24-hour access window starts with admission. For rollback, disable SHIPLY_QA_BETA, drain the worker, remove the socket mount and stop the socket unit. Keep bookings disabled.

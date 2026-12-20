@@ -1,3 +1,5 @@
+import { connect } from "node:net";
+import { isolated } from "./qa/isolated.js";
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
 import { privateFleet } from "./private.js";
@@ -137,6 +139,12 @@ async function main() {
               publicAccess,
             }),
             db,
+            undefined,
+            env.SHIPLY_QA_SOCKET
+              ? (input, live) =>
+                  isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
+              : undefined,
+            owner,
           )
         : undefined,
     fleet,
@@ -173,8 +181,6 @@ async function main() {
   );
 }
 main().catch((e) => {
-  console.error(
-    e instanceof Fault ? e.message : "Could not start Shiply",
-  );
+  console.error(e instanceof Fault ? e.message : "Could not start Shiply");
   process.exitCode = 1;
 });

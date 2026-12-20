@@ -8,14 +8,18 @@ import {
   type Change,
   type Result,
 } from "./qa/beta.js";
-import { isolated } from "./qa/isolated.js";
+import { runViews } from "./run-view.js";
+import { isolated, type Live } from "./qa/isolated.js";
 import { zeroCost } from "./config.js";
 
 const day = 86400000;
 export function studioBeta(
   db: DatabaseSync,
   client: string,
-  run: (input: Change) => Promise<Result> = isolated,
+  run: (input: Change, live?: Live) => Promise<Result> = isolated,
+  origin: string,
+  valid: (token: string) => boolean,
+  ownerOnly?: string,
 ) {
   const api = express.Router();
   db.exec(`CREATE TABLE IF NOT EXISTS qa_beta(
@@ -25,6 +29,16 @@ export function studioBeta(
     CREATE INDEX IF NOT EXISTS beta_team ON qa_beta(team,created);
     CREATE INDEX IF NOT EXISTS beta_owner ON qa_beta(scope,created);
     CREATE TABLE IF NOT EXISTS qa_media(job TEXT, item INTEGER, mime TEXT, data BLOB, PRIMARY KEY(job,item));`);
+  const viewerUrl = (id: string) =>
+    origin + "/studio-api/ui/dashboard?run=" + id + "#live";
+  const canStart = (subject: string) => !ownerOnly || subject === ownerOnly;
+  function teamOf(scope: string, org: string) {
+    return org
+      ? createHash("sha256")
+          .update(JSON.stringify([client, org]))
+          .digest("hex")
+      : scope;
+  }
   function clean() {
     const now = Date.now();
     db.prepare(
@@ -34,19 +48,17 @@ export function studioBeta(
       "DELETE FROM qa_media WHERE job IN (SELECT id FROM qa_beta WHERE created<?)",
     ).run(now - day);
     db.prepare("DELETE FROM qa_beta WHERE created<?").run(now - 30 * day);
+    db.exec("DELETE FROM qa_revoked WHERE job NOT IN (SELECT id FROM qa_beta)");
   }
   const enabled = () =>
     process.env.SHIPLY_QA_BETA === "1" && zeroCost(process.env);
   api.use((req, res, next) => {
     const { scope, identity } = res.locals;
-    res.locals.team = identity.org
-      ? createHash("sha256")
-          .update(JSON.stringify([client, identity.org]))
-          .digest("hex")
-      : scope;
+    res.locals.team = teamOf(scope, identity.org);
     next();
   });
   const body = express.json({ limit: "6kb" });
+  const views = runViews(api, db, body, valid);
   api.post("/estimate", body, (req, res) => {
     const parsed = change.safeParse(req.body);
     if (!parsed.success) return res.sendStatus(400);
@@ -55,7 +67,7 @@ export function studioBeta(
   async function finish(id: string, input: Change) {
     const start = Date.now();
     try {
-      const data = result.parse(await run(input));
+      const data = result.parse(await run(input, views.start(id)));
       const quote = estimate(input);
       if (
         data.status !== "stopped" &&
@@ -106,15 +118,21 @@ export function studioBeta(
         Date.now() - start,
         id,
       );
+    } finally {
+      views.close(id);
     }
   }
   api.post("/runs", body, (req, res) => {
     if (!enabled()) return res.sendStatus(503);
     const parsed = change.safeParse(req.body);
     if (!parsed.success) return res.sendStatus(400);
-    const { scope, team } = res.locals;
-    const id = randomUUID(),
-      input = parsed.data;
+    if (!canStart(res.locals.identity.subject)) return res.sendStatus(403);
+    const started = start(res.locals.scope, res.locals.team, parsed.data);
+    if (!started) return res.sendStatus(429);
+    res.status(202).json(started);
+  });
+  function start(scope: string, team: string, input: Change) {
+    const id = randomUUID();
     clean();
     // A single conditional insert serializes admission across processes sharing this DB.
     const admitted = db
@@ -138,10 +156,10 @@ export function studioBeta(
         Date.now() - day,
         Date.now() - day,
       );
-    if (!admitted.changes) return res.sendStatus(429);
-    res.status(202).json({ id });
+    if (!admitted.changes) return null;
     void finish(id, input).catch(() => {});
-  });
+    return { id, viewerUrl: viewerUrl(id) };
+  }
   api.get("/runs", (_req, res) => {
     clean();
     const { scope, team, member } = res.locals;
@@ -155,19 +173,23 @@ export function studioBeta(
         .get(key, Date.now() - 30 * day);
     const rows = db
       .prepare(
-        "SELECT id,created,status,input,estimate,simulated,elapsed,summary FROM qa_beta WHERE scope=? ORDER BY created DESC LIMIT 10",
+        "SELECT id,created,status,input,estimate,simulated,elapsed,summary,EXISTS(SELECT 1 FROM qa_revoked WHERE job=id) AS revoked FROM qa_beta WHERE scope=? ORDER BY created DESC LIMIT 10",
       )
       .all(scope);
     res.json({
       enabled: enabled(),
-      canRun: member.role !== "viewer",
+      canRun: member.role !== "viewer" && canStart(res.locals.identity.subject),
       user: totals("scope", scope),
       team: totals("team", team),
-      runs: rows.map(({ input, summary, ...r }) => ({
+      runs: rows.map(({ input, summary, revoked, ...r }) => ({
         ...r,
+        viewerUrl:
+          !revoked && Number(r.created) > Date.now() - day
+            ? viewerUrl(String(r.id))
+            : null,
         input: JSON.parse(String(input)),
         summary:
-          summary && Number(r.created) > Date.now() - day
+          !revoked && summary && Number(r.created) > Date.now() - day
             ? JSON.parse(String(summary))
             : null,
       })),
@@ -199,5 +221,11 @@ export function studioBeta(
       .set("Content-Range", `bytes ${start}-${end}/${bytes.length}`)
       .send(bytes.subarray(start, end + 1));
   });
-  return api;
+  return Object.assign(api, {
+    enabled,
+    startAgent(subject: string, org: string, scope: string, input: Change) {
+      if (!enabled() || !canStart(subject)) return null;
+      return start(scope, teamOf(scope, org), change.parse(input));
+    },
+  });
 }
