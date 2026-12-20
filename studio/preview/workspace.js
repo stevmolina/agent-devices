@@ -1,4 +1,5 @@
 import { linux } from "./linux.js";
+import { viewerSelection, watchLinux } from "./beta-viewer.js";
 import { sessions } from "./sessions.js?v=humboldt2";
 import {
   connect,
@@ -119,7 +120,12 @@ const sheet = $("sheet"),
   section = $("section");
 let account, active, route, toastTimer, run, loaded;
 const requested = () =>
-  location.hash.slice(1) || (cloud || local || demo ? "sandboxes" : "qa");
+  location.hash.slice(1) ||
+  (cloud && viewerSelection().kind
+    ? "live"
+    : cloud || local || demo
+      ? "sandboxes"
+      : "qa");
 const showError = (e) =>
   e.name === "QuotaExceededError"
     ? "Browser storage is full. Export your data and make space."
@@ -200,10 +206,10 @@ function auth(create = false) {
   };
 }
 function logout() {
-  if (cloud) return endSession().catch((e) => toast(e.message));
-
   forgetViewer();
   stopMonitors?.();
+  if (cloud) return endSession().catch((e) => toast(e.message));
+
   if (demo) return location.replace("/dashboard");
   signOut();
   sessionStorage.removeItem("studio.signed");
@@ -1129,6 +1135,74 @@ const views = {
     stopMonitors = linux($("body"), esc);
   },
   live() {
+    if (cloud) {
+      heading("Private sessions and recordings for your account.");
+      const body = $("body");
+      const selection = viewerSelection();
+      const stop =
+        selection.kind !== "task"
+          ? watchLinux(body, ask, esc, selection)
+          : undefined;
+      const remote = document.createElement("section");
+      remote.className = "studioNative";
+      body.append(remote);
+      let leave;
+      const mountRemote = (container) =>
+        sessions(
+          container,
+          ask,
+          esc,
+          toast,
+          selection.kind === "task" ? selection.id : undefined,
+        );
+      if (selection.kind === "run") {
+        const native = document.createElement("details");
+        native.className = "studioLocalFallback";
+        native.innerHTML = "<summary>Native sessions</summary><div></div>";
+        remote.append(native);
+        native.ontoggle = () => {
+          leave?.();
+          native.lastElementChild.replaceChildren();
+          leave = native.open
+            ? mountRemote(native.lastElementChild)
+            : undefined;
+        };
+      } else if (selection.kind === "task" && !selection.id)
+        remote.textContent = "Task unavailable. Open a valid task link.";
+      else leave = mountRemote(remote);
+      const stopFeed = !selection.kind ? huerta?.(remote) : undefined;
+      const fallback = document.createElement("details");
+      fallback.className = "studioLocalFallback";
+      fallback.innerHTML =
+        "<summary>Local CLI viewer and browser previews</summary><div></div>";
+      body.append(fallback);
+      let stopFallback;
+      fallback.ontoggle = () => {
+        stopFallback?.();
+        const content = fallback.lastElementChild;
+        content.replaceChildren();
+        if (fallback.open)
+          stopFallback = showMonitors({
+            cloud,
+            project: active,
+            body: content,
+            ask,
+            glyph,
+            previewFrame,
+            fallback: true,
+          });
+      };
+      stopMonitors = () => {
+        stop?.();
+        const native = remote.querySelector("details.studioLocalFallback");
+        if (native) native.ontoggle = null;
+        leave?.();
+        stopFeed?.();
+        stopFallback?.();
+        fallback.ontoggle = null;
+      };
+      return;
+    }
     heading("", "New sandbox", () => launch());
     const stop = showMonitors({
       cloud,
@@ -1138,13 +1212,7 @@ const views = {
       glyph,
       previewFrame,
     });
-    const leave = cloud ? sessions($("body"), ask, esc, toast) : undefined;
-    const stopFeed = huerta?.();
-    stopMonitors = () => {
-      stopFeed?.();
-      stop?.();
-      leave?.();
-    };
+    stopMonitors = stop;
   },
   templates,
   sandboxes,
@@ -1229,21 +1297,28 @@ async function boot() {
   if (cloud) {
     try {
       const result = await connect();
-      if (!result)
-        return location.replace(
+      if (!result) {
+        const selection = viewerSelection();
+        const params = new URLSearchParams();
+        if (
+          requested() === "live" ||
           location.pathname === "/studio-api/ui/dashboard"
-            ? "/studio-api/login?view=live"
-            : "/studio-api/login",
+        )
+          params.set("view", "live");
+        if (selection.id) params.set(selection.kind, selection.id);
+        return location.replace(
+          "/studio-api/login" + (params.size ? "?" + params : ""),
         );
+      }
       if (result.huerta) {
         const { showHuerta } = await import("./huerta.js");
         const style = document.createElement("link");
         style.rel = "stylesheet";
         style.href = "/huerta.css";
         document.head.append(style);
-        huerta = () => {
+        huerta = (anchor) => {
           const panel = document.createElement("div");
-          $("body").before(panel);
+          anchor.before(panel);
           return showHuerta(panel, "/studio-api/huerta", result.binding);
         };
       }

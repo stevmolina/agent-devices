@@ -18,6 +18,8 @@ import {
   type Observation,
   type Scalar,
 } from "./contract.js";
+import { watchPage } from "./watch-page.js";
+import type { Live } from "./watch.js";
 
 function locate(page: Page, l: Locator) {
   const { exact, value, name, nth } = l;
@@ -116,19 +118,19 @@ export const web: Driver = {
   open: (input) => browserDriver.open(input),
 };
 
-export function localWeb(origin: string, token: string): Driver {
+export function localWeb(origin: string, token: string, live?: Live): Driver {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
     throw new Blocked("Solo localhost");
   return {
     platform: "web",
-    open: (input) => browserDriver.open(input, { origin, token }),
+    open: (input) => browserDriver.open(input, { origin, token, live }),
   };
 }
 
 const browserDriver = {
   async open(
     { app, target, signal, videoPath }: Parameters<Driver["open"]>[0],
-    local?: { origin: string; token: string },
+    local?: { origin: string; token: string; live?: Live },
   ): ReturnType<Driver["open"]> {
     const launch = app.launch.web;
     if (!launch || !target.startsWith("web-"))
@@ -166,8 +168,10 @@ const browserDriver = {
       video: Video | null = null,
       dir: string | undefined;
     let closing: Promise<{ video: boolean }> | undefined;
+    let watch: ReturnType<typeof watchPage> | undefined;
     async function finish() {
       signal.removeEventListener("abort", abort);
+      watch?.close();
       try {
         await context?.close();
         if (!video) return { video: false };
@@ -220,6 +224,26 @@ const browserDriver = {
         timeout: 30000,
       };
       await page.goto(launch.url, navigation);
+      if (local?.live)
+        watch = watchPage(
+          target,
+          local.live,
+          {
+            capture: () =>
+              page.screenshot({
+                type: "jpeg",
+                quality: 45,
+                scale: "css",
+                timeout: 1000,
+              }),
+            tap: (x, y) =>
+              page.mouse.click(
+                Math.min(viewport.width - 1, x * viewport.width),
+                Math.min(viewport.height - 1, y * viewport.height),
+              ),
+          },
+          signal,
+        );
       return {
         environment: {
           platform: "web",
@@ -234,6 +258,7 @@ const browserDriver = {
           locale,
         },
         videoStartedAt,
+        ...(watch && { betweenSteps: watch.betweenSteps }),
         close,
         observe: (o) => observe(page, o),
         async screenshot(path) {

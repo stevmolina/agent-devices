@@ -132,12 +132,14 @@ export async function savedFrame(id) {
   return createImageBitmap(await response.blob());
 }
 
-export async function beta(path, input) {
+export async function beta(path, input, signal) {
   const response = await fetch(endpoint + "beta/" + path, {
     method: input ? "POST" : "GET",
     headers: { "X-Studio": binding, "Content-Type": "application/json" },
     body: input ? JSON.stringify(input) : undefined,
     cache: "no-store",
+    redirect: "error",
+    signal,
   });
   if (!response.ok)
     throw Error(
@@ -148,4 +150,40 @@ export async function beta(path, input) {
           : "Linux QA unavailable. Reload to check your access.",
     );
   return response.json();
+}
+
+export async function betaViewer(
+  path,
+  { tab, input, signal, frame, keepalive },
+) {
+  const response = await fetch(endpoint + "beta/runs/" + path, {
+    method: input ? "POST" : "GET",
+    headers: {
+      "X-Studio": binding,
+      "X-Viewer-Tab": tab,
+      ...(input ? { "Content-Type": "application/json" } : {}),
+    },
+    body: input ? JSON.stringify(input) : undefined,
+    cache: "no-store",
+    redirect: "error",
+    signal,
+    keepalive,
+  });
+  if (!response.ok) {
+    const error = Error(
+      [401, 403, 404, 410].includes(response.status)
+        ? "This run is unavailable, expired, or its access was removed."
+        : response.status === 409
+          ? "The profile is busy or control has changed. Check its status and try again."
+          : "The viewer lost its connection. Try again shortly.",
+    );
+    error.status = response.status;
+    throw error;
+  }
+  if (frame) {
+    if (response.headers.get("Content-Type")?.split(";")[0] !== "image/jpeg")
+      throw Error("The snapshot could not be displayed.");
+    return response.blob();
+  }
+  if (!input) return response.json();
 }

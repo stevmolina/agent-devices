@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { studioBeta } from "./studio-beta.js";
 import { studioAssets, studioRoot } from "./studio-web.js";
 import { huertaFeed } from "./huerta.js";
@@ -26,6 +27,7 @@ export function studioApi(
   store?: Store,
   huerta?: { root: string; subject: string; org: string },
   runner?: Parameters<typeof studioBeta>[2],
+  qaOwner?: string,
 ) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
@@ -75,7 +77,12 @@ export function studioApi(
   );
   router.use("/ui", studioAssets(false));
   router.get("/login", (req, res) => {
-    const verifier = (req.query.view === "live" ? "live." : "") + nonce();
+    const key = ["run", "task"].find(
+      (k) => z.uuid().safeParse(req.query[k]).success,
+    );
+    const route = key ? key + "." + req.query[key] + "." : "";
+    const verifier =
+      (req.query.view === "live" ? "live." + route : "") + nonce();
     res.cookie(flow, verifier, { ...options, maxAge: 600000 });
     res.redirect(
       "https://api.workos.com/user_management/authorize?" +
@@ -115,11 +122,16 @@ export function studioApi(
       ...options,
       maxAge: identity.expires - Date.now(),
     });
+    const [, kind, id] = verifier.split(".");
+    const target =
+      (kind === "run" || kind === "task") && z.uuid().safeParse(id).success
+        ? "?" + kind + "=" + id
+        : "";
     res.redirect(
       303,
       origin +
         (verifier.startsWith("live.")
-          ? "/studio-api/ui/dashboard#live"
+          ? "/studio-api/ui/dashboard" + target + "#live"
           : "/dashboard"),
     );
   });
@@ -158,7 +170,15 @@ export function studioApi(
     res.locals.token = token;
     next();
   });
-  router.use("/beta", studioBeta(db, auth.client, runner));
+  const beta = studioBeta(
+    db,
+    auth.client,
+    runner,
+    origin,
+    (token) => !!find(token),
+    qaOwner,
+  );
+  router.use("/beta", beta);
   // Only the local auth server can opt in. Never grant a whole org access.
   const permitted = (identity: Identity) =>
     !secure &&
@@ -345,6 +365,21 @@ export function studioApi(
       err.status === 413 ? 413 : err.status === 400 ? 400 : 503,
     )) as express.ErrorRequestHandler);
   return Object.assign(router, {
+    taskUrl: (task: string) =>
+      origin + "/studio-api/ui/dashboard?task=" + task + "#live",
+    qaEnabled: beta.enabled,
+    runLinux(
+      account: string,
+      org: string | undefined,
+      input: import("./qa/beta.js").Change,
+    ) {
+      return beta.startAgent(
+        account,
+        org ?? "",
+        hash(JSON.stringify([auth.client, org ?? "", account])),
+        input,
+      );
+    },
     saveFrame(
       caller: { account: string; subject: string; org?: string },
       task: string,

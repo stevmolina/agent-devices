@@ -1,8 +1,16 @@
 # Watch a session and take control
 
-Use the CLI from the same revision as the coordinator. Use only a dedicated test desktop or phone with isolated data. A viewer can see the entire display and can record what it sees. Do not use a personal desktop, signed-in accounts, passwords or notifications.
+## Linux QA in Studio
+
+In the signed-in dashboard, open **Watch live** on an active Linux QA run. The profiles are browser sessions on Linux. Taking control requires editing access, and one tab can control a profile at a time. Select **Take control** to pause the automated sequence for that profile. Use single taps in the visible page and select **Resume agent** to return control. The other profiles can continue in parallel.
+
+The controlling tab renews its hold every eight seconds. After 30 seconds without renewal, the sequence resumes automatically. Leaving the view requests release immediately. A dropped connection falls back to the timeout. A tap uses the current frame dimensions. The run's time limit still applies while a profile is paused.
+
+Live frames use the private Studio session. When the run ends, use its saved replay. See [viewer access](viewer.md#linux-qa-in-studio).
 
 ## Existing Limrun sessions
+
+Use the CLI from the same revision as the coordinator. Use only a dedicated test desktop or phone with isolated data. A viewer can see the entire display and can record what it sees. Do not use a personal desktop, signed-in accounts, passwords or notifications.
 
 Set up the [authenticated service](deploy.md) and [Limrun adapter](limrun.md). Use a ready macOS VM with a display or Android phone/tablet emulator with screen access. The Xcode sandbox has no interactive desktop. This feature never books a machine to view it. Shared spending rules still block unpriced full Mac bookings.
 

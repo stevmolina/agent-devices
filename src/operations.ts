@@ -138,7 +138,7 @@ export class Operations {
     const l = current(t, q.lease);
     const p = this.boundProvider(t, l);
     requireThat(
-      ["macos", "android"].includes(l.target.os) &&
+      ["macos", "android", "ios", "linux", "windows"].includes(l.target.os) &&
         l.target.capabilities.includes("screen"),
       "NO_SCREEN",
     );
@@ -344,7 +344,11 @@ export class Operations {
         return this.release(t, l);
       }
       const l = current(t, args.lease);
-      requireThat(!l.humanPaused, "HUMAN_CONTROL");
+      requireThat(
+        !l.humanPaused ||
+          (studioView && "action" in args && args.action.type === "screen"),
+        "HUMAN_CONTROL",
+      );
       if (member)
         requireThat(
           !l.privateOwner && !this.boundProvider(t, l).privateOwner,

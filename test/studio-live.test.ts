@@ -70,7 +70,16 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
   const idleSince = store.get("alice", task).leases[0].lastActivityAt;
   assert.equal((await alice({ ...pair, op: "screen" })).status, 200);
   assert.equal(store.get("alice", task).leases[0].lastActivityAt, idleSince);
-  assert.equal((await alice({ ...pair, op: "tap", x: 0, y: 0 })).status, 200);
+  const tab = randomUUID();
+  const tap = { ...pair, op: "tap", tab, x: 0, y: 0 };
+  assert.equal((await alice(tap)).status, 409);
+  assert.ok((await alice({ ...pair, op: "take", tab })).ok);
+  assert.equal((await alice({ ...tap, tab: randomUUID() })).status, 409);
+  assert.ok((await alice({ ...pair, op: "beat", tab })).ok);
+  assert.equal(store.get("alice", task).leases[0].humanPaused, true);
+  assert.ok((await alice(tap)).ok);
+  assert.ok((await alice({ ...pair, op: "resume", tab })).ok);
+  assert.equal((await alice(tap)).status, 409);
   assert.equal(stats.taps, 1);
   const locked = store.get("alice", task);
   locked.leases[0].humanPaused = true;
@@ -164,9 +173,9 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   assert.equal(stats.acquired, 0);
   await click("Confirm launch");
 
-  await page.getByText("Click the screen to tap.").waitFor();
+  await page.getByText("Periodic snapshots · Watch only").waitFor();
   await page.reload();
-  await page.getByText("Click the screen to tap.").waitFor();
+  await page.getByText("Periodic snapshots · Watch only").waitFor();
   await click("Record");
   await page.getByText("Save recording").waitFor();
   await click("Stop and release");
@@ -236,7 +245,7 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   assert.equal(stats.acquired, 0);
   await click("Confirm launch");
 
-  await page.getByText("Click the screen to tap.").waitFor();
+  await page.getByText("Periodic snapshots · Watch only").waitFor();
   await page.locator(".cloudLaunch summary").click();
   await click("Launch Android emulator");
   await click("Confirm launch");

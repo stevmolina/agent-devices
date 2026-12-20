@@ -1,0 +1,13 @@
+[Unit]
+Description=Local Shiply QA worker socket
+
+[Socket]
+ListenStream=/run/shiply-qa/job.sock
+Accept=yes
+SocketUser=1000
+SocketMode=0600
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -263,6 +263,7 @@ export interface Session {
   // Missing elements give false, 0 or null. They never throw.
   observe(observation: Observation): Promise<Scalar>;
   screenshot(path: string): Promise<void>;
+  betweenSteps?(holdMs: number): Promise<void>;
   // Always releases resources. Resolves to whether the video was written.
   close(): Promise<{ video: boolean }>;
 }
