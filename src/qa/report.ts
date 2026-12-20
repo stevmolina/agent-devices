@@ -20,6 +20,7 @@ const targetName: Record<Target, string> = {
   "web-chromium": "Chromium",
   "web-firefox": "Firefox",
   "web-webkit": "WebKit",
+  "web-compact": "Chromium compacto (emulación web)",
   "web-pixel": "Chromium con perfil Pixel (navegador)",
   "web-iphone": "WebKit con perfil iPhone (navegador)",
   "android-emulator": "emulador Android",

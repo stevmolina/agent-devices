@@ -8,6 +8,7 @@ export const target = z.enum([
   "web-chromium",
   "web-firefox",
   "web-webkit",
+  "web-compact", // Chromium with a compact phone viewport
   "web-pixel", // Chromium with a phone profile, not an Android device
   "web-iphone", // WebKit with a phone profile, not an iPhone
   "android-emulator",

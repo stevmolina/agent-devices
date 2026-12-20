@@ -113,7 +113,23 @@ function blocked(error: unknown, signal: AbortSignal, what: string) {
 
 export const web: Driver = {
   platform: "web",
-  async open({ app, target, signal, videoPath }) {
+  open: (input) => browserDriver.open(input),
+};
+
+export function localWeb(origin: string, token: string): Driver {
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
+    throw new Blocked("Solo localhost");
+  return {
+    platform: "web",
+    open: (input) => browserDriver.open(input, { origin, token }),
+  };
+}
+
+const browserDriver = {
+  async open(
+    { app, target, signal, videoPath }: Parameters<Driver["open"]>[0],
+    local?: { origin: string; token: string },
+  ): ReturnType<Driver["open"]> {
     const launch = app.launch.web;
     if (!launch || !target.startsWith("web-"))
       throw new Blocked(
@@ -134,7 +150,13 @@ export const web: Driver = {
           : undefined;
     const options = profile
       ? devices[profile]
-      : { viewport: { width: 1280, height: 800 } };
+      : target === "web-compact"
+        ? {
+            viewport: { width: 320, height: 640 },
+            isMobile: true,
+            hasTouch: true,
+          }
+        : { viewport: { width: 1280, height: 800 } };
     const locale = "en-US",
       viewport = options.viewport;
     const browser = await engine.launch().catch((e) => {
@@ -150,11 +172,12 @@ export const web: Driver = {
         await context?.close();
         if (!video) return { video: false };
         await video.saveAs(videoPath);
+        if (local) await browser.close();
         return { video: await playable(videoPath) };
       } catch {
         return { video: false };
       } finally {
-        await browser.close().catch(() => {});
+        if (browser.isConnected()) await browser.close().catch(() => {});
         if (dir)
           await rm(dir, { recursive: true, force: true }).catch(() => {});
       }
@@ -171,9 +194,23 @@ export const web: Driver = {
       signal.throwIfAborted();
       context = await browser.newContext({
         ...options,
+        ...(local && { serviceWorkers: "block" as const }),
         locale,
         recordVideo: { dir, size: viewport },
       });
+      if (local) {
+        await context.route("**/*", (route) =>
+          new URL(route.request().url()).origin === local.origin
+            ? route.continue({
+                headers: {
+                  ...route.request().headers(),
+                  "x-shiply-test": local.token,
+                },
+              })
+            : route.abort(),
+        );
+        await context.routeWebSocket("**/*", (socket) => socket.close());
+      }
       context.setDefaultTimeout(5000);
       const page = await context.newPage();
       const videoStartedAt = Date.now();
@@ -188,8 +225,11 @@ export const web: Driver = {
           platform: "web",
           os: process.platform + " " + release(),
           engine: engine.name() + " " + browser.version(),
-          device: profile ?? "Desktop",
-          kind: profile ? "browser-emulation" : "browser",
+          device: profile ?? (target === "web-compact" ? "Compact" : "Desktop"),
+          kind:
+            profile || target === "web-compact"
+              ? "browser-emulation"
+              : "browser",
           viewport,
           locale,
         },

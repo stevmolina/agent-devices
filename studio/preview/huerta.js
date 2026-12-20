@@ -1,5 +1,6 @@
 const display = {
   "web-iphone": "iPhone · WebKit profile",
+  "web-compact": "Compact · Chromium profile",
   "web-pixel": "Pixel · Chromium profile",
   "android-emulator": "Android emulator",
   "ios-simulator": "iOS simulator",
@@ -16,6 +17,7 @@ const desktops = {
 };
 const frameClass = {
   "web-iphone": "phone iphone",
+  "web-compact": "phone pixel",
   "web-pixel": "phone pixel",
   "android-emulator": "phone pixel native",
   "ios-simulator": "phone iphone native",
