@@ -66,8 +66,10 @@ export function studioBeta(
   });
   async function finish(id: string, input: Change) {
     const start = Date.now();
+    let stage = "worker execution";
     try {
       const data = result.parse(await run(input, views.start(id)));
+      stage = "result validation";
       const quote = estimate(input);
       if (
         data.status !== "stopped" &&
@@ -80,6 +82,7 @@ export function studioBeta(
           ))
       )
         throw Error();
+      stage = "private storage";
       const media = db.prepare("INSERT INTO qa_media VALUES(?,?,?,?)");
       let index = 0;
       function store(encoded: string, mime: string) {
@@ -114,6 +117,8 @@ export function studioBeta(
         throw e;
       }
     } catch {
+      // No exception text, scope identifiers, frames or run inputs in logs.
+      console.warn("Linux QA failed during " + stage);
       db.prepare("UPDATE qa_beta SET status='error',elapsed=? WHERE id=?").run(
         Date.now() - start,
         id,

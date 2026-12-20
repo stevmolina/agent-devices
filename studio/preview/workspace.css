@@ -1727,6 +1727,9 @@ kbd {
 .viewer-screen.can-tap img {
   cursor: crosshair;
 }
+.viewer-focused .viewer-stage.desktop {
+  height: min(58dvh, calc(62.5cqw + 10px), 640px);
+}
 .viewer-focused .viewer-stage {
   height: clamp(240px, 58dvh, 640px);
 }

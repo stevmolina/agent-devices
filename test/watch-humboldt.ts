@@ -41,11 +41,13 @@ test(
     await page.waitForURL(/dashboard\?run=[a-f0-9-]+#live/);
     const images = page.locator(".viewer-screen img");
     await images.nth(1).waitFor({ timeout: 60000 });
+    await page.waitForTimeout(2050);
     await shot("wall");
     await button("Focus Chromium").click();
     await button("Take control").click();
     await button("Resume agent").waitFor();
     await shot("control");
+    await page.waitForTimeout(1800);
     const held = page.locator(".can-tap img");
     const done = page.waitForResponse(
       (r) =>
@@ -57,7 +59,11 @@ test(
     await button("Take control").waitFor();
     await button("← All profiles").click();
     const videos = page.locator(".viewer-screen video");
-    await videos.nth(5).waitFor({ timeout: 300000 });
+    await page
+      .getByText(/Worker failed|Linux passed|Stopped on Linux/)
+      .first()
+      .waitFor({ timeout: 300000 });
+    await videos.nth(5).waitFor({ timeout: 8000 });
     assert.equal(
       await page.getByText("11/11 checks · Passed", { exact: true }).count(),
       6,
@@ -76,6 +82,13 @@ test(
           .currentTime > 1.5,
     );
     await shot("replay");
+    await page.waitForTimeout(2200);
+    await button("← All profiles").click();
+    await button("Focus Pixel profile").click();
+    await clip.evaluate(async (v: HTMLVideoElement) => {
+      v.muted = true;
+      await v.play();
+    });
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(
       await page.evaluate(
@@ -83,6 +96,8 @@ test(
       ),
       true,
     );
+    await page.locator(".viewer-card:visible").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1400);
     await shot("mobile");
     await page.close();
     console.log("recording", await page.video()!.path());
