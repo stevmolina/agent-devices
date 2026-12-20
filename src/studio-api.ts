@@ -1,3 +1,4 @@
+import { studioBeta } from "./studio-beta.js";
 import { studioAssets, studioRoot } from "./studio-web.js";
 import { huertaFeed } from "./huerta.js";
 import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
@@ -24,6 +25,7 @@ export function studioApi(
   auth: AuthKit,
   store?: Store,
   huerta?: { root: string; subject: string; org: string },
+  runner?: Parameters<typeof studioBeta>[2],
 ) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
@@ -156,6 +158,7 @@ export function studioApi(
     res.locals.token = token;
     next();
   });
+  router.use("/beta", studioBeta(db, auth.client, runner));
   // Only the local auth server can opt in. Never grant a whole org access.
   const permitted = (identity: Identity) =>
     !secure &&

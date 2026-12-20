@@ -1,0 +1,15 @@
+# Build only with the explicit context in scripts/build-qa.sh.
+FROM node:24-bookworm-slim AS node
+FROM mcr.microsoft.com/playwright:v1.66.0-noble
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json ./
+COPY src ./src
+COPY node_modules ./node_modules
+COPY scripts/beta-worker.ts ./scripts/
+COPY artifacts/huerta ./artifacts/huerta
+RUN chmod -R a+rX /app
+ENV DEVICES_ZERO_COST=1 HOME=/tmp QA_STEP_PAUSE_MS=950
+USER 10001:10001
+ENTRYPOINT ["timeout","-k","5","315","node","--import","tsx","scripts/beta-worker.ts"]

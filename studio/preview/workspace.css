@@ -1540,3 +1540,57 @@ kbd {
   font-weight: 600;
   padding: 12px 0;
 }
+
+.linuxBeta {
+  overflow-wrap: anywhere;
+}
+.linuxBeta .betaGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 18px;
+}
+.linuxBeta .panel,
+.linuxBeta label,
+.linuxBeta textarea,
+.linuxBeta video {
+  display: block;
+  margin: 14px 0;
+}
+.linuxBeta .quote {
+  border-left: 3px solid #609b81;
+  padding: 4px 14px;
+  margin: 18px 0;
+}
+.linuxBeta textarea,
+.linuxBeta video {
+  width: 100%;
+  border-radius: 8px;
+}
+.linuxBeta textarea {
+  font: 14px monospace;
+  padding: 10px;
+  background: transparent;
+  color: inherit;
+}
+.linuxBeta video {
+  height: 240px;
+  background: #14181a;
+}
+.linuxBeta summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.linuxBeta a {
+  text-decoration: underline;
+  line-height: 2;
+  margin-right: 6px;
+}
+.linuxBeta button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.linuxBeta input[type="checkbox"] {
+  width: auto;
+  vertical-align: middle;
+  margin: 0 6px 0 0;
+}
