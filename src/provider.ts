@@ -170,6 +170,7 @@ export class Registry {
   constructor(
     providers: Provider[],
     private routes: Record<string, string> = {},
+    readonly bookingsDisabled = false,
   ) {
     for (const p of providers) {
       requireThat(!this.entries.has(p.id), "DUPLICATE_PROVIDER");

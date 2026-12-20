@@ -588,6 +588,7 @@ export class Operations {
       }
     } else request = input;
     const registry = this.registry(t.owner);
+    requireThat(!registry.bookingsDisabled, "BOOKINGS_DISABLED");
     const allocation = randomUUID();
     const options = {
       owner: member ? undefined : t.owner,

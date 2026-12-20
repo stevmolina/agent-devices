@@ -33,7 +33,14 @@ export class Budget {
   constructor(
     file: string,
     private now: () => number = Date.now,
+    private dailyLimitCents = 1000,
   ) {
+    requireThat(
+      Number.isSafeInteger(dailyLimitCents) &&
+        dailyLimitCents >= 0 &&
+        dailyLimitCents <= 1000,
+      "INVALID_DAILY_LIMIT",
+    );
     requireThat(file && file !== ":memory:", "INVALID_BUDGET_FILE");
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const fd = openSync(
@@ -121,7 +128,12 @@ export class Budget {
       currency: "USD",
       basis: "estimated reservations",
       timezone: "UTC",
-      daily: periodStatus(day, 1000, Number(row.daily), Boolean(row.dayDenied)),
+      daily: periodStatus(
+        day,
+        this.dailyLimitCents,
+        Number(row.daily),
+        Boolean(row.dayDenied),
+      ),
       monthly: periodStatus(
         month,
         5000,

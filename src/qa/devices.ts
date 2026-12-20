@@ -1,3 +1,4 @@
+import { zeroCost } from "../config.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Command, Inputs } from "../schema.js";
@@ -65,6 +66,7 @@ export async function bookIphone(
   needsInstall: boolean,
   signal: AbortSignal,
 ) {
+  if (zeroCost(process.env)) throw new Blocked("BOOKINGS_DISABLED");
   const call = service();
   const target = {
     os: "ios",

@@ -1,3 +1,4 @@
+import { zeroCost } from "./config.js";
 import { z } from "zod";
 import type { Budget } from "./budget.js";
 import { Registry, requireThat, type Provider } from "./provider.js";
@@ -22,6 +23,7 @@ export function catalogs(
       .min(30)
       .max(900)
       .parse(env.DEVICES_IDLE_SECONDS ?? "180") * 1000;
+  const blocked = zeroCost(env);
   const configured = providers.map((provider) => {
     if (provider.id === "private") {
       requireThat(
@@ -32,6 +34,14 @@ export function catalogs(
       );
       provider = { ...provider, privateOwner: env.DEVICES_OWNER };
     }
+    // Keep quotes and release available. Never call even preflight on the real adapter.
+    if (blocked)
+      provider = {
+        ...provider,
+        async acquire(): Promise<never> {
+          requireThat(false, "BOOKINGS_DISABLED");
+        },
+      };
     const priced = withRouting(provider, rates);
     return budget ? metered(priced, budget) : priced;
   });
@@ -53,7 +63,7 @@ export function catalogs(
       },
     }));
   return {
-    registry: new Registry(configured, routes),
+    registry: new Registry(configured, routes, blocked),
     publicCatalog: new Registry(publicProviders, routes),
     idleTimeoutMs,
   };

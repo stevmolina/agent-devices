@@ -2,6 +2,15 @@ import { z } from "zod";
 import { isAbsolute } from "node:path";
 import { requireThat } from "./provider.js";
 
+export function zeroCost(env: NodeJS.ProcessEnv) {
+  const setting = env.DEVICES_ZERO_COST;
+  requireThat(
+    setting === undefined || setting === "0" || setting === "1",
+    "DEVICES_ZERO_COST must be 0 or 1",
+  );
+  return setting === "1";
+}
+
 function originURL(value: string | undefined) {
   const url = value && URL.parse(value);
   return url && url.origin === value ? url : undefined;
@@ -126,7 +135,7 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     adminEmails,
     publicAccess,
     dataDir,
-    allowBookings,
+    allowBookings: !zeroCost(env) && allowBookings,
     revision,
   };
 }
