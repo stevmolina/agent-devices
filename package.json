@@ -28,16 +28,17 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@run-cloud/sdk": "^0.84.1",
     "express": "^5.1.0",
     "jose": "^6.2.0",
     "playwright": "1.66.0",
     "zod": "^4.5.0"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
     "@types/express": "^5.0.0",
-    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0",
+    "prettier": "^3.8.0",
     "tsx": "^4.20.0",
-    "prettier": "^3.8.0"
+    "typescript": "^5.9.0"
   }
 }

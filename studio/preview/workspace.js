@@ -1,3 +1,4 @@
+import { linux } from "./linux.js";
 import { sessions } from "./sessions.js?v=humboldt2";
 import {
   connect,
@@ -25,6 +26,7 @@ const pages = {
     "Templates",
     "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   ],
+  linux: ["Linux QA", "M4 3h16v13H4zM8 21h8M12 16v5M8 7l3 3-3 3M13 13h3"],
   qa: ["QA report", "M5 3h14v18H5zM8 9l2 2 5-5M8 16h8"],
   keys: ["API keys", "M9 14a6 6 0 1 1 2 2l-3 3H5v3H2v-4zM16 8h.1"],
   secrets: ["Secrets", "M4 10h16v11H4zM7 10V7a5 5 0 0 1 10 0v3M12 14v3"],
@@ -43,6 +45,7 @@ const pages = {
 };
 if (cloud)
   for (const key of ["keys", "hooks", "secrets", "members"]) delete pages[key];
+if (!cloud) delete pages.linux;
 const icons = {
   expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   desktop: "M3 4h18v13H3zM8 21h8m-4-4v4",
@@ -798,6 +801,11 @@ function usage() {
         })
         .join("") || "<p>No launches recorded.</p>"
     }<button class="outline" id="usageExport">Export activity</button></div>`;
+  if (cloud) {
+    const panel = document.createElement("div");
+    $("body").prepend(panel);
+    stopMonitors = linux(panel, esc, true);
+  }
   $("usageExport").onclick = () =>
     download(
       "usage.json",
@@ -1114,6 +1122,12 @@ function hooks() {
 }
 let huerta;
 const views = {
+  linux() {
+    heading(
+      "Private beta · Linux browsers and web emulation. Native verification pending.",
+    );
+    stopMonitors = linux($("body"), esc);
+  },
   live() {
     heading("", "New sandbox", () => launch());
     const stop = showMonitors({

@@ -41,3 +41,30 @@ pnpm qa:linux '{"user":"demo","retry":"run-YYYYMMDDHHMMSS-xxxxxxxx"}'
 En el proceso servidor, `DEVICES_ZERO_COST=1` prevalece incluso con `DEVICES_ALLOW_BOOKINGS=1`. Rechaza nuevas reservas por HTTP y MCP, en las operaciones internas y al adquirir desde el catálogo. Conserva la lectura y liberación. No apaga recursos existentes. Sin la variable o con valor 0 siguen las reglas anteriores. Una opción inválida impide el inicio. La prueba usa dos adaptadores instrumentados sin red y verifica que ninguno recibió llamadas de adquisición. No se conectó un proveedor real.
 
 El comando local fija ese modo solo en su proceso y nunca crea un catálogo real. Solo acepta opciones estructuradas. El servidor temporal escucha en la interfaz local, exige una clave efímera para acceder a la demo y cierra al finalizar. El navegador restringe las solicitudes al mismo origen y bloquea WebSockets y service workers. No hay un servicio compartido que reciba comandos. La separación está pensada para esta demo de confianza, sin aislamiento del sistema operativo para ejecutar proyectos desconocidos.
+
+## Beta de Studio · 20 de diciembre de 2026
+
+Solo para la demo sintética de Huerta de la revisión fijada arriba. Las rutas de cambios sirven para elegir destinos. La beta no recibe código ni ejecuta proyectos de terceros. Cada ejecución prueba los seis perfiles, guarda evidencia del primer intento por perfil y detiene el plan ante cualquier fallo o evidencia incompleta. La simulación usa dos minutos a dos centavos ficticios por destino. No descuenta un saldo real.
+
+### Prueba en una máquina Linux propia
+
+Prepará Huerta y las dependencias como arriba en un checkout limpio de Linux x64. La construcción necesita acceso a los repositorios de paquetes. Usá un entorno de Docker dedicado al operador, sin entregar el socket del host al servicio público. Ejecutá desde la raíz con un usuario de confianza.
+
+```bash
+bash scripts/build-qa.sh
+DEVICES_ZERO_COST=1 SHIPLY_QA_BETA=1 pnpm exec tsx scripts/studio-fixture.ts
+```
+
+Abrí http://127.0.0.1:8186/try y elegí Linux QA. La identidad local es ficticia. No publiques ese servidor. Para acceso autenticado seguí [Studio](studio-auth.md) con las mismas dos variables en el coordinador y la imagen local disponible. El contenedor de producción habitual carece del cliente de Docker. La operación queda deshabilitada por defecto. Quitá SHIPLY_QA_BETA para bloquear nuevos trabajos. La vista Usage conserva la actividad del proyecto y agrega totales de esta beta para la persona y la organización actual, sin desglosar a sus miembros. Sin organización el total es personal. El tiempo real incluye el arranque y la entrega del resultado. Los minutos estimados y simulados se superponen. No representan la factura de otras sesiones.
+
+1. Probá web/home.ts y luego shared/native/booking.ts con la compilación lista. La estimación debe cambiar de cero a cuatro minutos. Revisala antes de iniciar.
+2. El servidor usa la sesión de Studio y los permisos vigentes. Admite un trabajo por equipo a la vez y dos globales. En 24 horas admite diez por equipo y cincuenta en total por base. Solo pasa nombres y la disponibilidad de la compilación por entrada estándar.
+3. Cada trabajo usa un contenedor nuevo, sin red externa, volúmenes del host ni credenciales. Corre con usuario sin privilegios, sistema de archivos de solo lectura, espacio temporal en memoria, dos CPU, 2 GiB de RAM y hasta 384 procesos. El motor tiene cinco minutos y el supervisor interno termina incluso si desaparece el coordinador. Docker borra el contenedor. Los trabajos sin respuesta aparecen interrumpidos a los seis minutos al consultar o iniciar otro.
+4. Abrí el video y las capturas del resultado. La evidencia es privada por persona y organización durante 24 horas. Los datos de ejecución duran 30 días. La limpieza física de filas vencidas se hace al listar o iniciar. Protegé la base SQLite y sus copias como datos privados. Para repetir, recuperá la configuración, verificá la revisión de Huerta y volvé a iniciar.
+5. Probá permisos, errores y consumo con `pnpm exec tsx --test test/studio-beta.test.ts test/run-cloud.test.ts`.
+
+### Run Cloud
+
+El [adaptador](../src/qa/run-cloud.ts) usa el [SDK oficial](https://docs.run.cloud/agents/simulators). Comprueba identidad, organización, saldo y uso. Solicita un máximo de dos minutos, inactividad de 60 segundos y una clave estable por solicitud. Abre la web del proveedor, captura la pantalla, pulsa Inicio, captura de nuevo y solicita y verifica el cierre incluso ante un error de control. Si se pierde la respuesta de creación hay que conciliar la solicitud con el proveedor antes de reintentar. El [uso registrado](https://docs.run.cloud/billing/access-control) puede actualizarse con demora.
+
+El catálogo de producción y la beta no habilitan este adaptador. La prueba intercepta el transporte del SDK y no tiene credenciales. Para una integración futura falta una autorización del servidor que garantice crédito gratuito, ausencia de cargos, duración máxima y reserva atómica del cupo acumulado. El saldo informado por sí solo no alcanza. La demo de Linux no demuestra que funcionen el simulador de iOS o el emulador de Android.

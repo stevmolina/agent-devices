@@ -15,6 +15,7 @@ export async function fixture(
   port = 0,
   frames: Buffer[] = [],
   huerta?: Parameters<typeof studioApi>[4],
+  runner?: Parameters<typeof studioApi>[5],
 ) {
   const dir = mkdtempSync(join(tmpdir(), "studio-test-"));
   const store = new Store(dir);
@@ -103,6 +104,7 @@ export async function fixture(
     },
     store,
     huerta,
+    runner,
   );
   const api = http(ops, {
     studio,

@@ -131,3 +131,21 @@ export async function savedFrame(id) {
   if (!response.ok) throw Error("Saved screen unavailable");
   return createImageBitmap(await response.blob());
 }
+
+export async function beta(path, input) {
+  const response = await fetch(endpoint + "beta/" + path, {
+    method: input ? "POST" : "GET",
+    headers: { "X-Studio": binding, "Content-Type": "application/json" },
+    body: input ? JSON.stringify(input) : undefined,
+    cache: "no-store",
+  });
+  if (!response.ok)
+    throw Error(
+      response.status === 429
+        ? "Capacity reached. Check recent runs before retrying."
+        : response.status === 400
+          ? "Enter relative file names, one per line."
+          : "Linux QA unavailable. Reload to check your access.",
+    );
+  return response.json();
+}
