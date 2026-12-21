@@ -383,6 +383,7 @@ function draw() {
   }
   $("qa").hidden = route !== "qa";
   section.hidden = route === "qa";
+  document.body.classList.toggle("compare", cloud && route === "live");
   section.dataset.page = route;
   section.innerHTML = "";
   if (route !== "qa") views[route]();
