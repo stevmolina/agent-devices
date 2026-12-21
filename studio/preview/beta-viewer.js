@@ -4,10 +4,10 @@ const dashboard = "/studio-api/ui/dashboard";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const profiles = {
   "web-chromium": ["Chromium", "Desktop", "desktop"],
-  "web-firefox": ["Firefox", "Desktop", "desktop"],
-  "web-webkit": ["WebKit", "Desktop", "desktop"],
   "web-pixel": ["Pixel profile", "Chromium", "mobile"],
   "web-iphone": ["iPhone profile", "WebKit", "mobile"],
+  "web-firefox": ["Firefox", "Desktop", "desktop"],
+  "web-webkit": ["WebKit", "Desktop", "desktop"],
   "web-compact": ["Compact profile", "Chromium", "mobile"],
 };
 const labels = {
@@ -78,6 +78,11 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
     <div class="viewer-history"></div>
     <div class="viewer-workspace" hidden>
       <div class="viewer-bar"><button type="button" class="outline viewer-back" hidden>← All profiles</button><span class="viewer-mode"></span><button type="button" class="outline viewer-revoke" hidden>Revoke access</button></div>
+      <div class="viewer-playback" hidden>
+        <button type="button" class="primary">Play all</button>
+        <input type="range" min="0" max="0" step="0.05" value="0" aria-label="Seek all recordings by elapsed time" disabled>
+        <output>0:00</output>
+      </div>
       <div class="viewer-grid"></div>
       <p class="viewer-note">iOS, Android and macOS results in Linux QA are simulations when included in the plan. Native devices are listed separately.</p>
       <p class="viewer-feedback" role="status"></p>
@@ -90,6 +95,65 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
   const back = root.querySelector(".viewer-back");
   const revoke = root.querySelector(".viewer-revoke");
   const feedback = root.querySelector(".viewer-feedback");
+
+  const playback = root.querySelector(".viewer-playback");
+  const play = playback.querySelector("button");
+  const seek = playback.querySelector("input");
+  const elapsed = playback.querySelector("output");
+  const recordings = () => [...grid.querySelectorAll("video")];
+  const clock = (s) =>
+    Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+
+  function updatePlayback() {
+    const clips = recordings();
+    playback.hidden = !!focus || clips.length < 2;
+    for (const clip of clips) {
+      if (clip.controls !== playback.hidden) clip.controls = playback.hidden;
+    }
+    play.textContent = clips.some((v) => !v.paused) ? "Pause all" : "Play all";
+    const duration = Math.max(
+      0,
+      ...clips.map((v) => (Number.isFinite(v.duration) ? v.duration : 0)),
+    );
+    const current = Math.max(0, ...clips.map((v) => v.currentTime));
+    seek.disabled =
+      !duration || clips.some((v) => !Number.isFinite(v.duration));
+    seek.max = duration;
+    seek.value = current;
+    elapsed.textContent =
+      clock(current) + (seek.disabled ? "" : " / " + clock(duration));
+  }
+  play.onclick = () => {
+    const clips = recordings();
+    if (clips.some((v) => !v.paused)) {
+      clips.forEach((v) => v.pause());
+      return;
+    }
+    feedback.textContent = "";
+    const start =
+      seek.valueAsNumber >= Number(seek.max) ? 0 : seek.valueAsNumber;
+    for (const clip of clips) {
+      if (start >= clip.duration) continue;
+      clip.currentTime = start;
+      clip.play().catch((error) => {
+        if (clip.isConnected && error.name !== "AbortError")
+          feedback.textContent =
+            "Some recordings could not play. Focus a profile to retry.";
+      });
+    }
+  };
+  seek.oninput = () => {
+    const clips = recordings();
+    const playing = clips.some((clip) => !clip.paused);
+    const time = seek.valueAsNumber;
+    for (const clip of clips) {
+      clip.currentTime = Math.min(clip.duration, time);
+      if (playing && clip.paused && time < clip.duration)
+        clip.play().catch(() => {
+          feedback.textContent = "Focus a profile to retry playback.";
+        });
+    }
+  };
 
   function displayControl(card) {
     const mine = held.has(card.target);
@@ -124,6 +188,7 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
     }
     cards.clear();
     grid.replaceChildren();
+    updatePlayback();
   }
   function control(target, op, extra, signal, keepalive) {
     return betaViewer(activeId + "/control", {
@@ -166,6 +231,7 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
       displayControl(card);
     }
     grid.classList.toggle("viewer-focused", !!focus);
+    updatePlayback();
     back.hidden = !focus;
     if (focus) back.focus({ preventScroll: true });
     else cards.values().next().value?.expand.focus({ preventScroll: true });
@@ -222,6 +288,7 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
     const [name, engine, shape] = profiles[target];
     const element = document.createElement("article");
     element.className = "viewer-card";
+    element.dataset.profile = target;
     element.innerHTML = `
       <div class="viewer-card-head"><div><h3>${name}</h3><p>${engine} · Linux web</p></div>
       <button type="button" class="outline viewer-expand" aria-label="Focus ${name}">Focus</button></div>
@@ -331,9 +398,13 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
     }
     if (!Number.isSafeInteger(profile?.video)) return;
     const video = document.createElement("video");
-    video.controls = true;
+    video.onclick = () => {
+      if (!video.controls) focusOn(card.target);
+    };
     video.playsInline = true;
-    video.preload = "none";
+    video.preload = "metadata";
+    for (const event of ["play", "pause", "durationchange", "timeupdate"])
+      video.addEventListener(event, updatePlayback);
     if (Number.isSafeInteger(profile.shots?.[0]?.item))
       video.poster = base + profile.shots[0].item;
     video.src = base + profile.video;
@@ -416,6 +487,12 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
       }
       displayControl(card);
     }
+    root.querySelector(".viewer-head h2").textContent = "Room booking";
+    root.querySelector(".viewer-description").textContent =
+      "Huerta Humboldt · " +
+      cards.size +
+      (cards.size === 1 ? " Linux web profile" : " Linux web profiles");
+    updatePlayback();
     live = running;
     await Promise.all(requests);
   }
