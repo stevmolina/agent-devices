@@ -1849,13 +1849,14 @@ body.compare {
   box-sizing: content-box;
   display: grid;
   place-items: center;
-  background: #141416;
-  color: white;
+  background: #fff;
+  color: #55565a;
   overflow: hidden;
-  border: clamp(4px, 0.55cqw, 8px) solid #101012;
+  border: clamp(3px, 0.36cqw, 6px) solid #101012;
   box-shadow:
-    0 0 0 1px #bbb,
-    0 0 0 2px #707074,
+    0 0 0 1px #cacace,
+    0 0 0 2px #77787d,
+    0 2px 3px 1px #0002,
     0 10px 12px -7px #0004;
 }
 .viewer-screen span {
@@ -1863,6 +1864,9 @@ body.compare {
   font-size: 12px;
 }
 .viewer-screen :is(img, video) {
+  background: white;
+  margin: 0;
+  border-radius: 0;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1887,24 +1891,64 @@ body.compare {
   aspect-ratio: 390 / 844;
   border-radius: 17% / 8%;
 }
-.mobile .viewer-screen:after {
+/* Keep camera hardware outside the image's hit area and replay controls. */
+.mobile .viewer-screen :is(img, video) {
+  top: 6%;
+  height: 89%;
+}
+.mobile .viewer-screen::before,
+.mobile .viewer-screen::after,
+.desktop .viewer-screen::after {
   content: "";
   position: absolute;
   pointer-events: none;
-  top: 1%;
-  width: 4%;
-  aspect-ratio: 1;
-  border-radius: 99px;
-  background: #101012;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #08080a;
 }
-.viewer-card[data-profile="web-iphone"] .viewer-screen:after {
-  width: 26%;
-  aspect-ratio: 4;
+.mobile .viewer-screen::before {
+  width: 34%;
+  height: 0.8%;
+  bottom: 1.5%;
+}
+.mobile .viewer-screen::after {
+  top: 1.65%;
+  width: 5.5%;
+  aspect-ratio: 1;
+  background: radial-gradient(circle, #354264 5%, #141522 25%, #000 48%);
+}
+.viewer-card[data-profile="web-iphone"] .viewer-screen::after {
+  top: 1%;
+  width: 31%;
+  aspect-ratio: 3.8;
+  background: radial-gradient(
+    circle at 85% 50%,
+    #303955 1%,
+    #10121e 6%,
+    #030305 10%
+  );
+}
+.desktop .viewer-screen :is(img, video) {
+  top: 4.5%;
+  height: 95.5%;
+}
+.desktop .viewer-screen::after {
+  top: 0;
+  width: 14%;
+  height: 4.1%;
+  border-radius: 0 0 9% 9% / 0 0 50% 50%;
+  background: radial-gradient(
+    circle at 50% 40%,
+    #394468 1%,
+    #1c2030 3%,
+    #101012 6%
+  );
 }
 .desktop .viewer-screen {
   width: 85%;
-  aspect-ratio: 8 / 5;
-  border-bottom-width: clamp(9px, 1.35cqw, 20px);
+  aspect-ratio: 1.528;
+  border-bottom-width: clamp(6px, 0.9cqw, 15px);
   border-radius: 3% 3% 1% 1% / 5% 5% 1% 1%;
   margin-bottom: 2%;
 }
