@@ -63,14 +63,28 @@ export function history(body, { ask, esc, toast }) {
         caption.innerHTML = `${esc(f.name)}<span>${esc(when(f.created))}</span>`;
         figure.append(picture, caption);
         screens.set(f.id, figure);
-        flow.lastScreen(f).then(
-          (canvas) => {
-            canvas.setAttribute("role", "img");
-            canvas.setAttribute("aria-label", "Last screen of " + f.name);
-            picture.append(canvas);
-          },
-          () => (picture.textContent = "Saved screen unavailable."),
-        );
+        const load = () =>
+          flow.lastScreen(f).then(
+            (canvas) => {
+              canvas.setAttribute("role", "img");
+              canvas.setAttribute("aria-label", "Last screen of " + f.name);
+              picture.replaceChildren(canvas);
+            },
+            () => {
+              picture.innerHTML =
+                '<p>Saved screen unavailable.</p><button type="button" class="link">Try again</button>';
+              const retry = picture.querySelector("button");
+              retry.setAttribute(
+                "aria-label",
+                "Try again to load the last screen of " + f.name,
+              );
+              retry.onclick = () => {
+                retry.disabled = true;
+                load();
+              };
+            },
+          );
+        load();
       }
       grid.append(screens.get(f.id));
     }

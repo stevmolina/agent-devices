@@ -437,8 +437,12 @@ export function devices(body, { ask, esc, toast, task }) {
       control.textContent = mine ? "Give back control" : "Take control";
       type.hidden = !(mine && screen.canType);
       record.hidden = !(current.canRecord || screen?.canCapture);
-      record.textContent =
-        current.recording || screen?.capturing ? "Save recording" : "Record";
+      record.textContent = screen?.saving
+        ? "Saving…"
+        : current.recording || screen?.capturing
+          ? "Save recording"
+          : "Record";
+      record.disabled = !!screen?.saving;
     }
     control.onclick = () => screen.toggleControl();
     record.onclick = () =>
@@ -584,6 +588,8 @@ export function devices(body, { ask, esc, toast, task }) {
       phase = state.phase;
       if (state.phase === "error") {
         opened = false;
+        // A price that arrives late must not put Start on this screen.
+        asked++;
         draw();
         return;
       }

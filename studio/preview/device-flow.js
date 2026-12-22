@@ -139,6 +139,7 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
         !!window.MediaRecorder &&
         !!canvas.captureStream,
       capturing: false,
+      saving: false,
       onchange: undefined,
       // True while this tab holds control, even if a frame fails.
       get mine() {
@@ -171,7 +172,12 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
     }
     // Works on providers without their own recording.
     function toggleCapture() {
-      if (recorder) return recorder.stop();
+      if (recorder) {
+        if (recorder.state !== "recording") return;
+        screen.saving = true;
+        recorder.stop();
+        return screen.onchange?.(screen);
+      }
       const stream = canvas.captureStream(15);
       recorder = new MediaRecorder(stream);
       const chunks = [];
@@ -189,6 +195,7 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
         } finally {
           recorder = undefined;
           screen.capturing = false;
+          screen.saving = false;
           screen.onchange?.(screen);
         }
       };

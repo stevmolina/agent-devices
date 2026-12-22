@@ -188,7 +188,7 @@ h1:focus-visible {
   transition: background var(--ease);
 }
 .primary:hover {
-  background: #0077ed;
+  background: #0066cc;
   text-decoration: none;
 }
 .primary:active {
@@ -1440,6 +1440,7 @@ dt {
 #content {
   display: grid;
   gap: 14px;
+  overflow-wrap: anywhere;
 }
 #content li {
   display: list-item;
