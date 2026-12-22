@@ -40,14 +40,18 @@ pnpm devices device_release '{"task":"TASK","lease":"LEASE"}'
 
 Always release and check for `released`.
 
-| Action | Notes |
-| --- | --- |
-| `exec` | Shell command in `~/shiply`. Stops after 3 minutes. |
-| `upload`, `download` | Path is absolute or relative to `~/shiply`. |
-| `write`, `read` | Small text files in `~/shiply`. |
-| `screen`, `tap`, `drag`, `scroll`, `type`, `press-key` | Coordinates are screenshot pixels. |
-| `launch`, `open-url` | Open an app or a link. |
-| `record` | Start, then stop to get an MP4. |
+| Action                                                 | Notes                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------- |
+| `exec`                                                 | Shell command in `~/shiply`. Stops after 3 minutes.     |
+| `upload`, `download`                                   | Path is absolute or relative to `~/shiply`.             |
+| `write`, `read`                                        | Small text files in `~/shiply`.                         |
+| `screen`, `tap`, `drag`, `scroll`, `type`, `press-key` | The screenshot is 1280x800. Coordinates are its pixels. |
+| `launch`, `open-url`                                   | Open an app or a link.                                  |
+| `record`                                               | Start, then stop to get an MP4.                         |
+
+Over MCP, `screen` returns a picture. REST and the CLI return base64 in JSON.
+
+One device runs one action at a time. The Studio live view also takes screenshots. On `BUSY`, wait a few seconds and send the same action again. Do not release.
 
 Run long builds in the background and poll the log.
 
@@ -82,6 +86,8 @@ Release your Macs before you cancel a key. Shiply cannot delete a Mac with a can
 - A command stops after 3 minutes. Output keeps the last 256 KB.
 - Upload takes 135 KB per call. Send larger files in pieces with `"append":true`.
 - Download takes files up to 32 MiB.
+- One transfer has 3 minutes. A 5 MB download can take 30 seconds on a slow link.
+- On `TRANSFER_TIMEOUT`, split the file on the Mac with `split -b 4m file part-` and download the parts.
 - There is no real notch, battery or microphone. The Mac starts with no logins.
 
 ## For the server operator

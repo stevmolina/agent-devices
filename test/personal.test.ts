@@ -12,6 +12,7 @@ import { verifyWith } from "../src/auth.js";
 import { Budget } from "../src/budget.js";
 import { catalogs } from "../src/catalog.js";
 import { Connections } from "../src/connections.js";
+import { guidance } from "../src/access.js";
 import { http } from "../src/http.js";
 import { offline } from "../src/offline.js";
 import { Operations } from "../src/operations.js";
@@ -991,4 +992,156 @@ test("hasPersonal says whether a registry holds an own provider", () => {
     new Registry([sharedMac(), personalProvider()]).hasPersonal,
     true,
   );
+});
+
+test("the next step books an own Mac, or says how to get one", async (t) => {
+  const w = await world(t, { allowBookings: false });
+  const plan = (who: string) =>
+    w.ok(who, "device_plan", { ...mac, capabilities: ["exec"], minutes: 15 });
+  assert.match((await plan("erin")).nextStep, /Connect your own Namespace/);
+  assert.match((await plan("carol")).nextStep, /Connect your own Namespace/);
+  const linux = await w.ok("erin", "device_plan", {
+    os: "linux",
+    kind: "vm",
+    capabilities: ["files"],
+  });
+  assert.match(linux.nextStep, /Contact the operator/);
+  await w.connect("alice", KEY);
+  const own = await plan("alice");
+  assert.equal(own.selected.provider, "namespace");
+  assert.match(own.nextStep, /task_create.*device_acquire.*maxCents/);
+  // The Mac is deleted at the booked time, so idle time costs nothing.
+  const idle = await w.ok("alice", "device_plan", {
+    ...mac,
+    capabilities: ["exec"],
+    minutes: 15,
+    idleSeconds: 600,
+  });
+  assert.equal(idle.selected.estimatedCents, 96);
+  assert.equal(own.selected.estimatedCents, 96);
+});
+
+test("an own Mac screenshot is a picture over MCP and base64 over REST", async (t) => {
+  const w = await world(t);
+  await w.connect("alice", KEY);
+  const own = await w.bookMac("alice", "shot");
+  const args = { ...pair(own), action: { type: "screen" } };
+  const rest = await w.ok("alice", "device_act", args);
+  assert.match(rest.base64, /^iVBORw0KGgo/);
+  const mcp = await w.rpc("alice", "device_act", args);
+  assert.deepEqual(mcp.content[0], {
+    type: "image",
+    data: rest.base64,
+    mimeType: "image/png",
+  });
+  assert.match(mcp.content[1].text, /1280x800.*pixels of this image/);
+  assert.deepEqual(mcp.structuredContent, { width: 1280, height: 800 });
+  assert.equal(JSON.stringify(mcp).split(rest.base64).length, 2);
+  // Other results and shared devices stay as they were.
+  const ran = await w.rpc("alice", "device_act", {
+    ...pair(own),
+    action: exec("echo hi"),
+  });
+  assert.equal(ran.content[0].type, "text");
+});
+
+test("busy and slow transfers say what to do without releasing", () => {
+  const caller = { subject: "s", account: "s", role: "member" } as const;
+  const step = (error: string) => guidance(caller, false, {}, error).nextStep;
+  assert.match(step("BUSY"), /same action again\. Do not release/);
+  assert.match(step("TRANSFER_TIMEOUT"), /split -b 4m.*download the parts/);
+});
+
+// A booking whose create timed out, with nothing to find yet.
+async function uncertain(w: World) {
+  await w.connect("alice", KEY);
+  const box = w.account(KEY);
+  box.createError = () => connectError(14);
+  const { task } = await w.ok("alice", "task_create", { key: "u", goal: "u" });
+  const want = { ...mac, capabilities: ["exec"], minutes: 1, task };
+  const plan = await w.ok("alice", "device_plan", want);
+  await w.refused(
+    "alice",
+    "device_acquire",
+    { ...want, key: "u1", quoteId: plan.selected.quoteId, maxCents: 99 },
+    "UNKNOWN_ALLOCATION",
+  );
+  box.createError = undefined;
+  const lease = () => w.db.get(w.subject("alice"), task).leases[0];
+  const age = (ms: number) => {
+    const stored = w.db.get(w.subject("alice"), task);
+    stored.leases[0].until = Date.now() - ms;
+    w.db.save(stored);
+  };
+  return { box, task, lease, age };
+}
+
+test("a Mac that appears late after a timed out create is still deleted", async (t) => {
+  const w = await world(t);
+  const { box, task, lease, age } = await uncertain(w);
+  age(2 * 60_000);
+  await w.ops.sweep();
+  assert.equal(lease().state, "cleanup");
+  await w.ok("alice", "device_release", { task, lease: lease().id });
+  await box.create({
+    name: "late",
+    label: digest(lease().allocation).slice(0, 32),
+  });
+  await w.ops.sweep();
+  assert.equal(box.boxes.size, 0);
+  assert.equal(lease().state, "released");
+});
+
+test("a create that never made a Mac is closed after 30 minutes", async (t) => {
+  const w = await world(t);
+  const { lease, age } = await uncertain(w);
+  age(31 * 60_000);
+  await w.ops.sweep();
+  assert.equal(lease().state, "unbooked");
+});
+
+test("a lost stored key closes an own lease after 30 minutes and allows reconnecting", async (t) => {
+  const w = await world(t);
+  await w.connect("alice", KEY);
+  await w.connect("bob", KEY_B);
+  const armed = await w.bookMac("alice", "lost");
+  const unready = await w.bookMac("bob", "lost-b");
+  const file = join(w.dir, "connections.sqlite");
+  const changed = new Connections(
+    file,
+    randomBytes(32).toString("base64"),
+    w.db,
+    (key) => w.account(key),
+  );
+  t.after(() => changed.close());
+  const { person } = catalogs([], {});
+  const restarted = new Operations(
+    w.db,
+    (s) => person(changed.provider(s)).registry,
+  );
+  const age = (who: string, task: string, ms: number) => {
+    const stored = w.db.get(w.subject(who), task);
+    stored.leases[0].until = Date.now() - ms;
+    if (who === "bob") delete stored.leases[0].lastActivityAt;
+    w.db.save(stored);
+  };
+  const lease = (who: string, task: string) =>
+    w.db.get(w.subject(who), task).leases[0];
+  age("alice", armed.task, 60_000);
+  age("bob", unready.task, 60_000);
+  await restarted.sweep();
+  assert.equal(lease("alice", armed.task).state, "cleanup");
+  age("alice", armed.task, 31 * 60_000);
+  age("bob", unready.task, 31 * 60_000);
+  await restarted.sweep();
+  assert.equal(lease("alice", armed.task).state, "released");
+  assert.match(
+    lease("alice", armed.task).releaseNote!,
+    /Stored key unavailable.*set to shut itself down/,
+  );
+  assert.match(lease("bob", unready.task).releaseNote!, /Check your devboxes/);
+  assert.doesNotMatch(lease("bob", unready.task).releaseNote!, /shut itself/);
+  changed.disconnect(w.subject("alice"));
+  await changed.connect(w.subject("alice"), KEY_C);
+  assert(changed.connected(w.subject("alice")));
 });

@@ -99,6 +99,8 @@ export function defaultRate(
       incrementSeconds: 60,
       billStartup: true,
       startupSeconds: 60,
+      // The Mac is deleted at the booked time, so idle time adds nothing.
+      billIdle: false,
       source: "Namespace macOS M list price, verified 2026-12-21",
     };
   }

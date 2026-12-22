@@ -35,6 +35,8 @@ type Status = {
   next?: string;
   leases?: Pick<Lease, "state" | "until">[];
   offers?: { reason: string | null }[];
+  selected?: { personal?: boolean } | null;
+  connect?: string;
 };
 export function guidance(
   c: Caller,
@@ -63,6 +65,10 @@ export function guidance(
     ...(c.personal ? { ownMacs: true } : {}),
   };
   const step = (nextStep: string) => ({ access, nextStep });
+  if (status.connect && !status.selected)
+    return step(
+      "Connect your own Namespace account in Studio, Connections, then call device_plan again.",
+    );
   if (!approved)
     return step(
       "Execution requires an explicit grant for your verified account and organization. Ask the operator, then reconnect and call task_status.",
@@ -90,6 +96,14 @@ export function guidance(
   if (error === "COMMAND_TIMEOUT")
     return step(
       "The command ran past 3 minutes. Run it in the background with nohup, write its output to a log file, and poll that log with short commands.",
+    );
+  if (error === "BUSY")
+    return step(
+      "Something else is still using this device: another action, a booking, or a screenshot for the Studio live view. Wait a few seconds and send the same action again. Do not release.",
+    );
+  if (error === "TRANSFER_TIMEOUT")
+    return step(
+      "The transfer ran past 3 minutes. On your Mac, split the file (split -b 4m) and download the parts. Upload in smaller pieces with append.",
     );
   if (error === "COST_CAP_REQUIRED" || error === "MAX_COST_EXCEEDED")
     return step(
@@ -121,6 +135,10 @@ export function guidance(
   if (error && error !== "BOOKINGS_DISABLED" && error !== "BUDGET_UNAVAILABLE")
     return step(
       "Call task_status before retrying. Release any outstanding lease with device_release.",
+    );
+  if (status.selected?.personal)
+    return step(
+      "Book the selected Mac. Call task_create if you have no task, then device_acquire with the same fields, a stable key, the selected quoteId and an approved maxCents of at least reservationCents.",
     );
   const lease = status.leases?.at(-1);
   if (lease && !closed(lease)) {

@@ -27,6 +27,13 @@ const MAX_OUTPUT = 256 * 1024;
 const MAX_FILE = 32 * 1024 * 1024;
 const MAX_VIDEO = 64 * 1024 * 1024;
 const MAX_TEXT = 10_000;
+// What the read action and a checkpoint accept, as in operations.ts.
+const MAX_SOURCE = 80 * 1024;
+// Exit codes, directory names and stat lines.
+const MAX_NOTE = 1024;
+// One ranged read is a chain of 64 KiB round trips, so run several at once.
+const CHUNK = 1024 * 1024;
+const PARALLEL = 8;
 const capabilities: Capability[] = [
   "exec",
   "files",
@@ -41,8 +48,10 @@ export type Box = {
   label?: string;
   launch(argv: string[]): Promise<void>;
   exists(path: string): Promise<boolean>;
-  read(path: string): Promise<Buffer>;
-  write(path: string, data: Buffer): Promise<void>;
+  // Returns at most max + 1 bytes, so the extra one shows the file is over.
+  // ms is for file contents, which can take far longer than other calls.
+  read(path: string, max: number, ms?: number): Promise<Buffer>;
+  write(path: string, data: Buffer, ms?: number): Promise<void>;
   remove(): Promise<void>;
 };
 export type Account = {
@@ -70,7 +79,34 @@ const defaultTiming: Timing = {
 };
 
 const sdkMs = 30_000;
-function wrap(d: Devbox): Box {
+// Never asks for more than max + 1 bytes. A whole-file read would buffer a
+// link to /dev/zero until the server dies.
+async function readUpTo(d: Devbox, path: string, max: number, ms: number) {
+  const limit = max + 1;
+  const deadline = Date.now() + ms;
+  const range = (offset: number) =>
+    d.fs.read(path, {
+      offset,
+      length: Math.min(CHUNK, limit - offset),
+      format: "bytes",
+      timeoutMs: Math.max(1, deadline - Date.now()),
+    });
+  const parts: Uint8Array[] = [];
+  for (let next = 0, wave = 1; next < limit; wave = PARALLEL) {
+    const offsets: number[] = [];
+    for (; offsets.length < wave && next < limit; next += CHUNK)
+      offsets.push(next);
+    for (const [i, part] of (await Promise.all(offsets.map(range))).entries()) {
+      parts.push(part);
+      // A short range is the end of the file.
+      if (part.length < Math.min(CHUNK, limit - offsets[i]))
+        return Buffer.concat(parts);
+    }
+  }
+  return Buffer.concat(parts);
+}
+
+export function wrap(d: Devbox): Box {
   const options = { timeoutMs: sdkMs };
   return {
     id: d.id,
@@ -78,8 +114,9 @@ function wrap(d: Devbox): Box {
     // start() returns once the agent accepted the command, never on exit.
     launch: async (argv) => void (await d.executions.start(argv, options)),
     exists: (path) => d.fs.exists(path, options),
-    read: async (path) => Buffer.from(await d.fs.readFile(path, options)),
-    write: (path, data) => d.fs.writeFile(path, data, options),
+    read: (path, max, ms = sdkMs) => readUpTo(d, path, max, ms),
+    write: (path, data, ms = sdkMs) =>
+      d.fs.writeFile(path, data, { timeoutMs: ms }),
     remove: () => d.delete(options),
   };
 }
@@ -171,6 +208,13 @@ function statusOf(e: unknown): number | undefined {
   )?.statusCode;
 }
 
+// A file that did not arrive in time is not an outage.
+function slow(e: unknown) {
+  return chain(e).some((c) => c.name === "DevboxTimeoutError")
+    ? new Fault("TRANSFER_TIMEOUT")
+    : fail(e);
+}
+
 // The only errors that leave this file. They hold a code and nothing else.
 function fail(e: unknown, creating = false): Fault {
   if (e instanceof Fault) return e;
@@ -217,11 +261,15 @@ const ARM = `nohup sudo -n /bin/sh -c 'sleep "$1"; exec /sbin/shutdown -h now' s
 const APPEND = `mkdir -p -- "$(dirname -- "$2")" && cat -- "$1" >> "$2"; r=$?; rm -f -- "$1"; exit $r`;
 
 // Events are posted from inside the Mac. Clicks sent from outside close
-// menu-bar panels. Coordinates arrive as screenshot pixels.
-const SCALE = `ObjC.import('CoreGraphics');const m=$.CGDisplayCopyDisplayMode($.CGMainDisplayID());const k=$.CGDisplayModeGetPixelWidth(m)/$.CGDisplayModeGetWidth(m);const ev=(t,x,y,b)=>$.CGEventPost(0,$.CGEventCreateMouseEvent(null,t,$.CGPointMake(x/k,y/k),0));`;
-const TAP = `${SCALE}function run(a){const x=Number(a[0]),y=Number(a[1]);for(const t of [5,1,2]){ev(t,x,y);delay(0.05);}}`;
-const DRAG = `${SCALE}function run(a){const [x,y,X,Y,ms]=a.map(Number);const n=Math.max(5,Math.min(100,Math.round(ms/16)));ev(5,x,y);delay(0.05);ev(1,x,y);for(let i=1;i<=n;i++){ev(6,x+(X-x)*i/n,y+(Y-y)*i/n);delay(ms/1000/n);}ev(2,X,Y);}`;
-const SCROLL = `${SCALE}function run(a){const x=Number(a[0]),y=Number(a[1]),dx=Number(a[2]),dy=Number(a[3]);ev(5,x,y);delay(0.05);const n=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/100));for(let i=0;i<n;i++){$.CGEventPost(0,$.CGEventCreateScrollWheelEvent(null,0,2,Math.round(dy/n),Math.round(dx/n)));delay(0.01);}}`;
+// menu-bar panels. Coordinates are display points, which are also the pixels
+// of a screenshot, because it is shrunk to the point size on the Mac.
+const MOUSE = `ObjC.import('CoreGraphics');const ev=(t,x,y,b)=>$.CGEventPost(0,$.CGEventCreateMouseEvent(null,t,$.CGPointMake(x,y),0));`;
+// Height then width, the order sips takes.
+const SIZE = `ObjC.import('CoreGraphics');const m=$.CGDisplayCopyDisplayMode($.CGMainDisplayID());$.CGDisplayModeGetHeight(m)+' '+$.CGDisplayModeGetWidth(m)`;
+const SHOT = `/usr/sbin/screencapture -x -t png "$1" && s=$(/usr/bin/osascript -l JavaScript -e "$2") && /usr/bin/sips -z $s "$1" >/dev/null`;
+const TAP = `${MOUSE}function run(a){const x=Number(a[0]),y=Number(a[1]);for(const t of [5,1,2]){ev(t,x,y);delay(0.05);}}`;
+const DRAG = `${MOUSE}function run(a){const [x,y,X,Y,ms]=a.map(Number);const n=Math.max(5,Math.min(100,Math.round(ms/16)));ev(5,x,y);delay(0.05);ev(1,x,y);for(let i=1;i<=n;i++){ev(6,x+(X-x)*i/n,y+(Y-y)*i/n);delay(ms/1000/n);}ev(2,X,Y);}`;
+const SCROLL = `${MOUSE}function run(a){const x=Number(a[0]),y=Number(a[1]),dx=Number(a[2]),dy=Number(a[3]);ev(5,x,y);delay(0.05);const n=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/100));for(let i=0;i<n;i++){$.CGEventPost(0,$.CGEventCreateScrollWheelEvent(null,0,2,Math.round(dy/n),Math.round(dx/n)));delay(0.01);}}`;
 const TYPE = `ObjC.import('CoreGraphics');function run(argv){for(const ch of Array.from(argv[0])){for(const d of [true,false]){const e=$.CGEventCreateKeyboardEvent(null,ch==="\\n"?36:0,d);if(ch!=="\\n"){const r=Ref('unsigned short');for(let i=0;i<ch.length;i++)r[i]=ch.charCodeAt(i);$.CGEventKeyboardSetUnicodeString(e,ch.length,r);}$.CGEventSetFlags(e,0);$.CGEventPost(0,e);}delay(0.012);}}`;
 const KEY = `ObjC.import('CoreGraphics');function run(a){for(const d of [true,false]){const e=$.CGEventCreateKeyboardEvent(null,Number(a[0]),d);$.CGEventSetFlags(e,Number(a[1]));$.CGEventPost(0,e);delay(0.02);}}`;
 
@@ -370,7 +418,8 @@ export function namespace(
       requireThat(!entry.closed, "MAC_GONE");
       try {
         if (await entry.box.exists(dir + "/code")) {
-          const text = (await entry.box.read(dir + "/code")).toString().trim();
+          const code = await entry.box.read(dir + "/code", MAX_NOTE);
+          const text = code.toString().trim();
           // A half-written file cannot happen: the launcher renames it in.
           requireThat(/^\d{1,3}$/.test(text), "NAMESPACE_UNAVAILABLE");
           return Number(text);
@@ -386,8 +435,23 @@ export function namespace(
     }
   }
 
-  async function text(entry: Entry, path: string) {
-    return (await guard(() => entry.box.read(path))).toString("utf8");
+  async function get(
+    entry: Entry,
+    path: string,
+    max: number,
+    ms = time.commandMs,
+  ) {
+    let data: Buffer;
+    try {
+      data = await entry.box.read(path, max, ms);
+    } catch (e) {
+      throw slow(e);
+    }
+    requireThat(data.length <= max, "FILE_TOO_LARGE");
+    return data;
+  }
+  async function note(entry: Entry, path: string) {
+    return (await get(entry, path, MAX_NOTE, sdkMs)).toString("utf8");
   }
 
   // Runs argv on the Mac and returns its exit code and output directory.
@@ -426,12 +490,16 @@ export function namespace(
     );
     await ok(entry, ["/bin/sh", "-c", TRIM, "sh", dir]);
     const [out, err, cut] = await Promise.all([
-      text(entry, dir + "/out"),
-      text(entry, dir + "/err"),
+      guard(() => entry.box.read(dir + "/out", MAX_OUTPUT)),
+      guard(() => entry.box.read(dir + "/err", MAX_OUTPUT)),
       guard(() => entry.box.exists(dir + "/cut")),
     ]);
+    // Something left running can refill a file after it was trimmed. The
+    // command still finished, so return what fits.
+    const over = out.length > MAX_OUTPUT || err.length > MAX_OUTPUT;
+    const fits = (b: Buffer) => b.subarray(0, MAX_OUTPUT).toString("utf8");
     return {
-      text: out + err + (cut ? "\n[output cut]" : ""),
+      text: fits(out) + fits(err) + (cut || over ? "\n[output cut]" : ""),
       exitCode: code,
     };
   }
@@ -441,10 +509,11 @@ export function namespace(
     // A lost reply is harmless: writing the same bytes again is idempotent.
     for (let attempt = 1; ; attempt++) {
       try {
-        return await entry.box.write(path, data);
+        return await entry.box.write(path, data, time.commandMs);
       } catch (e) {
-        const f = fail(e);
-        if (final(f) || attempt >= 3) throw f;
+        const f = slow(e);
+        if (final(f) || f.message === "TRANSFER_TIMEOUT" || attempt >= 3)
+          throw f;
       }
     }
   }
@@ -457,11 +526,11 @@ export function namespace(
       path,
     ]);
     const stat = /^(\d+) Regular File$/.exec(
-      (await text(entry, dir + "/out")).trim(),
+      (await note(entry, dir + "/out")).trim(),
     );
     requireThat(code === 0 && stat, "FILE_NOT_FOUND");
     requireThat(Number(stat[1]) <= max, "FILE_TOO_LARGE");
-    return { data: await guard(() => entry.box.read(path)) };
+    return { data: await get(entry, path, max) };
   }
 
   async function upload(
@@ -488,8 +557,8 @@ export function namespace(
   async function screen(entry: Entry) {
     const file = `${STATE}/shot-${randomUUID()}.png`;
     try {
-      await ok(entry, ["/usr/sbin/screencapture", "-x", "-t", "png", file]);
-      const data = await guard(() => entry.box.read(file));
+      await ok(entry, ["/bin/sh", "-c", SHOT, "sh", file, SIZE]);
+      const data = await get(entry, file, MAX_FILE);
       requireThat(
         data
           .subarray(0, 8)
@@ -538,7 +607,7 @@ export function namespace(
   ): Promise<Result> {
     if (state === "start") {
       if (await guard(() => entry.box.exists(recording))) {
-        const dir = (await text(entry, recording)).trim();
+        const dir = (await note(entry, recording)).trim();
         requireThat(
           await guard(() => entry.box.exists(dir + "/code")),
           "RECORDING_ACTIVE",
@@ -565,7 +634,7 @@ export function namespace(
       return {};
     }
     requireThat(await guard(() => entry.box.exists(recording)), "NO_RECORDING");
-    const dir = (await text(entry, recording)).trim();
+    const dir = (await note(entry, recording)).trim();
     requireThat(
       dir.startsWith(STATE + "/") &&
         /^[a-f0-9-]{36}$/.test(dir.slice(STATE.length + 1)),
@@ -616,14 +685,9 @@ export function namespace(
       case "write":
         await put(entry, simple(action.path), action.data);
         return {};
-      case "read": {
-        const path = simple(action.path);
-        requireThat(
-          await guard(() => entry.box.exists(path)),
-          "FILE_NOT_FOUND",
-        );
-        return { data: await guard(() => entry.box.read(path)) };
-      }
+      case "read":
+        // Refuses links, pipes and devices, like a download.
+        return download(entry, simple(action.path), MAX_SOURCE);
       case "upload":
         return upload(
           entry,

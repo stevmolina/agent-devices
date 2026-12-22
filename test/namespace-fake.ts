@@ -56,7 +56,8 @@ export class FakeBox implements Box {
   readFail?: (path: string) => unknown;
   removeError?: () => unknown;
   removed = 0;
-  png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+  // A PNG signature and header for a 1280x800 picture.
+  png = Buffer.from("89504e470d0a1a0a0000000d494844520000050000000320", "hex");
   private n = 0;
   constructor(
     readonly id: string,
@@ -71,6 +72,10 @@ export class FakeBox implements Box {
     const [bin, flag, script] = argv;
     if (bin === "/bin/mkdir") return { code: 0 };
     if (bin === "/bin/sh" && flag === "-c") {
+      if (script.includes("screencapture")) {
+        this.files.set(argv[4], this.png);
+        return { code: 0 };
+      }
       if (script.includes("shutdown")) {
         this.armed = Number(argv[4]);
         return { code: this.armCode };
@@ -117,9 +122,7 @@ export class FakeBox implements Box {
         : { code: 1 };
     }
     if (bin === "/usr/sbin/screencapture") {
-      if (argv.includes("-v")) return "hang";
-      this.files.set(argv.at(-1)!, this.png);
-      return { code: 0 };
+      return "hang";
     }
     if (bin === "/bin/rm") {
       for (const f of argv.slice(2)) this.files.delete(f);
@@ -173,12 +176,15 @@ export class FakeBox implements Box {
   async exists(path: string) {
     return this.files.has(path) || this.dirs.has(path);
   }
-  async read(path: string) {
+  // Files that never end, like a link to /dev/zero.
+  endless = new Set<string>();
+  async read(path: string, max: number) {
     const failure = this.readFail?.(path);
     if (failure) throw failure;
+    if (this.endless.has(path)) return Buffer.alloc(max + 1);
     const data = this.files.get(path);
     if (!data) throw new Error("no such file " + KEY);
-    return data;
+    return data.subarray(0, max + 1);
   }
   async write(path: string, data: Buffer) {
     this.files.set(path, Buffer.from(data));
@@ -216,8 +222,8 @@ export class RealBox implements Box {
   async exists(path: string) {
     return existsSync(this.path(path));
   }
-  async read(path: string) {
-    return readFileSync(this.path(path));
+  async read(path: string, max: number) {
+    return readFileSync(this.path(path)).subarray(0, max + 1);
   }
   async write(path: string, data: Buffer) {
     mkdirSync(dirname(this.path(path)), { recursive: true });

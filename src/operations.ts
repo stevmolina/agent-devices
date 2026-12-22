@@ -50,6 +50,13 @@ const viewRequest = z.discriminatedUnion("op", [
   }),
 ]);
 
+// How long past its booking an own Mac is still looked for.
+const unverifiedMs = 30 * 60_000;
+function pngSize(data?: Buffer) {
+  return data && data.length >= 24
+    ? { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
+    : {};
+}
 function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
   return {
@@ -451,6 +458,8 @@ export class Operations {
             text: result.text,
             exitCode: result.exitCode,
             base64: result.data?.toString("base64"),
+            // A tap on their own Mac uses these pixels.
+            ...(own && a.type === "screen" ? pngSize(result.data) : {}),
           };
         });
       }
@@ -528,6 +537,13 @@ export class Operations {
   private ownMac(t: Task, l: Lease) {
     return l.personal === true && this.boundProvider(t, l).personal === true;
   }
+  private hasProvider(t: Task, l: Lease) {
+    try {
+      return !!this.registry(t.owner).get(l.provider);
+    } catch {
+      return false;
+    }
+  }
   // A registry that cannot be built (a revoked grant) has no own Mac either.
   private hasPersonal(owner: string) {
     try {
@@ -551,7 +567,12 @@ export class Operations {
     }
   }
   private async withActivity<R>(t: Task, l: Lease, run: () => Promise<R>) {
-    const result = await run();
+    const result = await run().catch((e) => {
+      // A slow transfer is not idle time. Keep the Mac for the retry in parts.
+      if (e instanceof Fault && e.message === "TRANSFER_TIMEOUT")
+        this.touch(t, l);
+      throw e;
+    });
     this.touch(t, l);
     return result;
   }
@@ -899,24 +920,33 @@ export class Operations {
         !known &&
         !l.remote &&
         p.reconcile &&
-        Date.now() > l.until + 60_000
+        Date.now() > l.until + unverifiedMs
       ) {
-        // Searched the person's account and found nothing, long after the
-        // booking ended: it was never created.
+        // A create that timed out can still make a Mac, one that never armed
+        // its shutdown. So search for long, then take it as never created.
         l.state = "unbooked";
       }
     } catch (e) {
-      // A cancelled key cannot be checked. The Mac shuts itself down at the
-      // end of the booking, so after a wide margin the lease can be closed.
-      if (
-        l.personal &&
-        e instanceof KeyRejected &&
-        Date.now() > l.until + 30 * 60_000
-      ) {
-        l.state = "released";
-        l.releasedAt = Date.now();
-        l.releaseNote =
-          "Key cancelled, so Shiply could not check. The Mac was set to shut itself down.";
+      // A cancelled key or a lost stored key cannot be checked. After a wide
+      // margin close the lease and say so, or it stays stuck for ever.
+      if (l.personal && Date.now() > l.until + unverifiedMs) {
+        const why =
+          e instanceof KeyRejected
+            ? "Key cancelled"
+            : !this.hasProvider(t, l)
+              ? "Stored key unavailable"
+              : undefined;
+        if (why) {
+          l.state = "released";
+          l.releasedAt = Date.now();
+          // Only a lease that reached ready has an armed shutdown.
+          l.releaseNote =
+            why +
+            ", so Shiply could not check. " +
+            (l.lastActivityAt === undefined
+              ? "Check your devboxes on Namespace."
+              : "The Mac was set to shut itself down. Check your devboxes on Namespace.");
+        }
       }
       /* Otherwise keep the reservation until destruction is verified. */
     }

@@ -284,7 +284,10 @@ export function http(
         : {};
     const advice =
       "offers" in result || "revision" in result
-        ? guidance(caller, bookingsDisabled("device_acquire"), result)
+        ? guidance(caller, bookingsDisabled("device_acquire"), {
+            ...result,
+            ...hint,
+          })
         : {};
     return { ...result, ...hint, ...spending(caller), ...advice };
   };
@@ -537,6 +540,24 @@ export function http(
         async (args: unknown) => {
           try {
             const result = await call(res.locals.caller, name, args);
+            // A screenshot of their own Mac goes as a picture an agent can
+            // see, not as base64 text. Only that result carries a size.
+            const { base64, width, height } = result;
+            if (typeof base64 === "string" && typeof width === "number")
+              return {
+                content: [
+                  {
+                    type: "image" as const,
+                    data: base64,
+                    mimeType: "image/png",
+                  },
+                  {
+                    type: "text" as const,
+                    text: `${width}x${height} PNG. tap, drag and scroll coordinates are pixels of this image.`,
+                  },
+                ],
+                structuredContent: { width, height },
+              };
             return {
               content: [
                 { type: "text" as const, text: JSON.stringify(result) },

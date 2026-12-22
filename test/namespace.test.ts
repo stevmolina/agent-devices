@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { namespace } from "../src/namespace.js";
+import { namespace, wrap } from "../src/namespace.js";
 import {
   Fault,
   KeyRejected,
@@ -939,4 +939,148 @@ test("real shell: upload, append and download", { skip: !real }, async (t) => {
     act({ type: "download", path: "/Users/runner/missing" }),
     code("FILE_NOT_FOUND"),
   );
+});
+
+test("the screenshot is shrunk to points, and input uses those points", async (t) => {
+  const { account, provider } = setup(t);
+  const { handle } = await book(provider);
+  await provider.act(handle, { type: "screen" });
+  const shot = account.only.runs.find((r) => r[2]?.includes("screencapture"))!;
+  assert.match(shot[2], /sips -z \$s "\$1"/);
+  assert.match(shot.at(-1)!, /ModeGetHeight\(m\)\+' '\+.*ModeGetWidth\(m\)/);
+  await provider.act(handle, { type: "tap", x: 10, y: 20 });
+  // No pixel ratio anywhere, so a 1x, 2x or 3x display all work.
+  assert.match(account.only.osa.at(-1)![4], /CGPointMake\(x,y\)/);
+  assert.doesNotMatch(account.only.osa.at(-1)![4], /PixelWidth/);
+});
+
+test("file contents get the command limit, and running out of it has its own code", async (t) => {
+  const seen: unknown[] = [];
+  const box = wrap({
+    id: "b",
+    info: {},
+    fs: {
+      read: async (_: string, o: { timeoutMs: number }) => (
+        seen.push({ timeoutMs: Math.ceil(o.timeoutMs / 1000) * 1000 }),
+        new Uint8Array()
+      ),
+      writeFile: async (_: string, __: Buffer, o: unknown) => void seen.push(o),
+    },
+  } as never);
+  await box.read("/a", 10, 180_000);
+  await box.write("/a", Buffer.alloc(0), 180_000);
+  await box.read("/a", 10);
+  assert.deepEqual(seen, [
+    { timeoutMs: 180_000 },
+    { timeoutMs: 180_000 },
+    { timeoutMs: 30_000 },
+  ]);
+
+  const { account, provider } = setup(t);
+  const { handle } = await book(provider);
+  const mac = account.only;
+  const limits: unknown[] = [];
+  const read = mac.read.bind(mac);
+  const slow = () => {
+    const e = new Error("timed out " + KEY);
+    e.name = "DevboxTimeoutError";
+    return e;
+  };
+  mac.files.set("/Users/runner/shiply/f", Buffer.from("x"));
+  mac.read = async (path: string, max: number, ms?: number) => {
+    if (path === "/Users/runner/shiply/f") limits.push(ms);
+    return read(path, max);
+  };
+  await provider.act(handle, { type: "download", path: "f" });
+  assert.deepEqual(limits, [fast.commandMs]);
+  mac.readFail = (path) =>
+    path === "/Users/runner/shiply/f" ? slow() : undefined;
+  await assert.rejects(
+    provider.act(handle, { type: "download", path: "f" }),
+    code("TRANSFER_TIMEOUT"),
+  );
+  let writes = 0;
+  mac.write = async () => {
+    writes++;
+    throw slow();
+  };
+  await assert.rejects(
+    provider.act(handle, { type: "upload", path: "g", data: Buffer.from("x") }),
+    code("TRANSFER_TIMEOUT"),
+  );
+  // Trying again would only run past the limit again.
+  assert.equal(writes, 1);
+});
+
+test("a bounded read asks for max + 1 bytes and no more", async () => {
+  let size = 0;
+  let asked = 0;
+  let most = 0;
+  let running = 0;
+  const box = wrap({
+    id: "b",
+    info: {},
+    fs: {
+      // Honours offset and length like the SDK. Infinity is /dev/zero.
+      read: async (_: string, o: { offset: number; length: number }) => {
+        asked += o.length;
+        most = Math.max(most, ++running);
+        await new Promise((done) => setImmediate(done));
+        running--;
+        return new Uint8Array(
+          Math.max(0, Math.min(o.length, size - o.offset)),
+        ).fill(1);
+      },
+    },
+  } as never);
+  const MB = 1024 * 1024;
+  for (const [file, max] of [
+    [0, 100],
+    [7, 100],
+    [100, 100],
+    [3 * MB, 32 * MB],
+    [30 * MB + 5, 32 * MB],
+  ]) {
+    size = file;
+    const data = await box.read("/f", max);
+    assert.equal(data.length, file);
+    assert(data.every((byte) => byte === 1));
+  }
+  assert(most > 1 && most <= 8, String(most));
+  size = Infinity;
+  asked = 0;
+  assert.equal((await box.read("/f", 32 * MB)).length, 32 * MB + 1);
+  assert.equal(asked, 32 * MB + 1);
+});
+
+test("endless files are refused, and endless output is cut", async (t) => {
+  const { account, provider } = setup(t);
+  const { handle } = await book(provider);
+  const mac = account.only;
+  const path = "/Users/runner/shiply/a.txt";
+  mac.files.set(path, Buffer.from("x"));
+  mac.endless.add(path);
+  for (const type of ["read", "download"] as const)
+    await assert.rejects(
+      provider.act(handle, { type, path: "a.txt" }),
+      code("FILE_TOO_LARGE"),
+    );
+  // A link or a pipe is not a file.
+  mac.program = (argv) =>
+    argv[0] === "/usr/bin/stat"
+      ? { code: 0, out: "9 Symbolic Link\n" }
+      : undefined;
+  await assert.rejects(
+    provider.act(handle, { type: "read", path: "a.txt" }),
+    code("FILE_NOT_FOUND"),
+  );
+  // The command finished, so refilled output is cut, not an error.
+  mac.program = (argv, box, dir) => {
+    if (argv[0] === "/bin/zsh") box.endless.add(dir + "/out");
+    return undefined;
+  };
+  const result = await provider.act(handle, { type: "exec", cmd: "yes" });
+  assert.equal(result.exitCode, 0);
+  assert(result.text!.endsWith("\n[output cut]"));
+  assert(result.text!.length < 300 * 1024);
 });
