@@ -51,7 +51,7 @@ Always release and check for `released`.
 
 Over MCP, `screen` returns a picture. REST and the CLI return base64 in JSON.
 
-One device runs one action at a time. The Studio live view also takes screenshots. On `BUSY`, wait a few seconds and send the same action again. Do not release.
+One Mac runs one action at a time. The Studio live view also takes screenshots. Actions wait up to 20 seconds for their turn. On `BUSY`, wait a few seconds and send the same action again. Do not release.
 
 Run long builds in the background and poll the log.
 

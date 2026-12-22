@@ -1145,3 +1145,37 @@ test("a lost stored key closes an own lease after 30 minutes and allows reconnec
   await changed.connect(w.subject("alice"), KEY_C);
   assert(changed.connected(w.subject("alice")));
 });
+
+test("actions on an own Mac take turns, and shared devices still refuse", async (t) => {
+  const w = await world(t);
+  await w.connect("alice", KEY);
+  const own = await w.bookMac("alice", "turns");
+  const act = (n: number) =>
+    w.post("alice", "device_act", { ...pair(own), action: exec("echo " + n) });
+  const all = await Promise.all([1, 2, 3, 4, 5].map(act));
+  assert.deepEqual(
+    all.map((r) => r.status),
+    [200, 200, 200, 200, 200],
+  );
+  // A release that lands during an action waits for it.
+  const last = act(6);
+  const release = w.post("alice", "device_release", pair(own));
+  await last;
+  assert.equal((await release).body.state, "released");
+  assert.equal(w.db.turns.size, 0);
+  // The line is short, so nobody can pile up requests.
+  const more = await w.bookMac("alice", "crowd");
+  w.db.busy.add(more.task);
+  setTimeout(() => w.db.busy.delete(more.task), 300);
+  const crowd = await Promise.all(
+    Array.from({ length: 12 }, () =>
+      w.post("alice", "device_act", { ...pair(more), action: exec("true") }),
+    ),
+  );
+  assert.equal(crowd.filter((r) => r.status === 200).length, 8);
+  assert.equal(crowd.filter((r) => r.body.error === "BUSY").length, 4);
+  const shared = await w.bookShared("alice", "shared");
+  w.db.busy.add(shared.task);
+  await w.refused("alice", "device_release", pair(shared), "BUSY");
+  w.db.busy.delete(shared.task);
+});

@@ -248,6 +248,7 @@ export class Operations {
     private catalog?:
       Pick<Registry, "plan"> | ((owner: string) => Pick<Registry, "plan">),
     private idleTimeoutMs = 180_000,
+    private turnMs = 20_000,
   ) {}
   // Read-only recovery must work even when new bookings are disabled or
   // the last reservation exhausted the budget. Do not adopt a manual lease.
@@ -340,6 +341,8 @@ export class Operations {
         selected: offers.find((offer) => !offer.reason) ?? null,
       };
     }
+    if (args.operation === "device_act" || args.operation === "device_release")
+      await this.turn(owner, args.task);
     const t = this.db.get(owner, args.task);
     if (args.operation === "task_status") return status(t);
     if ("revision" in args) {
@@ -508,6 +511,27 @@ export class Operations {
     requireThat(!this.db.busy.has(task), "BUSY");
     t.inbox = { ...t.inbox, allowed, message };
     this.db.save(t);
+  }
+  // On a person's own Mac the live view and the agent take turns for a while
+  // instead of refusing each other. Read the task after this, never before.
+  private async turn(owner: string, task: string) {
+    if (!this.db.get(owner, task).leases.at(-1)?.personal) return;
+    const line = this.db.turns.get(task) ?? [];
+    requireThat(line.length < 8, "BUSY");
+    this.db.turns.set(task, line);
+    const me = Symbol();
+    line.push(me);
+    const deadline = Date.now() + this.turnMs;
+    try {
+      while (
+        (line[0] !== me || this.db.busy.has(task)) &&
+        Date.now() < deadline
+      )
+        await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      line.splice(line.indexOf(me), 1);
+      if (!line.length) this.db.turns.delete(task);
+    }
   }
   private async lock<R>(t: Task, run: () => Promise<R>) {
     requireThat(!this.db.busy.has(t.id), "BUSY");

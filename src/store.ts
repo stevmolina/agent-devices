@@ -75,6 +75,8 @@ export type Task = {
 export class Store {
   private db: DatabaseSync;
   readonly busy = new Set<string>();
+  // Who waits for which task, first come first served.
+  readonly turns = new Map<string, symbol[]>();
   constructor(dir: string) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
