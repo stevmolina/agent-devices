@@ -341,8 +341,12 @@ export class Operations {
         selected: offers.find((offer) => !offer.reason) ?? null,
       };
     }
-    if (args.operation === "device_act" || args.operation === "device_release")
-      await this.turn(owner, args.task);
+    if (
+      (args.operation === "device_act" ||
+        args.operation === "device_release") &&
+      this.db.get(owner, args.task).leases.at(-1)?.personal
+    )
+      await this.turn(args.task);
     const t = this.db.get(owner, args.task);
     if (args.operation === "task_status") return status(t);
     if ("revision" in args) {
@@ -514,8 +518,7 @@ export class Operations {
   }
   // On a person's own Mac the live view and the agent take turns for a while
   // instead of refusing each other. Read the task after this, never before.
-  private async turn(owner: string, task: string) {
-    if (!this.db.get(owner, task).leases.at(-1)?.personal) return;
+  private async turn(task: string) {
     const line = this.db.turns.get(task) ?? [];
     requireThat(line.length < 8, "BUSY");
     this.db.turns.set(task, line);
