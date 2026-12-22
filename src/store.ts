@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { requireThat, type Target } from "./provider.js";
 export const digest = (data: Buffer | string) =>
   createHash("sha256").update(data).digest("hex");
+// An organization login gets its own namespace for the same person.
+export function scopedSubject(sub: string, org?: string) {
+  return org ? "org-scope:" + digest(sub) + ":" + org : sub;
+}
 // MCP and Studio logins of the same person share one account hash.
 export function accountHash(owner: string) {
   return owner.startsWith("org-scope:") ? owner.split(":")[1] : digest(owner);

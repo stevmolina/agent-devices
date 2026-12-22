@@ -723,10 +723,11 @@ test("timers delete the Mac at the end, and are cleared on release", async (t) =
   const { account, provider } = setup(t);
   const a = await book(provider, 3);
   const box = account.only;
-  t.mock.timers.tick(3 * 60_000 - 1);
+  // The timer counts from the create call on the real clock, so leave slack.
+  t.mock.timers.tick(3 * 60_000 - 2000);
   await new Promise((done) => setImmediate(done));
   assert.equal(box.removed, 0);
-  t.mock.timers.tick(1);
+  t.mock.timers.tick(2000);
   await new Promise((done) => setImmediate(done));
   assert.equal(box.removed, 1);
   assert.equal(account.boxes.size, 1);

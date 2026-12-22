@@ -1,6 +1,6 @@
 import { change } from "./qa/beta.js";
 import { guidance, permitted, privileged, type Caller } from "./access.js";
-import { digest } from "./store.js";
+import { digest, scopedSubject } from "./store.js";
 import express from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -91,7 +91,7 @@ export function http(
         : identity;
     // Preserve the existing unscoped namespace. A signed organization gets
     // its own namespace even for an identical WorkOS subject and request key.
-    const subject = org ? "org-scope:" + digest(sub) + ":" + org : sub;
+    const subject = scopedSubject(sub, org);
     const shared =
       config.executorEmails?.size ||
       config.teamEmails?.size ||

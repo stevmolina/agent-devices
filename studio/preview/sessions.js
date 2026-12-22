@@ -27,6 +27,10 @@ function picker(enabled) {
       "",
     )}</div>${enabled ? "" : "<p>Booking unavailable for this account.</p>"}`;
 }
+const cloudMac = (d) => d.os === "macos" && d.kind !== "sandbox";
+function deviceName(d) {
+  return cloudMac(d) ? "Cloud Mac" : (phones[d.os] ?? d.os + " " + d.kind);
+}
 function ready(d) {
   return d.watchable && d.state === "ready" && d.until > Date.now();
 }
@@ -55,7 +59,7 @@ export function sessions(body, ask, esc, toast, selectedTask) {
   async function showSaved(pane, frame) {
     const note = document.createElement("p");
     note.textContent =
-      (phones[frame.os] ?? frame.os) +
+      (cloudMac(frame) ? "Cloud Mac" : (phones[frame.os] ?? frame.os)) +
       " · Last screen · " +
       new Date(frame.created).toLocaleString();
     pane.append(note);
@@ -277,7 +281,7 @@ export function sessions(body, ask, esc, toast, selectedTask) {
      ${devices
        .map((d, i) => {
          const active = ready(d);
-         return `<div class="panel row"><div><strong>${esc(d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os)} ${esc(d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)}${d.paused ? " · Agent paused" : ""}${d.watchable && execute ? "" : " · Screen unavailable"} · until ${new Date(d.until).toLocaleTimeString()}</p></div><div class="inline" data-index="${i}">
+         return `<div class="panel row"><div><strong>${esc(cloudMac(d) ? "Cloud Mac" : (d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os) + " " + d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)}${d.paused ? " · Agent paused" : ""}${d.watchable && execute ? "" : " · Screen unavailable"} · until ${new Date(d.until).toLocaleTimeString()}</p></div><div class="inline" data-index="${i}">
        ${execute && active && d.capabilities.includes("record") ? `<button class="outline" data-action="record">${d.recording ? "Save recording" : "Record"}</button>` : ""}
        ${execute ? '<button class="outline danger" data-action="stop">Stop and release</button>' : ""}</div></div>`;
        })
@@ -299,8 +303,7 @@ export function sessions(body, ask, esc, toast, selectedTask) {
           pane = document.createElement("section");
           pane.className = "deviceView";
           const title = document.createElement("strong");
-          title.textContent =
-            (phones[d.os] ?? d.os + " " + d.kind) + " · Periodic snapshots";
+          title.textContent = deviceName(d) + " · Periodic snapshots";
           pane.append(title);
           watch({ task: d.task, lease: d.lease }, d, pane);
         }

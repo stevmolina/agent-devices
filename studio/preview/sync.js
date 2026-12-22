@@ -187,3 +187,24 @@ export async function betaViewer(
   }
   if (!input) return response.json();
 }
+
+// The person's own provider account. The key only ever travels in a PUT body.
+export async function connectionRequest(method = "GET", key) {
+  const response = await fetch(
+    endpoint + "connections" + (method === "GET" ? "" : "/namespace"),
+    {
+      method,
+      cache: "no-store",
+      redirect: "error",
+      headers: { "X-Studio": binding, "Content-Type": "application/json" },
+      body: key === undefined ? undefined : JSON.stringify({ key }),
+    },
+  );
+  if ([401, 403].includes(response.status)) location.replace("/");
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw Object.assign(Error("Connection request failed"), {
+      code: data.error,
+    });
+  return data;
+}

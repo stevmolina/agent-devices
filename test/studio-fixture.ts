@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { http } from "../src/http.js";
 import { Operations } from "../src/operations.js";
 import { Registry } from "../src/provider.js";
+import { Connections } from "../src/connections.js";
 import { Store } from "../src/store.js";
 import { studioApi } from "../src/studio-api.js";
 import { createStudio } from "../src/studio-web.js";
@@ -16,6 +17,10 @@ export async function fixture(
   frames: Buffer[] = [],
   huerta?: Parameters<typeof studioApi>[4],
   runner?: Parameters<typeof studioApi>[5],
+  personal?: {
+    connections: (store: Store, dir: string) => Connections;
+    audit?: (event: Record<string, unknown>) => void;
+  },
 ) {
   const dir = mkdtempSync(join(tmpdir(), "studio-test-"));
   const store = new Store(dir);
@@ -78,6 +83,7 @@ export async function fixture(
   const address = server.address();
   if (!address || typeof address === "string") throw Error();
   const base = "http://127.0.0.1:" + address.port;
+  const connections = personal?.connections(store, dir);
   const studio = studioApi(
     base,
     ":memory:",
@@ -105,6 +111,9 @@ export async function fixture(
     store,
     huerta,
     runner,
+    undefined,
+    connections,
+    personal?.audit,
   );
   const api = http(ops, {
     studio,
@@ -140,9 +149,11 @@ export async function fixture(
     stats,
     store,
     ops,
+    connections,
     close() {
       clearInterval(sweep);
       server.close();
+      connections?.close();
       store.close();
       rmSync(dir, { recursive: true, force: true });
     },

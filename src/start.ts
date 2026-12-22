@@ -144,6 +144,9 @@ async function main() {
       ? (subject) => person(connections.provider(subject)).restricted
       : publicCatalog,
   );
+  const audit = live
+    ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
+    : undefined;
   const app = http(ops, {
     studio:
       live && env.STUDIO_ORIGIN
@@ -165,6 +168,8 @@ async function main() {
                   isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
               : undefined,
             owner,
+            connections,
+            audit,
           )
         : undefined,
     fleet,
@@ -174,7 +179,7 @@ async function main() {
         : undefined,
     budget,
     connections,
-    audit: live ? (event) => console.info(JSON.stringify(event)) : undefined,
+    audit,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),
     issuer,

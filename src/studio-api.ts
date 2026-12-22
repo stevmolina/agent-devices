@@ -3,7 +3,9 @@ import { studioBeta } from "./studio-beta.js";
 import { studioAssets, studioRoot } from "./studio-web.js";
 import { huertaFeed } from "./huerta.js";
 import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
-import type { Store } from "./store.js";
+import { digest, scopedSubject, type Store } from "./store.js";
+import type { Connections } from "./connections.js";
+import { Fault } from "./provider.js";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
@@ -19,6 +21,15 @@ const cookie = (req: express.Request, key: string) =>
     .find((pair) => pair.startsWith(key + "="))
     ?.slice(key.length + 1) ?? "";
 const MB = 1024 * 1024;
+const connectionKey = z.strictObject({ key: z.string() });
+// Anything not listed is reported as Namespace being unreachable.
+const connectionErrors: Record<string, number> = {
+  INVALID_KEY: 400,
+  NAMESPACE_KEY_REJECTED: 400,
+  NAMESPACE_KEY_TOO_LIMITED: 400,
+  MAC_RUNNING: 409,
+  BUSY: 409,
+};
 
 export function studioApi(
   origin: string,
@@ -28,6 +39,8 @@ export function studioApi(
   huerta?: { root: string; subject: string; org: string },
   runner?: Parameters<typeof studioBeta>[2],
   qaOwner?: string,
+  connections?: Connections,
+  audit?: (event: Record<string, unknown>) => void,
 ) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
@@ -162,9 +175,13 @@ export function studioApi(
     res.locals.identity = identity;
     res.locals.member = member;
     res.locals.binding = hash("tab:" + token);
+    // A viewer cannot change shared data. Their own Mac is theirs to connect
+    // and control, and /live checks what they may do on it.
+    const readOnly =
+      member.role === "viewer" && !/^\/(connections|live)(\/|$)/.test(req.path);
     if (
       req.method !== "GET" &&
-      (member.role === "viewer" || req.get("X-Studio") !== res.locals.binding)
+      (readOnly || req.get("X-Studio") !== res.locals.binding)
     )
       return res.sendStatus(403);
     res.locals.token = token;
@@ -200,6 +217,84 @@ export function studioApi(
       "/live",
       studioLive(store, db, (token) => !!find(token)),
     );
+  // The person is always the signed-in one, never a value from the request.
+  const connectionSubject = (res: express.Response) => {
+    const { subject, org } = res.locals.identity as Identity;
+    return scopedSubject(subject, org || undefined);
+  };
+  const connectionStatus = (subject: string) =>
+    connections
+      ? { available: true, ...connections.status(subject) }
+      : { available: false, connected: false, macs: 0 };
+  async function connectionChange(
+    res: express.Response,
+    operation: "connect_namespace" | "disconnect_namespace",
+    change: (connections: Connections, subject: string) => unknown,
+  ) {
+    if (!connections) return res.status(503).json({ error: "UNAVAILABLE" });
+    const { token } = res.locals;
+    if (!find(token)) return res.sendStatus(401);
+    const subject = connectionSubject(res);
+    let outcome = "OK";
+    try {
+      await change(connections, subject);
+      // Signed out while Namespace was answering: do not keep the new key.
+      // A running Mac keeps it, because cleanup needs it.
+      if (!find(token)) {
+        outcome = "SESSION_ENDED";
+        if (operation === "connect_namespace")
+          try {
+            connections.disconnect(subject);
+          } catch {
+            // MAC_RUNNING or BUSY. Nothing safe to remove.
+          }
+        return res.sendStatus(401);
+      }
+      res.json(connectionStatus(subject));
+    } catch (e) {
+      const known =
+        e instanceof Fault && Object.hasOwn(connectionErrors, e.message);
+      outcome = known ? e.message : "NAMESPACE_UNAVAILABLE";
+      res
+        .status(known ? connectionErrors[e.message] : 502)
+        .json({ error: outcome });
+    } finally {
+      audit?.({
+        at: Date.now(),
+        subject: digest(subject),
+        operation,
+        outcome,
+      });
+    }
+  }
+  router.get("/connections", (req, res) => {
+    if (req.get("X-Studio") !== res.locals.binding) return res.sendStatus(403);
+    res.json(connectionStatus(connectionSubject(res)));
+  });
+  router.put(
+    "/connections/namespace",
+    express.json({ limit: "8kb" }),
+    async (req, res) => {
+      const body = connectionKey.safeParse(req.body);
+      if (!body.success) return res.status(400).json({ error: "INVALID_KEY" });
+      await connectionChange(res, "connect_namespace", (c, subject) =>
+        c.connect(subject, body.data.key),
+      );
+    },
+  );
+  router.delete("/connections/namespace", (_req, res) =>
+    connectionChange(res, "disconnect_namespace", (c, subject) =>
+      c.disconnect(subject),
+    ),
+  );
+  // A parse error carries the raw body, which may be a key. Answer with a code.
+  router.use("/connections", ((err, _req, res, _next) =>
+    res.status(err.status === 413 ? 413 : err.status === 400 ? 400 : 502).json({
+      error:
+        err.status === 413 || err.status === 400
+          ? "INVALID_KEY"
+          : "NAMESPACE_UNAVAILABLE",
+    })) as express.ErrorRequestHandler);
   router.get("/devices", (_req, res) => {
     const { scope, binding, member } = res.locals;
     const row = db

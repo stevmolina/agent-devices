@@ -27,6 +27,8 @@ The service rounds billable seconds up to the billing increment after applying t
 - [E2B compute](https://e2b.dev/pricing) for 2 vCPUs and 8 GiB is $0.000064 per second. This estimates Agent Computer’s Linux compute only. Its reservation covers the 55-minute deadline with a 25-cent floor.
 - Free planning accounts see public estimates only. The authenticated booking path uses configured customer rates and the remaining [shared limits](deploy.md#shared-booking-limits). `maxCents` caps the whole reservation for one booking. It cannot guarantee the final invoice. The shared ledger reserves atomically at dispatch and retains the reservation after release. Full macOS VMs remain blocked under shared metering.
 
+A connected [Namespace account](namespace.md) adds `namespace` macOS VMs for that person only. The estimate is 6 cents per minute and the person pays Namespace. It never counts against the shared limits, so the metered macOS block above does not apply.
+
 Set `DEVICES_RATES` to a JSON object in server runtime settings. Keys use provider/OS/kind and optionally model. A model entry replaces the base entry. Example data only, with expiry in Unix milliseconds.
 
 ```json

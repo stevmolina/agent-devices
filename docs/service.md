@@ -44,8 +44,11 @@ Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set
 | ios.simulator (watch) | limrun | screen and tap only |
 | android.emulator (phone, tablet, foldable) | limrun | shell, files, screen, inspect, tap, [typing and recording](limrun.md#automate-an-android-emulator) when supported |
 | macos.vm | limrun | shell, files, screen, tap |
+| macos.vm | namespace, on the person's own account | shell, files, screen, tap, typing, recording, [upload and download](namespace.md) |
 
 The Limrun adapter also implements Android and Mac installation. Public installs currently run only through the iOS recipe. Windows and physical hardware have no adapter. A request for physical hardware always requires an exact match. The local proof uses a Linux container, a distinct class from a VM.
+
+**Personal accounts.** With `DEVICES_KEYS_SECRET` set, a signed-in person can connect their own [Namespace account](namespace.md). Members may run shell commands there, and only there.
 
 **Costs.** Planning checks configuration only. It does not fetch a binding quote or enforce a dollar budget. Acquiring or resuming a device may incur charges. Agent Computer remains responsible for standard Linux billing. Shared deployments enforce [reservation caps](deploy.md#shared-booking-limits) before each booking. The CLI handoff additionally requires `--allow-charges` for live providers. It requests five minutes per step. The coordinator checks deadlines and sweeps every 15 seconds. An in-flight command can delay cleanup. Agent Computer enforces its own deadline, and Limrun receives a hard timeout. Inspect provider billing for actual charges.
 

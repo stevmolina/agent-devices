@@ -1,3 +1,4 @@
+import { connections } from "./connections.js";
 import { linux } from "./linux.js";
 import { viewerSelection, watchLinux } from "./beta-viewer.js";
 import { sessions } from "./sessions.js?v=humboldt2";
@@ -43,10 +44,17 @@ const pages = {
     "Members",
     "M3 21v-2a6 6 0 0 1 12 0v2M9 3a4 4 0 1 0 .1 0M16 4a4 4 0 0 1 0 7m1 3q5 0 5 7",
   ],
+  connections: [
+    "Connections",
+    "M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5",
+  ],
 };
 if (cloud)
   for (const key of ["keys", "hooks", "secrets", "members"]) delete pages[key];
-if (!cloud) delete pages.linux;
+if (!cloud) {
+  delete pages.linux;
+  delete pages.connections;
+}
 const icons = {
   expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   desktop: "M3 4h18v13H3zM8 21h8m-4-4v4",
@@ -1129,6 +1137,10 @@ function hooks() {
 }
 let huerta;
 const views = {
+  connections() {
+    heading("Accounts you own that your agents can use.");
+    stopMonitors = connections($("body"), ask, toast);
+  },
   linux() {
     heading(
       "Private beta · Linux browsers and web emulation. Native verification pending.",
@@ -1338,7 +1350,11 @@ async function boot() {
           if (
             (await checkSession()) &&
             !busy &&
-            !document.querySelector("dialog[open], input:focus, select:focus")
+            !document.querySelector(
+              "dialog[open], input:focus, select:focus",
+            ) &&
+            // A pasted key that is not sent yet must survive the reload.
+            !document.querySelector("#connectForm input")?.value
           )
             location.reload();
         } catch {

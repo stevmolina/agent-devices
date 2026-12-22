@@ -202,6 +202,9 @@ export function studioLive(
     const { task, lease } = a;
     const current = store.get(subject, task).leases.at(-1);
     if (!current || current.id !== lease) return res.sendStatus(404);
+    // A viewer may only drive the Mac on their own account.
+    if (res.locals.member.role === "viewer" && !current.personal)
+      return res.sendStatus(403);
     if (a.op === "stop") {
       const { state } = await run("device_release", { task, lease });
       return res.json({ state });
