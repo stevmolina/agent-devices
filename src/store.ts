@@ -5,6 +5,14 @@ import { join } from "node:path";
 import { requireThat, type Target } from "./provider.js";
 export const digest = (data: Buffer | string) =>
   createHash("sha256").update(data).digest("hex");
+// An organization login gets its own namespace for the same person.
+export function scopedSubject(sub: string, org?: string) {
+  return org ? "org-scope:" + digest(sub) + ":" + org : sub;
+}
+// MCP and Studio logins of the same person share one account hash.
+export function accountHash(owner: string) {
+  return owner.startsWith("org-scope:") ? owner.split(":")[1] : digest(owner);
+}
 export type LeaseAlias = {
   key: string;
   fingerprint: string;
@@ -22,6 +30,10 @@ export type Lease = {
   allocation: string;
   accountTag?: string;
   privateOwner?: string;
+  // Booked on the person's own connected account, outside the shared budget.
+  personal?: true;
+  // Said on the receipt when cleanup could not be verified.
+  releaseNote?: string;
   aliases?: LeaseAlias[];
   quoteId?: string;
   requestedQuoteId?: string;
@@ -63,6 +75,8 @@ export type Task = {
 export class Store {
   private db: DatabaseSync;
   readonly busy = new Set<string>();
+  // Who waits for which task, first come first served.
+  readonly turns = new Map<string, symbol[]>();
   constructor(dir: string) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);

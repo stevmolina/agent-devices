@@ -70,6 +70,9 @@ export type Action =
   | { type: "exec"; cmd: string }
   | { type: "write"; path: string; data: Buffer }
   | { type: "read"; path: string }
+  // Own-Mac only: any path on the Mac, up to 32 MiB.
+  | { type: "upload"; path: string; data: Buffer; append?: boolean }
+  | { type: "download"; path: string }
   | { type: "build-ios"; source: Buffer; seed?: Buffer }
   | { type: "install"; bundle: Buffer; appId: string }
   | { type: "poster-png" }
@@ -117,6 +120,9 @@ export interface Provider {
   observe?(target: Target, startupMs: number, success: boolean): void;
   actualCents?(remote: string): Promise<number | undefined>;
   metered?: boolean;
+  // Billed to the signed-in person's own account and present only in their
+  // registry. Never metered against the shared budget.
+  personal?: boolean;
   budgetRemainingCents?(): number;
   noteBudgetDenial?(allocation: string, cents: number): void;
   acquire(input: {
@@ -140,6 +146,10 @@ export interface Provider {
 }
 export class BookingConflict extends Error {}
 export class Fault extends Error {}
+// The provider definitely did not create anything (limit, bad key).
+export class NotCreated extends Fault {}
+// The person cancelled the key, so nothing at the provider can be checked.
+export class KeyRejected extends Fault {}
 export function requireThat(value: unknown, code: string): asserts value {
   if (!value) throw new Fault(code);
 }
@@ -147,6 +157,8 @@ export function needs(a: Action): Capability {
   switch (a.type) {
     case "write":
     case "read":
+    case "upload":
+    case "download":
     case "poster-png":
       return "files";
     case "elements":
@@ -167,6 +179,8 @@ export function needs(a: Action): Capability {
 }
 export class Registry {
   private entries = new Map<string, Provider>();
+  // True when one of the providers is the caller's own connected account.
+  readonly hasPersonal: boolean;
   constructor(
     providers: Provider[],
     private routes: Record<string, string> = {},
@@ -176,6 +190,7 @@ export class Registry {
       requireThat(!this.entries.has(p.id), "DUPLICATE_PROVIDER");
       this.entries.set(p.id, p);
     }
+    this.hasPersonal = providers.some((p) => p.personal === true);
   }
   get(id: string) {
     const p = this.entries.get(id);

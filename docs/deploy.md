@@ -50,6 +50,12 @@ runtime settings. Change permissions by redeploying. Never share an account.
   token for this service. Every public request requires matching WorkOS
   UserInfo with a verified email, including for the owner.
 
+## Personal accounts
+
+Set `DEVICES_KEYS_SECRET` (`openssl rand -base64 32`) to let each person connect their own [Namespace account](namespace.md). Their stored keys go in `/data/connections.sqlite`. Back it up with the other databases.
+
+Members cannot use a shell on shared devices. On their own connected Mac they can, and they can upload and download files. Team users and Studio viewers reach only their own Mac.
+
 ## Shared booking limits
 
 With public access, member execution or admin emails configured, set `DEVICES_ALLOW_BOOKINGS=1`
@@ -70,7 +76,7 @@ new key when funds are available. Cleanup never requires spare budget.
 | Agent Computer standard Linux | $0.25 for the 55-minute provider deadline at the [E2B compute rate](https://e2b.dev/pricing) for 2 vCPU and 8 GiB, rounded up |
 | Limrun iOS simulator or Xcode | $0.12 × (requested minutes + 1) × 3 |
 | Limrun Android emulator | $0.06 × (requested minutes + 1) × 3 |
-| Full macOS VM or unpriced route | Blocked before creation |
+| Full macOS VM or unpriced route on a shared account | Blocked before creation |
 
 [Limrun trial overage](https://limrun.com/pricing) covers the highest listed
 standard rates. Allow one rounding minute and up to three create attempts

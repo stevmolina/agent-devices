@@ -58,6 +58,7 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     requireThat(
       env.COMPUTER_API_KEY?.trim() ||
         env.LIM_API_KEY?.trim() ||
+        env.DEVICES_KEYS_SECRET?.trim() ||
         env.DEVICES_PRIVATE_RUNNERS,
       "No provider credentials",
     );

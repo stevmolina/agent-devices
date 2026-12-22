@@ -50,6 +50,9 @@ export type RoutingOptions = {
     lease: string;
   };
   allocation?: string;
+  // Only the caller's own connected provider may be used. The text is the
+  // reason shown on every other offer.
+  personalOnly?: string;
 };
 export type Offer = {
   provider: string;
@@ -60,6 +63,7 @@ export type Offer = {
   quoteId: string;
   reuseLease?: string;
   explanation: string;
+  personal?: true;
   priceSource?: string;
   startupMs?: number;
   reliability?: number;
@@ -86,6 +90,18 @@ export function defaultRate(
       centsPerMinute: 0.384,
       source: "E2B standard compute rate proxy, verified 2026-12-13",
       validUntil: defaultRateExpiry,
+    };
+  }
+  if (key === "namespace/macos/vm") {
+    // An estimate of the person's own bill, so it has no expiry.
+    return {
+      centsPerMinute: 6,
+      incrementSeconds: 60,
+      billStartup: true,
+      startupSeconds: 60,
+      // The Mac is deleted at the booked time, so idle time adds nothing.
+      billIdle: false,
+      source: "Namespace macOS M list price, verified 2026-12-21",
     };
   }
   const centsPerMinute = limrunRates[key];
@@ -161,6 +177,8 @@ export function quotePrice(
     // Keep the standard price floor and cover rounding and two SDK retries.
     reservationCents =
       3 * Math.max(amount(standard, seconds + 60), amount(rate, seconds + 60));
+  } else if (standard && provider.id === "namespace") {
+    reservationCents = amount(rate, seconds + 60);
   } else if (standard && provider.id === "agent-computer") {
     reservationCents = Math.max(25, amount(rate, Math.max(seconds, 55 * 60)));
   }
@@ -206,6 +224,20 @@ const budgetReason = "shared spending limit";
 const capReason = "reservation exceeds your cost limit";
 const priceReason = "unknown price";
 const stalePriceReason = "stale price";
+
+// Why a shared offer is closed to a caller who only has their own provider,
+// and the error that reports it when nothing else is left.
+export const personalReasons = {
+  "shared bookings are disabled": "BOOKINGS_DISABLED",
+  "member action restricted": "MEMBER_ACTION_RESTRICTED",
+  "shared budget unavailable": "BUDGET_UNAVAILABLE",
+} as const;
+const notTheTarget = new Set([
+  "wrong OS or kind",
+  "wrong model",
+  "missing capability",
+  "private device required",
+]);
 
 const strategyDetail = {
   cheapest: "Ranks by estimated total cost.",
@@ -258,13 +290,18 @@ export function planOffers(
     if (provider.id === "private" && !provider.privateOwner) continue;
     if (provider.privateOwner !== undefined && provider.privateOwner !== owner)
       continue;
-    const remaining = provider.budgetRemainingCents?.();
+    // Closed offers never read the shared budget, so a broken budget cannot
+    // stop a booking on the person's own account.
+    const closed = options.personalOnly !== undefined && !provider.personal;
+    const remaining = closed ? undefined : provider.budgetRemainingCents?.();
     for (const target of provider.targets) {
       let reason: string | null = null;
-      if (target.os !== requested.os || target.kind !== requested.kind)
+      if (closed) reason = options.personalOnly!;
+      else if (target.os !== requested.os || target.kind !== requested.kind)
         reason = "wrong OS or kind";
       else if (!targetMatches(requested, target)) reason = "wrong model";
-      else if (route && provider.id !== route) reason = "disabled by route";
+      else if (route && provider.id !== route && !provider.personal)
+        reason = "disabled by route";
       else if (
         requested.capabilities.some(
           (capability) => !target.capabilities.includes(capability),
@@ -355,6 +392,7 @@ export function planOffers(
         estimatedCents,
         reservationCents,
         quoteId,
+        ...(provider.personal ? { personal: true as const } : {}),
         ...(reused
           ? { reuseLease: reuse.lease, startupMs: 0 }
           : price.startupMs !== undefined
@@ -408,6 +446,17 @@ export function selectOffer(
   }
   if (offers.some((offer) => offer.reason === capReason))
     throw new Fault("MAX_COST_EXCEEDED");
+  const closedBy = options.personalOnly as keyof typeof personalReasons;
+  if (
+    Object.hasOwn(personalReasons, closedBy) &&
+    // An own offer that fits the request but failed for another reason
+    // (a changed quote, say) is reported by the generic codes below.
+    !offers.some(
+      (offer) =>
+        offer.personal && offer.reason && !notTheTarget.has(offer.reason),
+    )
+  )
+    throw new Fault(personalReasons[closedBy]);
   if (
     offers.some(
       (o) => o.reason === "private device requires explicit selection",

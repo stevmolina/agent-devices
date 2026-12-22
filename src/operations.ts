@@ -7,6 +7,8 @@ import { appId, marker, readMarker } from "./marker.js";
 import {
   Fault,
   BookingConflict,
+  KeyRejected,
+  NotCreated,
   Registry,
   needs,
   requireThat,
@@ -15,6 +17,7 @@ import {
 } from "./provider.js";
 import { schemas, type Command, type Inputs } from "./schema.js";
 import {
+  accountHash,
   closed,
   Store,
   digest,
@@ -47,8 +50,12 @@ const viewRequest = z.discriminatedUnion("op", [
   }),
 ]);
 
-function accountHash(owner: string) {
-  return owner.startsWith("org-scope:") ? owner.split(":")[1] : digest(owner);
+// How long past its booking an own Mac is still looked for.
+const unverifiedMs = 30 * 60_000;
+function pngSize(data?: Buffer) {
+  return data && data.length >= 24
+    ? { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
+    : {};
 }
 function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
@@ -66,6 +73,8 @@ function receipt(l: Lease, alias?: LeaseAlias) {
     reservationCents: alias ? 0 : l.reservationCents,
     actualCents: alias ? undefined : l.actualCents,
     ...(alias ? { reused: true } : {}),
+    ...(l.personal ? { personal: true } : {}),
+    ...(l.releaseNote ? { releaseNote: l.releaseNote } : {}),
   };
 }
 function status(t: Task) {
@@ -236,8 +245,10 @@ export class Operations {
   constructor(
     private db: Store,
     private registry: (owner: string) => Registry,
-    private catalog?: Pick<Registry, "plan">,
+    private catalog?:
+      Pick<Registry, "plan"> | ((owner: string) => Pick<Registry, "plan">),
     private idleTimeoutMs = 180_000,
+    private turnMs = 20_000,
   ) {}
   // Read-only recovery must work even when new bookings are disabled or
   // the last reservation exhausted the budget. Do not adopt a manual lease.
@@ -263,6 +274,7 @@ export class Operations {
     member?: { budget?: object },
     freshOnly = false,
     studioView = false,
+    personalOnly?: string,
   ) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
     const input = schemas[name].safeParse(raw);
@@ -296,11 +308,22 @@ export class Operations {
       const t = task ? this.db.get(owner, task) : undefined;
       const busy = t && this.db.busy.has(t.id);
       const outstanding = t?.leases.some((l) => !closed(l));
-      const offers = (this.catalog ?? this.registry(owner))
+      const catalog =
+        typeof this.catalog === "function"
+          ? this.catalog(owner)
+          : (this.catalog ?? this.registry(owner));
+      // A member may run commands only on their own Mac.
+      const closedTo =
+        personalOnly ??
+        (member && args.capabilities.includes("exec") && this.hasPersonal(owner)
+          ? "member action restricted"
+          : undefined);
+      const offers = catalog
         .plan(args, {
           ...options,
           owner: member ? undefined : owner,
           reuse: t && !busy ? this.reusable(t, args.minutes ?? 5) : undefined,
+          personalOnly: closedTo,
         })
         .map((offer) =>
           !offer.reason && (busy || (outstanding && !offer.reuseLease))
@@ -318,6 +341,12 @@ export class Operations {
         selected: offers.find((offer) => !offer.reason) ?? null,
       };
     }
+    if (
+      (args.operation === "device_act" ||
+        args.operation === "device_release") &&
+      this.db.get(owner, args.task).leases.at(-1)?.personal
+    )
+      await this.turn(args.task);
     const t = this.db.get(owner, args.task);
     if (args.operation === "task_status") return status(t);
     if ("revision" in args) {
@@ -336,7 +365,7 @@ export class Operations {
         args.operation === "device_acquire" ||
         args.operation === "task_resume"
       )
-        return this.book(t, args, member);
+        return this.book(t, args, member, personalOnly);
       requireThat("lease" in args, "INVALID_INPUT");
       if (args.operation === "device_release") {
         const l = t.leases.find((l) => l.id === args.lease);
@@ -356,7 +385,11 @@ export class Operations {
         );
       if ("action" in args) {
         const a = args.action;
-        if (member) {
+        const own = this.ownMac(t, l);
+        // Moving files by path is only for a Mac on the person's own account.
+        if (a.type === "upload" || a.type === "download")
+          requireThat(own, "UNSUPPORTED_ACTION");
+        if (member && !own) {
           requireThat(
             a.type !== "exec" && a.type !== "install-url",
             "MEMBER_ACTION_RESTRICTED",
@@ -412,7 +445,14 @@ export class Operations {
               ? { type: "write", path: "main.swift", data: marker(a.word) }
               : a.type === "write"
                 ? { type: "write", path: a.path, data: Buffer.from(a.text) }
-                : a,
+                : a.type === "upload"
+                  ? {
+                      type: "upload",
+                      path: a.path,
+                      data: Buffer.from(a.base64, "base64"),
+                      append: a.append,
+                    }
+                  : a,
           );
           if (
             a.type === "record" &&
@@ -425,6 +465,8 @@ export class Operations {
             text: result.text,
             exitCode: result.exitCode,
             base64: result.data?.toString("base64"),
+            // A tap on their own Mac uses these pixels.
+            ...(own && a.type === "screen" ? pngSize(result.data) : {}),
           };
         });
       }
@@ -474,6 +516,26 @@ export class Operations {
     t.inbox = { ...t.inbox, allowed, message };
     this.db.save(t);
   }
+  // On a person's own Mac the live view and the agent take turns for a while
+  // instead of refusing each other. Read the task after this, never before.
+  private async turn(task: string) {
+    const line = this.db.turns.get(task) ?? [];
+    requireThat(line.length < 8, "BUSY");
+    this.db.turns.set(task, line);
+    const me = Symbol();
+    line.push(me);
+    const deadline = Date.now() + this.turnMs;
+    try {
+      while (
+        (line[0] !== me || this.db.busy.has(task)) &&
+        Date.now() < deadline
+      )
+        await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      line.splice(line.indexOf(me), 1);
+      if (!line.length) this.db.turns.delete(task);
+    }
+  }
   private async lock<R>(t: Task, run: () => Promise<R>) {
     requireThat(!this.db.busy.has(t.id), "BUSY");
     this.db.busy.add(t.id);
@@ -486,6 +548,7 @@ export class Operations {
   private boundProvider(t: Task, l: Lease, cleanup = false) {
     const provider = this.registry(t.owner).get(l.provider);
     requireThat(l.accountTag === provider.accountTag, "ACCOUNT_CHANGED");
+    requireThat(!!l.personal === !!provider.personal, "ACCOUNT_CHANGED");
     if (!cleanup)
       requireThat(
         (provider.privateOwner === undefined ||
@@ -495,6 +558,26 @@ export class Operations {
         "ACCOUNT_CHANGED",
       );
     return provider;
+  }
+  // The person's own connected Mac. Both the lease and the provider that
+  // serves it must say so, so a shared lease can never pass.
+  private ownMac(t: Task, l: Lease) {
+    return l.personal === true && this.boundProvider(t, l).personal === true;
+  }
+  private hasProvider(t: Task, l: Lease) {
+    try {
+      return !!this.registry(t.owner).get(l.provider);
+    } catch {
+      return false;
+    }
+  }
+  // A registry that cannot be built (a revoked grant) has no own Mac either.
+  private hasPersonal(owner: string) {
+    try {
+      return this.registry(owner).hasPersonal;
+    } catch {
+      return false;
+    }
   }
   private async act(t: Task, l: Lease, a: Action) {
     requireThat(l.target.capabilities.includes(needs(a)), "UNSUPPORTED_ACTION");
@@ -511,7 +594,12 @@ export class Operations {
     }
   }
   private async withActivity<R>(t: Task, l: Lease, run: () => Promise<R>) {
-    const result = await run();
+    const result = await run().catch((e) => {
+      // A slow transfer is not idle time. Keep the Mac for the retry in parts.
+      if (e instanceof Fault && e.message === "TRANSFER_TIMEOUT")
+        this.touch(t, l);
+      throw e;
+    });
     this.touch(t, l);
     return result;
   }
@@ -537,12 +625,18 @@ export class Operations {
     t: Task,
     input: Inputs["device_acquire"] | Inputs["task_resume"],
     member?: { budget?: object },
+    personalOnly?: string,
   ) {
-    if (member && "capabilities" in input)
-      requireThat(
-        !input.capabilities.includes("exec"),
-        "MEMBER_ACTION_RESTRICTED",
-      );
+    // A member may run commands only on their own Mac, so such a request
+    // closes every shared offer instead of failing outright.
+    if (
+      member &&
+      "capabilities" in input &&
+      input.capabilities.includes("exec")
+    ) {
+      requireThat(this.hasPersonal(t.owner), "MEMBER_ACTION_RESTRICTED");
+      personalOnly ??= "member action restricted";
+    }
     const fingerprint = digest(JSON.stringify(input));
     for (const l of t.leases) {
       if (l.key === input.key) {
@@ -592,7 +686,11 @@ export class Operations {
       }
     } else request = input;
     const registry = this.registry(t.owner);
-    requireThat(!registry.bookingsDisabled, "BOOKINGS_DISABLED");
+    if (registry.bookingsDisabled) {
+      // Shared bookings are off, but the person's own account still works.
+      requireThat(registry.hasPersonal, "BOOKINGS_DISABLED");
+      personalOnly ??= "shared bookings are disabled";
+    }
     const allocation = randomUUID();
     const options = {
       owner: member ? undefined : t.owner,
@@ -604,12 +702,14 @@ export class Operations {
       quoteId: input.quoteId,
       reuse,
       allocation: outstanding ? undefined : allocation,
+      personalOnly,
     };
     const selected = registry.select(request, options);
     if (selected.reuseLease) {
       const l = current(t, selected.reuseLease);
       const provider = this.boundProvider(t, l);
-      if (member)
+      // A lease on the person's own account is outside the shared ledger.
+      if (member && !(l.personal && provider.personal))
         requireThat(
           !provider.privateOwner && billedTo(provider, member.budget),
           "BUDGET_UNAVAILABLE",
@@ -634,36 +734,45 @@ export class Operations {
       // A new paid member booking needs a caller-approved ceiling. Retries
       // and zero-cost lease reuse above do not create a new reservation.
       requireThat(input.maxCents !== undefined, "COST_CAP_REQUIRED");
-      requireThat(billedTo(adapter, member.budget), "BUDGET_UNAVAILABLE");
+      if (!adapter.personal)
+        requireThat(billedTo(adapter, member.budget), "BUDGET_UNAVAILABLE");
       requireThat(
         !adapter.privateOwner && reservationCents && reservationCents > 0,
         "UNKNOWN_PRICE",
       );
       // The single writer persists checking before the first await, including
       // while provider preflight is in progress. Uncertain cleanup holds the slot.
-      requireThat(
-        !this.db
-          .active()
-          .some((other) => accountHash(other.owner) === accountHash(t.owner)),
-        "MEMBER_LEASE_OUTSTANDING",
-      );
+      // Only shared leases count: a Mac on their own account has its own limits.
+      if (!adapter.personal)
+        requireThat(
+          !this.db
+            .active()
+            .some(
+              (other) =>
+                accountHash(other.owner) === accountHash(t.owner) &&
+                other.leases.some((x) => !closed(x) && !x.personal),
+            ),
+          "MEMBER_LEASE_OUTSTANDING",
+        );
     }
     const l: Lease = {
       id: randomUUID(),
       fingerprint,
       key: input.key,
       provider,
-      target: member
-        ? {
-            ...target,
-            capabilities: target.capabilities.filter((c) => c !== "exec"),
-          }
-        : target,
+      target:
+        member && !adapter.personal
+          ? {
+              ...target,
+              capabilities: target.capabilities.filter((c) => c !== "exec"),
+            }
+          : target,
       until: Date.now() + input.minutes * 60000,
       state: adapter.accountTag ? "checking" : "pending",
       allocation,
       accountTag: adapter.accountTag,
       privateOwner: adapter.privateOwner,
+      ...(adapter.personal ? { personal: true as const } : {}),
       quoteId,
       requestedQuoteId: input.quoteId,
       estimatedCents,
@@ -733,6 +842,12 @@ export class Operations {
       // Reload the last committed revision. Never publish in-memory changes after a failed commit.
       const saved = this.db.get(t.owner, t.id);
       const lease = saved.leases.at(-1)!;
+      // The provider says it created nothing, so there is nothing to clean up.
+      if (e instanceof NotCreated) {
+        lease.state = "unbooked";
+        this.db.save(saved);
+        throw e;
+      }
       if (
         e instanceof BookingConflict ||
         lease.state === "checking" ||
@@ -818,6 +933,7 @@ export class Operations {
     let actualCents: (() => Promise<number | undefined>) | undefined;
     try {
       const p = this.boundProvider(t, l, true);
+      const known = !!l.remote;
       l.remote ||= await p.reconcile?.(l.allocation);
       if (l.remote && (await p.release(l.remote))) {
         l.state = "released";
@@ -826,9 +942,40 @@ export class Operations {
           const remote = l.remote;
           actualCents = () => p.actualCents!(remote);
         }
+      } else if (
+        l.personal &&
+        !known &&
+        !l.remote &&
+        p.reconcile &&
+        Date.now() > l.until + unverifiedMs
+      ) {
+        // A create that timed out can still make a Mac, one that never armed
+        // its shutdown. So search for long, then take it as never created.
+        l.state = "unbooked";
       }
-    } catch {
-      /* Keep the reservation until destruction is verified. */
+    } catch (e) {
+      // A cancelled key or a lost stored key cannot be checked. After a wide
+      // margin close the lease and say so, or it stays stuck for ever.
+      if (l.personal && Date.now() > l.until + unverifiedMs) {
+        const why =
+          e instanceof KeyRejected
+            ? "Key cancelled"
+            : !this.hasProvider(t, l)
+              ? "Stored key unavailable"
+              : undefined;
+        if (why) {
+          l.state = "released";
+          l.releasedAt = Date.now();
+          // Only a lease that reached ready has an armed shutdown.
+          l.releaseNote =
+            why +
+            ", so Shiply could not check. " +
+            (l.lastActivityAt === undefined
+              ? "Check your devboxes on Namespace."
+              : "The Mac was set to shut itself down. Check your devboxes on Namespace.");
+        }
+      }
+      /* Otherwise keep the reservation until destruction is verified. */
     }
     this.db.save(t);
     if (actualCents) {

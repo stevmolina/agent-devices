@@ -2067,3 +2067,32 @@ body.compare {
   margin: 8px 10px 0 0;
   color: var(--blue);
 }
+
+/* Connections. Long commands scroll inside the card, never the page. */
+#section .panel.connection {
+  grid-template-columns: minmax(0, 1fr);
+}
+#section .connection p {
+  margin: 0;
+  font-size: 13px;
+}
+#section .connection h3 {
+  font-size: 14px;
+  margin: 8px 0 0;
+}
+#section .connection .row {
+  gap: 10px;
+}
+#section .connection .inline {
+  flex-wrap: wrap;
+}
+.connection pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #ffffff80;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}

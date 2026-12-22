@@ -62,9 +62,25 @@ export function catalogs(
         throw Error("Read only");
       },
     }));
+  const registry = new Registry(configured, routes, blocked);
+  const publicCatalog = new Registry(publicProviders, routes);
   return {
-    registry: new Registry(configured, routes, blocked),
-    publicCatalog: new Registry(publicProviders, routes),
+    registry,
+    publicCatalog,
     idleTimeoutMs,
+    // One person's registries. Their own provider is added last and is never
+    // metered or blocked, so shared limits and switches cannot reach it. With
+    // no own provider these are the shared registries themselves.
+    person(own: Provider | undefined) {
+      return {
+        registry: own
+          ? new Registry([...configured, own], routes, blocked)
+          : registry,
+        restricted: own
+          ? new Registry([...publicProviders, own], routes)
+          : publicCatalog,
+        alone: own ? new Registry([own], routes) : undefined,
+      };
+    },
   };
 }
