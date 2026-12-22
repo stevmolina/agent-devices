@@ -8,10 +8,10 @@ Run pnpm install --frozen-lockfile and pnpm build. With the existing tenant's WO
 
 ## Release in order
 
-1. Confirm the Vercel owner, production repository, revision and compiled dist/studio/preview output. Reconcile any newer design edits with the deployed activity chart and layout included here. Do not register an unverified origin.
+1. Confirm the `shiply-ui` Dokploy application, its main branch source and its HTTPS origin. Do not register an unverified origin.
 2. In the existing WorkOS tenant verify Google and email, and add exactly the confirmed HTTPS origin plus /auth/callback. Keep existing defaults. Sign-out deletes the opaque session and revokes the WorkOS session via the API. It returns to the same site without a provider redirect. Google Pipes and MCP authorization are independent.
 3. Follow deploy.md for the single OVH coordinator. Set STUDIO_ORIGIN to the verified HTTPS origin without a trailing slash. Inject WORKOS_CLIENT_ID and WORKOS_API_KEY into that server only. Keep the existing access, issuer, spending controls and persistent volume. Protect the SQLite file and backups as sensitive unencrypted data. The API is disabled without STUDIO_ORIGIN.
-4. Release the compiled site with vercel.json using the existing pipeline. Verify same-origin proxy cookies, query forwarding, no caching or logging of callback parameters and private requests, and byte-range playback. Check anonymous QA, two independent sign-ins, role removal, sign-out, and anonymous MCP rejection. Roll back the frontend first and unset STUDIO_ORIGIN to disable the API. Preserve the volume.
+4. Release the site by merging to main. See [Deploy the UI](deploy.md#deploy-the-ui). Verify same-origin proxy cookies, query forwarding, no caching or logging of callback parameters and private requests, and byte-range playback. Check anonymous QA, two independent sign-ins, role removal, sign-out, and anonymous MCP rejection. Roll back the frontend first and unset STUDIO_ORIGIN to disable the API. Preserve the volume.
 
 ## Boundaries
 
