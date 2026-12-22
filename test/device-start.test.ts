@@ -467,6 +467,58 @@ test("free providers pass the zero-cost catalog, paid ones do not", async () => 
   assert.equal(offer.free, true);
 });
 
+test("zero-cost also blocks linked apps using a person's own connected account", async (t) => {
+  const s = setup(t);
+  const own = fake(
+    "namespace",
+    [{ os: "macos", kind: "vm", capabilities: ["screen"] }],
+    { personal: true },
+  );
+  const { alone, restricted } = catalogs([], { DEVICES_ZERO_COST: "1" }).person(
+    own,
+  );
+  assert(alone);
+  const ops = new Operations(s.db, () => alone, restricted);
+  ops.policy = s.policy;
+  s.policy.setLimits(accountHash("alice"), {
+    dailyLimitCents: 100,
+    monthlyLimitCents: 100,
+  });
+  const answer = await s.call(
+    "device_start",
+    { goal: "check the Mac app", key: "linked" },
+    s.ctx("alice", { ops }),
+  );
+  assert.equal(answer.state, "unavailable");
+  assert.match(answer.reason, /paid devices are off/);
+  const { task } = (await ops.call("alice", "task_create", {
+    key: "direct",
+    goal: "check the Mac app",
+  })) as { task: string };
+  await assert.rejects(
+    ops.call(
+      "alice",
+      "device_acquire",
+      {
+        task,
+        key: "mac",
+        minutes: 5,
+        os: "macos",
+        kind: "vm",
+        capabilities: ["screen"],
+        maxCents: 40,
+      },
+      undefined,
+      false,
+      false,
+      undefined,
+      { strict: true },
+    ),
+    /BOOKINGS_DISABLED/,
+  );
+  assert.equal(own.creates.length, 0);
+});
+
 test("linked apps approve with the spend scope only, and MCP never lists it", async (t) => {
   const s = setup(t);
   const server = createServer();

@@ -1,3 +1,4 @@
+import { namespaceCapabilities } from "./namespace.js";
 import { change } from "./qa/beta.js";
 import { guidance, permitted, privileged, type Caller } from "./access.js";
 import { digest, scopedSubject } from "./store.js";
@@ -9,7 +10,7 @@ import { Fault, requireThat } from "./provider.js";
 import { guided } from "./guided.js";
 import { schemas, sessionCommands, type Command } from "./schema.js";
 import { approve, sessionCall, type StartContext } from "./sessions-start.js";
-import { decide, masked } from "./routing.js";
+import { decide, masked, preflightSummary } from "./routing.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 import type { Connections } from "./connections.js";
@@ -344,6 +345,13 @@ export function http(
         // A reused device keeps its comparison with a new booking.
         if (again?.kind !== "reuse") result.decision = again;
       }
+      if ("summary" in result)
+        result.summary = preflightSummary(
+          result.offers,
+          result.selected,
+          request,
+          result.decision ?? null,
+        );
     }
     // Someone with no Namespace account yet can be told how to get a Mac.
     const hint =
@@ -351,7 +359,10 @@ export function http(
       !caller.personal &&
       name === "device_plan" &&
       "offers" in result &&
-      (({ os, kind }) => os === "macos" && kind === "vm")(
+      (({ os, kind, capabilities }) =>
+        os === "macos" &&
+        kind === "vm" &&
+        capabilities.every((c) => namespaceCapabilities.includes(c)))(
         schemas.device_plan.parse(args),
       )
         ? { connect: connectHint }

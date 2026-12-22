@@ -24,10 +24,18 @@ import {
   listedRate,
   masked,
   measuredPrice,
+  preflightSummary,
   type Decision,
   type Offer,
   type RoutingOptions,
 } from "./routing.js";
+import {
+  buildFailoverRecovery,
+  recoveryFromFailedOver,
+  sanitizeRefusalError,
+  type FailoverRecovery,
+  type RefusalInput,
+} from "./recovery.js";
 import {
   isSessionCommand,
   schemas,
@@ -87,6 +95,21 @@ function pngSize(data?: Buffer) {
     ? { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
     : {};
 }
+// The failover record booked with the lease, rebuilt from its decision
+// when only that survived. Nothing here adds provider detail.
+function recoveryOf(l: Lease): { recovery: FailoverRecovery } | {} {
+  // A refused lease took nothing over, whatever its decision recorded.
+  if (l.state === "unbooked" || l.state === "conflict") return {};
+  const stored = l.recovery;
+  const recovery =
+    stored ??
+    recoveryFromFailedOver(
+      l.decision?.failedOver,
+      l.provider,
+      l.reservationCents,
+    );
+  return recovery ? { recovery } : {};
+}
 function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
   return {
@@ -112,6 +135,7 @@ function receipt(l: Lease, alias?: LeaseAlias) {
       ? { measuredCents: l.measuredCents }
       : {}),
     ...decisionOf(alias ?? l),
+    ...(!alias && recoveryOf(l)),
   };
 }
 function decisionOf({ decision }: { decision?: Decision }) {
@@ -442,16 +466,25 @@ export class Operations {
           : offer,
       );
       const selected = offers.find((offer) => !offer.reason) ?? null;
+      // A reused device is compared with what a new booking would cost.
+      const decision = explainChoice(
+        (changed) => catalog.plan(args, changed),
+        selected?.reuseLease ? planned : offers,
+        selected ?? undefined,
+        routing,
+        !!member,
+      );
+      const shownOffers = member ? offers.map(masked) : offers;
+      const shownSelected = selected && member ? masked(selected) : selected;
       return {
         offers,
         selected,
-        // A reused device is compared with what a new booking would cost.
-        decision: explainChoice(
-          (changed) => catalog.plan(args, changed),
-          selected?.reuseLease ? planned : offers,
-          selected ?? undefined,
+        decision,
+        summary: preflightSummary(
+          shownOffers,
+          shownSelected,
           routing,
-          !!member,
+          decision,
         ),
       };
     }
@@ -826,6 +859,7 @@ export class Operations {
       personalOnly ??= "shared bookings are disabled";
     }
     const failed: NonNullable<Decision["failedOver"]> = [];
+    const refused: RefusalInput[] = [];
     // Another provider is tried only when the caller named none.
     const movable =
       !input.expectedProvider && !input.quoteId && !registry.routeFor(request);
@@ -865,7 +899,12 @@ export class Operations {
                 adapter.privateOwner === first.adapter.privateOwner),
             "ROUTE_CHANGED",
           );
-          requireThat(!booking.paidOff || adapter.free, "BOOKINGS_DISABLED");
+          requireThat(
+            adapter.free ||
+              (!booking.paidOff &&
+                !(booking.strict && registry.bookingsDisabled)),
+            "BOOKINGS_DISABLED",
+          );
           if (adapter.free) this.freeSlot(t.owner);
           else {
             if (member) this.memberBooking(t, input, member, adapter, selected);
@@ -905,8 +944,17 @@ export class Operations {
         this.db.save(t);
         return receipt(l, alias);
       }
-      const attempt = { refused: false, dispatched: false };
+      const attempt: {
+        refused: boolean;
+        dispatched: boolean;
+        safety?: RefusalInput["safety"];
+      } = { refused: false, dispatched: false };
       try {
+        const recovery = buildFailoverRecovery(
+          refused,
+          selected.provider,
+          selected.reservationCents,
+        );
         return await this.create(
           t,
           request,
@@ -923,6 +971,7 @@ export class Operations {
             : decision,
           attempt,
           booking,
+          recovery,
         );
       } catch (e) {
         if (!movable || !attempt.refused) throw e;
@@ -930,9 +979,15 @@ export class Operations {
         if (cap !== undefined && attempt.dispatched)
           cap -= selected.reservationCents!;
         first ??= { error: e, adapter: adapter! };
-        failed.push({
+        const safety = attempt.safety ?? "proven_no_creation";
+        const error = sanitizeRefusalError(e, safety);
+        failed.push({ provider: selected.provider, error });
+        refused.push({
           provider: selected.provider,
-          error: e instanceof Fault ? e.message : "PREFLIGHT_FAILED",
+          error,
+          safety,
+          dispatched: attempt.dispatched,
+          reservationCents: attempt.dispatched ? selected.reservationCents : 0,
         });
         t = this.db.get(t.owner, t.id);
       }
@@ -1009,8 +1064,13 @@ export class Operations {
     fingerprint: string,
     files: Map<string, Buffer>,
     decision: Decision | null,
-    attempt: { refused: boolean; dispatched: boolean },
+    attempt: {
+      refused: boolean;
+      dispatched: boolean;
+      safety?: RefusalInput["safety"];
+    },
     booking: Booking,
+    recovery?: FailoverRecovery | null,
   ) {
     const { provider, target, quoteId, estimatedCents, reservationCents } =
       selected;
@@ -1049,6 +1109,7 @@ export class Operations {
       ...(rate ? { rate } : {}),
       ...decisionOf({ decision: decision ?? undefined }),
     };
+    if (recovery) l.recovery = recovery;
     t.leases.push(l);
     this.db.save(t);
     const started = Date.now();
@@ -1121,6 +1182,8 @@ export class Operations {
       // Reload the last committed revision. Never publish in-memory changes after a failed commit.
       const saved = this.db.get(t.owner, t.id);
       const lease = saved.leases.at(-1)!;
+      // This lease did not take over, so it keeps no failover record.
+      delete lease.recovery;
       if (!dispatchFailed || e !== dispatchFailure)
         this.health.failed(this.healthScope(t.owner, adapter), e);
       // Proof that nothing exists: the provider says so, or it failed before
@@ -1131,6 +1194,8 @@ export class Operations {
         !(e instanceof BookingConflict) &&
         !(e instanceof Fault && e.message === "BOOKINGS_DISABLED");
       attempt.refused = !created && (e instanceof NotCreated || preflight);
+      if (attempt.refused)
+        attempt.safety = e instanceof NotCreated ? "not_created" : "preflight";
       if (attempt.refused) observe(false);
       // The provider says it created nothing, so there is nothing to clean up.
       if (e instanceof NotCreated) {

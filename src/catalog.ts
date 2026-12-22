@@ -69,23 +69,22 @@ export function catalogs(
       },
     }));
   const registry = new Registry(configured, routes, blocked, history);
-  const publicCatalog = new Registry(publicProviders, routes);
+  const publicCatalog = new Registry(publicProviders, routes, blocked);
   return {
     registry,
     publicCatalog,
     idleTimeoutMs,
-    // One person's registries. Their own provider is added last and is never
-    // metered or blocked, so shared limits and switches cannot reach it. With
-    // no own provider these are the shared registries themselves.
+    // The person's provider stays outside the shared ledger. Preserve the
+    // switch on each catalog so linked-app bookings can enforce it too.
     person(own: Provider | undefined) {
       return {
         registry: own
           ? new Registry([...configured, own], routes, blocked, history)
           : registry,
         restricted: own
-          ? new Registry([...publicProviders, own], routes)
+          ? new Registry([...publicProviders, own], routes, blocked)
           : publicCatalog,
-        alone: own ? new Registry([own], routes) : undefined,
+        alone: own ? new Registry([own], routes, blocked) : undefined,
       };
     },
   };

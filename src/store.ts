@@ -1,3 +1,4 @@
+import type { FailoverRecovery } from "./recovery.js";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { mkdirSync, chmodSync } from "node:fs";
@@ -61,6 +62,7 @@ export type Lease = {
   reason?: string;
   endReason?: "released" | "idle" | "expired" | "failed" | "cancelled";
   replay?: "recording" | "saving" | "ready" | "none";
+  recovery?: FailoverRecovery;
   decision?: Decision;
   // The kind that was asked for, and the rate booked. The rate is never
   // returned to callers.
