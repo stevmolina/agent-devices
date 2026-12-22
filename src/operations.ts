@@ -242,6 +242,12 @@ export class Operations {
       return {};
     });
   }
+  // Keeps the video of a released lease. Answers whether it was saved.
+  onReplay?: (
+    task: Task,
+    lease: Lease,
+    video: { data: Buffer; mime: "video/webm" | "video/mp4" },
+  ) => unknown;
   constructor(
     private db: Store,
     private registry: (owner: string) => Registry,
@@ -730,6 +736,11 @@ export class Operations {
     const { provider, target, quoteId, estimatedCents, reservationCents } =
       selected;
     const adapter = registry.get(provider);
+    requireThat(
+      !adapter.allows || adapter.allows(t.owner),
+      "PROVIDER_UNAVAILABLE",
+    );
+    const open = "open" in input ? input.open : undefined;
     if (member) {
       // A new paid member booking needs a caller-approved ceiling. Retries
       // and zero-cost lease reuse above do not create a new reservation.
@@ -777,6 +788,8 @@ export class Operations {
       requestedQuoteId: input.quoteId,
       estimatedCents,
       reservationCents,
+      ...(open ? { open } : {}),
+      ...(adapter.replay ? { replay: "recording" as const } : {}),
     };
     t.leases.push(l);
     this.db.save(t);
@@ -824,6 +837,7 @@ export class Operations {
           this.db.save(t);
         },
         minutes: input.minutes,
+        ...(l.open ? { open: l.open } : {}),
       });
       requireThat(l.remote, "UNKNOWN_ALLOCATION");
       // A crash during restore must trigger cleanup, never replay a half-finished action.
@@ -845,6 +859,7 @@ export class Operations {
       // The provider says it created nothing, so there is nothing to clean up.
       if (e instanceof NotCreated) {
         lease.state = "unbooked";
+        if (lease.replay) lease.replay = "none";
         this.db.save(saved);
         throw e;
       }
@@ -978,6 +993,8 @@ export class Operations {
       /* Otherwise keep the reservation until destruction is verified. */
     }
     this.db.save(t);
+    if (l.replay === "recording" && l.state === "released")
+      await this.keepReplay(t, l);
     if (actualCents) {
       let cents: number | undefined;
       const timeout = new AbortController();
@@ -997,6 +1014,21 @@ export class Operations {
       }
     }
     return receipt(l);
+  }
+  // After a verified release only. A failure here loses the video, never the
+  // release, and is not tried again.
+  private async keepReplay(t: Task, l: Lease) {
+    l.replay = "saving";
+    this.db.save(t);
+    let saved: unknown;
+    try {
+      const video = await this.boundProvider(t, l, true).replay?.(l.remote!);
+      if (video) saved = await this.onReplay?.(t, l, video);
+    } catch {
+      // The receipt says none.
+    }
+    l.replay = saved ? "ready" : "none";
+    this.db.save(t);
   }
   private hasViewer(l: Lease) {
     const operations: Operations & {

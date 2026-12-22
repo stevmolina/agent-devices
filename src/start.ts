@@ -15,6 +15,7 @@ import { computer } from "./computer.js";
 import { serverConfig } from "./config.js";
 import { http } from "./http.js";
 import { installedLimrun } from "./limrun.js";
+import { linuxFromSocket } from "./linux-browser.js";
 import { offline } from "./offline.js";
 import { Operations } from "./operations.js";
 import { Fault, requireThat, type Provider } from "./provider.js";
@@ -84,6 +85,21 @@ async function main() {
     if (env.COMPUTER_API_KEY) providers.push(computer(env.COMPUTER_API_KEY));
     if (env.LIM_API_KEY) providers.push(await installedLimrun(env.LIM_API_KEY));
   } else providers.push(offline());
+  // The free Linux browser, for the owner and the admins only. http() tells it
+  // each caller's current role, so a removed admin loses it on the next call.
+  const linux =
+    env.SHIPLY_SESSION_SOCKET && !fleet
+      ? linuxFromSocket(env.SHIPLY_SESSION_SOCKET, {
+          // Pages may not reach this server through its own public names.
+          blocked: [origin, env.STUDIO_ORIGIN ?? ""]
+            .flatMap((url) => URL.parse(url)?.hostname ?? [])
+            .concat((env.SHIPLY_TUNNEL_BLOCK ?? "").split(",").filter(Boolean)),
+        })
+      : undefined;
+  if (linux) {
+    if (owner) linux.permit(owner);
+    providers.push(linux);
+  }
   // A rollback to private access must not reset the budget, prevent cleanup
   // of an existing admin's lease or strand an undelivered notice.
   const file = resolve(dataDir, "spending.sqlite");
@@ -147,31 +163,42 @@ async function main() {
   const audit = live
     ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
     : undefined;
-  const app = http(ops, {
-    studio:
-      live && env.STUDIO_ORIGIN
-        ? studioApi(
-            env.STUDIO_ORIGIN,
-            resolve(dataDir, "studio.sqlite"),
-            authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
-              owner,
-              teamEmails,
-              executorEmails,
-              executorOrg,
-              adminEmails,
-              publicAccess,
-            }),
-            db,
-            undefined,
-            env.SHIPLY_QA_SOCKET
-              ? (input, live) =>
-                  isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
-              : undefined,
+  const studio =
+    live && env.STUDIO_ORIGIN
+      ? studioApi(
+          env.STUDIO_ORIGIN,
+          resolve(dataDir, "studio.sqlite"),
+          authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
             owner,
-            connections,
-            audit,
-          )
-        : undefined,
+            teamEmails,
+            executorEmails,
+            executorOrg,
+            adminEmails,
+            publicAccess,
+          }),
+          db,
+          undefined,
+          env.SHIPLY_QA_SOCKET
+            ? (input, live) =>
+                isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
+            : undefined,
+          owner,
+          connections,
+          audit,
+        )
+      : undefined;
+  if (studio)
+    ops.onReplay = restrictedOps.onReplay = (task, lease, video) =>
+      studio.saveReplay(task.owner, task.id, lease.id, video);
+  const app = http(ops, {
+    studio,
+    seen(caller) {
+      studio?.seen(caller.subject, caller.account, caller.org);
+      linux?.permit(
+        caller.subject,
+        caller.role === "owner" || caller.role === "admin",
+      );
+    },
     fleet,
     google:
       live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY

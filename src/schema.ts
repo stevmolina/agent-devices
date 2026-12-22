@@ -130,6 +130,13 @@ export const schemas = {
       expectedProvider,
       ...target,
       ...routing,
+      open: z
+        .union([
+          z.strictObject({ app: z.literal("huerta") }),
+          z.strictObject({ url }),
+        ])
+        .optional()
+        .describe("Linux browser only: what to show first."),
     })
     .refine(validTargetModel, invalidModel),
   device_act: z.strictObject({ task, lease, action }),

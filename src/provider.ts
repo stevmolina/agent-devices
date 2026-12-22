@@ -152,6 +152,8 @@ export interface Provider {
     key: string;
     minutes: number;
     reservationCents?: number;
+    // What a browser shows first. Without it, the bundled test app.
+    open?: { app: "huerta" } | { url: string };
     validateDispatch?: () => void;
     dispatch?: () => void;
   }): Promise<string>;

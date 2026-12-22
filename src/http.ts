@@ -63,6 +63,8 @@ export function http(
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
     connections?: Connections;
+    // Every verified caller, with the role they have right now.
+    seen?: (caller: Caller) => void;
   },
 ) {
   const app = express();
@@ -78,6 +80,7 @@ export function http(
     const caller = await identify(identity, token, verified);
     // A connected account lets this person use their own Mac, nothing shared.
     if (config.connections?.connected(caller.subject)) caller.personal = true;
+    config.seen?.(caller);
     return caller;
   }
   async function identify(

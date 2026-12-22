@@ -59,6 +59,7 @@ export type Lease = {
   reason?: string;
   endReason?: "released" | "idle" | "expired" | "failed" | "cancelled";
   replay?: "recording" | "saving" | "ready" | "none";
+  open?: { app: "huerta" } | { url: string };
 };
 export function closed(l: Pick<Lease, "state">) {
   return (
