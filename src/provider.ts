@@ -28,10 +28,6 @@ export const capability = z.enum([
   "input",
   "record",
 ]);
-export type OS = z.infer<typeof os>;
-export type Kind = z.infer<typeof kind>;
-export type Model = z.infer<typeof model>;
-export type Capability = z.infer<typeof capability>;
 // What an Android app needs. Declared by the caller, never guessed.
 // nativeAbis lists the processor builds inside the APK (its lib/ folders).
 // An empty list means the app has no native code and runs anywhere.
@@ -42,6 +38,10 @@ export const androidNeeds = z.strictObject({
   playServices: z.boolean(),
 });
 export type AndroidNeeds = z.infer<typeof androidNeeds>;
+export type OS = z.infer<typeof os>;
+export type Kind = z.infer<typeof kind>;
+export type Model = z.infer<typeof model>;
+export type Capability = z.infer<typeof capability>;
 export type Target = {
   os: OS;
   kind: Kind;
