@@ -3,6 +3,7 @@ import { linux } from "./linux.js";
 import { viewerSelection, watchLinux } from "./beta-viewer.js";
 import { devices } from "./devices.js";
 import { history as pastSessions } from "./history.js";
+import { deviceUsage, figure, spec } from "./usage.js";
 import { gallery } from "./gallery.js";
 import { placeOf, places } from "./places.js";
 import {
@@ -229,7 +230,6 @@ function logout() {
 }
 function menu(open) {
   document.body.classList.toggle("menu", open);
-  $("veil").hidden = !open;
   $("hamburger")?.setAttribute("aria-expanded", String(open));
 }
 function jump() {
@@ -260,44 +260,41 @@ function jump() {
   $("query").focus();
 }
 function shell() {
-  const brand =
-    '<a href="/" class="brand"><span class="mark" aria-hidden="true"></span>Shiply</a>';
-  $("top").innerHTML =
-    `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
- <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
- ${account ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">+ New project</option></select>` : "Demo project"}</div>
- ${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
- <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
- ${account ? "" : '<a class="primary action" href="/dashboard">Sign in</a>'}`;
   const link = (k, name, on) =>
     `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" class="${on ? "active" : ""}" ${on ? 'aria-current="page"' : ""}>${name}</a>`;
   const here = placeOf(route);
   const shown = (place) => place.pages.filter((k) => Object.hasOwn(pages, k));
-  $("rail").innerHTML =
-    brand +
-    places
-      .filter((place) => shown(place).length)
-      .map((place) => link(shown(place)[0], place.name, place === here))
-      .join("") +
-    `<div class="bottom">${account ? `<button id="account" aria-label="Profile"><span class="avatar">${esc(account.email[0].toUpperCase())}</span><span>${esc(account.email.split("@")[0])}</span></button>` : ""}</div>`;
+  $("top").innerHTML =
+    `<a href="/" class="brand" aria-label="Shiply"><span class="mark" aria-hidden="true"></span></a>
+ <button id="hamburger" aria-label="Menu" aria-expanded="false" aria-controls="rail"><i></i><i></i></button>
+ <nav id="rail" aria-label="Main">${places
+   .filter((place) => shown(place).length)
+   .map((place) => link(shown(place)[0], place.name, place === here))
+   .join("")}</nav>
+ <div class="ends">${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}${
+   account
+     ? `<button id="account" aria-label="Account"><span class="avatar">${esc(account.email[0].toUpperCase())}</span></button>`
+     : '<a href="/dashboard">Sign in</a>'
+ }</div>`;
   const inside = shown(here);
   $("subnav").hidden = inside.length < 2;
-  $("subnav").innerHTML = inside
-    .map((k) => link(k, pages[k][0], k === route))
-    .join("");
+  $("subnav").innerHTML =
+    `<div>${inside.map((k) => link(k, pages[k][0], k === route)).join("")}</div>` +
+    (account
+      ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">New project…</option></select>`
+      : "");
   $("hamburger").onclick = () =>
     menu(!document.body.classList.contains("menu"));
-  $("veil").onclick = () => menu(false);
   $("rail").onclick = () => menu(false);
-  $("jump").onclick = jump;
   if (!account) return;
 
   $("account").onclick = () => {
     if (cloud) {
       ask(
         "Personal workspace",
-        `<p>${esc(account.email)} · ${esc(account.role)}</p><p>Private to your account. Browser previews use no paid devices.</p><div class="inline"><button type="button" class="outline" id="importLocal">Import local profile</button><button type="button" id="lock" class="outline">Sign out</button></div><a href="/">Preview a website on several screens</a><a href="/local">Open encrypted local profiles</a>`,
+        `<p>${esc(account.email)} · ${esc(account.role)}</p><p>Private to your account. Browser previews use no paid devices.</p><div class="inline"><button type="button" class="outline" id="importLocal">Import local profile</button><button type="button" id="lock" class="outline">Sign out</button></div><a href="/">Preview a website on several screens</a><button type="button" class="link" id="find">Find a page</button><a href="/local">Open encrypted local profiles</a>`,
       );
+      $("find").onclick = jump;
       $("importLocal").disabled = account.role === "viewer";
       $("importLocal").onclick = () =>
         ask(
@@ -397,14 +394,13 @@ function draw() {
   }
   $("qa").hidden = route !== "qa";
   section.hidden = route === "qa";
-  document.body.classList.toggle("compare", cloud && route === "live");
   document.body.dataset.place = placeOf(route).id;
   section.dataset.page = route;
   section.innerHTML = "";
   if (route !== "qa") views[route]();
 }
 function heading(text, action, fn) {
-  section.innerHTML = `<div class="row title"><div><h1>${pages[route][0]}</h1><p>${text}</p></div>${action ? `<button class="primary action" id="create">${glyph("plus")}${action}</button>` : ""}</div><div id="body"></div>`;
+  section.innerHTML = `<div class="row title"><div><h1>${pages[route][0]}</h1><p>${text}</p></div>${action ? `<button class="primary action" id="create">${action}</button>` : ""}</div><div id="body"></div>`;
   if (action) $("create").onclick = fn;
 }
 const badge = (v, on = false) =>
@@ -564,7 +560,7 @@ function templates() {
       `<div class="inline">${icon(profiles.find((p) => p.model === t.model).type)}${esc(t.name)}</div>`,
       `<code title="${t.id}">${t.id.slice(0, 10)}</code>`,
       modelName(t.model),
-      t.updated ? date(t.updated) : "—",
+      t.updated ? date(t.updated) : "Never",
       badge(t.category),
       `<div class="inline">${btn("start", "Launch")}${builds ? "" : btn("build", "Build")}${t.builtin || builds ? "" : btn("edit", "Edit")}${t.builtin ? "" : btn("delete", "Delete", true)}</div>`,
     ],
@@ -590,7 +586,7 @@ function templates() {
 }
 function launch(template = active.templates[0]) {
   ask(
-    "Launch browser sandbox",
+    "New browser preview",
     field("Name", "name", template.name) +
       choice("Platform", "model", platforms, template.model) +
       address(template.url) +
@@ -607,7 +603,7 @@ function launch(template = active.templates[0]) {
       };
       await commit(() => {
         if (active.sandboxes.filter((s) => !s.ended).length >= active.max)
-          throw Error("Close a sandbox or change the project limit.");
+          throw Error("Close a preview or change the project limit.");
         active.sandboxes.unshift(sandbox);
       });
       if (route === "live") return;
@@ -681,8 +677,8 @@ function renderActivity() {
     }),
   );
   $("activity").innerHTML =
-    `<div><div class="cap">Concurrency</div><div class="total">${open}<span> / ${active.max}</span></div><p>Open sandboxes</p></div>
- <div class="plot"><svg viewBox="0 -4 1000 110" preserveAspectRatio="none" role="img" aria-label="Local sandboxes over ${minutes} min, scale 0 to ${peak}, ${open} now">
+    `<div><div class="total">${open}<span> of ${active.max}</span></div><p>Open previews</p></div>
+ <div class="plot"><svg viewBox="0 -4 1000 110" preserveAspectRatio="none" role="img" aria-label="Open previews over ${minutes} min, scale 0 to ${peak}, ${open} now">
  <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#416afb" stop-opacity=".16"/><stop offset="1" stop-color="#416afb" stop-opacity=".01"/></linearGradient></defs>
  <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="#8194a649" stroke-dasharray="3 4" />
  <path d="${path}V100H0Z" fill="url(#area)" />
@@ -700,7 +696,7 @@ function sandboxes() {
   const open = rows.filter((s) => !s.ended).length;
   heading(
     `${esc(active.name)} · ${open} open · ${rows.length - open} closed`,
-    "New sandbox",
+    "New preview",
     () => launch(),
   );
   const buttons = document.createElement("div");
@@ -728,23 +724,23 @@ function sandboxes() {
     return;
   }
   table(
-    ["Device", "Sandbox ID", "Browser", "Status", "Duration", ""],
+    ["Device", "ID", "Browser", "Status", "Duration", ""],
     rows,
     (s) => {
       const profile = profiles.find((p) => p.model === s.model);
       return [
         `<div class="device-label">${glyph(profile.type)}<span>${esc(profile.name)}<small title="${esc(s.name)}">${esc(s.name)}</small></span></div>`,
         `<code title="${esc(s.id)}">${esc(s.id.slice(0, 8))}</code>`,
-        esc(s.browser || "—"),
+        esc(s.browser || "None"),
         badge(s.category, !s.ended),
         `<time title="Opened ${date(s.started)} · hours:minutes" ${s.ended ? "" : `data-start="${s.started}"`}>${elapsed(s.started, s.ended || Date.now())}</time>`,
-        `<button class="inspectBox" data-op="details" title="Sandbox details" aria-label="Details for ${esc(s.name)}">${glyph("arrow")}</button>`,
+        `<button class="inspectBox" data-op="details" title="Preview details" aria-label="Details for ${esc(s.name)}">${glyph("arrow")}</button>`,
       ];
     },
     (_, s) => {
       ask(
         s.name,
-        `<p>${esc(s.platform)} · ${esc(s.browser || "Local browser")} · ${s.category}</p><div class="mono">${esc(s.id)}</div><p>Opened ${date(s.started)}${s.ended ? " · Closed " + date(s.ended) : ""}</p><div class="inline">${s.ended ? "" : '<button id="stopBox" type="button" class="outline danger">Close sandbox</button>'}<button type="button" class="primary" id="openBox">${s.ended ? "Relaunch" : "Open"}</button></div>`,
+        `<p>${esc(s.platform)} · ${esc(s.browser || "Local browser")} · ${s.category}</p><div class="mono">${esc(s.id)}</div><p>Opened ${date(s.started)}${s.ended ? " · Closed " + date(s.ended) : ""}</p><div class="inline">${s.ended ? "" : '<button id="stopBox" type="button" class="outline danger">Close preview</button>'}<button type="button" class="primary" id="openBox">${s.ended ? "Relaunch" : "Open"}</button></div>`,
       );
       $("openBox").onclick = () => (s.ended ? launch(s) : preview(s));
       if (!s.ended)
@@ -783,7 +779,7 @@ function sandboxes() {
   refreshActivity = setInterval(renderActivity, 5000);
 }
 function general() {
-  heading("Workspace and project preferences.");
+  heading("Names for your workspace and this project.");
   $("body").innerHTML =
     `<form class="panel stack formgrid">${field("Workspace", "workspace", account.workspace)}${field("Project", "name", active.name)}<p>${cloud ? "Private synced workspace · " + esc(account.role) : "Storage · Encrypted local profile on this browser."}</p><div><button class="primary">Save changes</button></div></form>`;
   $("body").querySelector("form").onsubmit = (e) => {
@@ -796,9 +792,9 @@ function general() {
   };
 }
 function limits() {
-  heading("Controls for this project’s local previews.");
+  heading("For browser previews and reports in this project.");
   $("body").innerHTML =
-    `<form class="panel stack formgrid">${field("Maximum open sandboxes", "max", active.max, "number", 'min="1" max="50"')}${field("QA cost warning in USD · 0 disables warnings", "budget", active.budget, "number", 'min="0" max="100000" step=".01"')}<p>Warnings use imported cost data. They do not control provider charges.</p><div><button class="primary">Save limits</button></div></form>`;
+    `<form class="panel stack formgrid">${field("Most previews open at once", "max", active.max, "number", 'min="1" max="50"')}${field("Warn when a report costs more than, in USD. 0 turns it off", "budget", active.budget, "number", 'min="0" max="100000" step=".01"')}<p>The warning reads costs from imported reports. It does not limit what providers charge.</p><div><button class="primary">Save limits</button></div></form>`;
   $("body").querySelector("form").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -810,24 +806,44 @@ function limits() {
 }
 function usage() {
   const logs = active.sandboxes;
-  const count = logs.filter((x) => !x.ended).length;
-  heading("Activity for the selected project.");
-  $("body").innerHTML =
-    `<div class="summaryline"><div class="panel"><p>Sandbox launches</p><strong>${logs.length}</strong></div><div class="panel"><p>Open sandboxes</p><strong>${count} / ${active.max}</strong><progress max="${active.max}" value="${count}"></progress></div><div class="panel"><p>Imported QA runs</p><strong>${active.report?.runs.length || 0}</strong></div></div><div class="panel"><h2>Launches by platform</h2>${
-      profiles
-        .map((p) => {
-          const n = logs.filter((s) => s.model === p.model).length;
-          return n
-            ? `<div class="row">${p.name}<b>${n}</b></div><progress value="${n}" max="${logs.length}"></progress>`
-            : "";
-        })
-        .join("") || "<p>No launches recorded.</p>"
-    }<button class="outline" id="usageExport">Export activity</button></div>`;
+  const open = logs.filter((x) => !x.ended).length;
+  const runs = active.report?.runs || [];
+  const costs = runs
+    .flatMap((r) => r.targets.map((t) => t.costUSD))
+    .filter((x) => Number.isFinite(x) && x >= 0);
+  heading("");
+  const body = $("body");
   if (cloud) {
-    const panel = document.createElement("div");
-    $("body").prepend(panel);
-    stopMonitors = linux(panel, esc, true);
+    const used = document.createElement("div");
+    body.append(used);
+    stopMonitors = deviceUsage(used, { esc, toast });
   }
+  const platforms = profiles
+    .map((p) => [p.name, logs.filter((s) => s.model === p.model).length])
+    .filter(([, n]) => n)
+    .map(([name, n]) => name + " " + n);
+  const rest = document.createElement("div");
+  rest.innerHTML =
+    spec(
+      "Browser previews",
+      [
+        figure("Free", "They run in your browser"),
+        figure(open, "Open now, of " + active.max),
+        figure(logs.length, "Opened in this project"),
+      ],
+      platforms.length ? esc(platforms.join(", ")) + "." : "",
+    ) +
+    spec("Imported reports", [
+      figure(
+        costs.length
+          ? "$" + costs.reduce((a, b) => a + b, 0).toFixed(2)
+          : "None",
+        "Reported cost",
+      ),
+      figure(runs.length, runs.length === 1 ? "Run" : "Runs"),
+    ]) +
+    '<button type="button" class="link" id="usageExport">Export activity</button>';
+  body.append(rest);
   $("usageExport").onclick = () =>
     download(
       "usage.json",
@@ -840,13 +856,22 @@ function usage() {
     );
 }
 function billing() {
-  heading("Local previews are unmetered. No payment provider is connected.");
+  heading(
+    "Browser previews are free. Devices show their cost before you start.",
+  );
   const runs = active.report?.runs || [];
   const charges = runs.flatMap((r) => r.targets.map((t) => t.costUSD));
   const known = charges.filter((x) => Number.isFinite(x) && x >= 0);
   const total = known.reduce((a, b) => a + b, 0);
   $("body").innerHTML =
-    `<div class="panel"><h2>Browser previews</h2><p>No subscription or payment method is required for local previews.</p><h2>Reported QA costs</h2><strong>${known.length ? "$" + total.toFixed(2) : "Unavailable"}</strong><p>${known.length} of ${charges.length} sessions include costs in the imported report. This is not an invoice.</p>${active.budget && total >= active.budget ? '<p class="danger">Project cost warning reached.</p>' : ""}<div class="inline"><a class="outline action" href="#limits">Manage warnings</a><button id="costs" class="outline">Export costs</button></div></div>`;
+    spec(
+      "Imported reports",
+      [figure(known.length ? "$" + total.toFixed(2) : "None", "Reported cost")],
+      charges.length
+        ? `${known.length} of ${charges.length} sessions in the report include a cost. This is not an invoice.`
+        : "Import a test report to see its costs here.",
+    ) +
+    `<div class="panel">${active.budget && total >= active.budget ? '<p class="danger">Project cost warning reached.</p>' : ""}<div class="inline"><a class="link" href="#limits">Change the warning</a><button id="costs" class="link">Export costs</button></div></div>`;
   $("costs").onclick = () =>
     download(
       "costs.json",
@@ -1149,9 +1174,7 @@ const views = {
     stopMonitors = connections($("body"), ask, toast);
   },
   linux() {
-    heading(
-      "Private beta · Linux browsers and web emulation. Native verification pending.",
-    );
+    heading("Check a website in six Linux browsers. Private beta.");
     const body = $("body");
     const stop = linux(body, esc);
     const viewer = document.createElement("div");
@@ -1167,13 +1190,14 @@ const views = {
     };
   },
   history() {
-    heading("Past devices, recordings and tasks.");
+    heading("");
     stopMonitors = pastSessions($("body"), { ask, esc, toast });
   },
   live() {
     if (cloud) {
       const selection = viewerSelection();
-      heading("");
+      if (selection.kind === "run") heading("");
+      else section.innerHTML = '<div id="body"></div>';
       const body = $("body");
       if (selection.kind === "run")
         stopMonitors = watchLinux(body, ask, esc, selection);
@@ -1183,7 +1207,7 @@ const views = {
         stopMonitors = devices(body, { ask, esc, toast, task: selection.id });
       return;
     }
-    heading("", "New sandbox", () => launch());
+    heading("", "New preview", () => launch());
     const stop = showMonitors({
       cloud,
       project: active,

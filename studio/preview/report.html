@@ -8,23 +8,20 @@
 
     <meta name="application-name" content="Shiply" />
     <meta property="og:site_name" content="Shiply" />
-    <link rel="stylesheet" href="brand.css" />
+    <meta name="color-scheme" content="light" />
     <link rel="stylesheet" href="device-frames.css" />
-    <link rel="stylesheet" href="report.css" />
-    <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="studio.css" />
     <script type="module" src="workspace.js?v=private-viewer"></script>
   </head>
   <body>
-    <aside id="rail"></aside>
-    <button id="veil" aria-label="Close navigation" hidden></button>
+    <header id="top"></header>
     <div id="workspace">
-      <header id="top"></header>
       <nav id="subnav" aria-label="In this section" hidden></nav>
       <main id="section" hidden></main>
       <main id="qa" hidden>
         <div class="row title">
           <div>
-            <h1>QA report</h1>
+            <h1>Test report</h1>
             <div id="source"></div>
           </div>
           <div class="tools">
@@ -37,7 +34,7 @@
               accept=".json,.webm,.mp4"
             />
             <select id="history" aria-label="Run history"></select
-            ><button class="primary" id="download">Export ↓</button>
+            ><button class="primary" id="download">Export</button>
           </div>
         </div>
         <p id="error" role="alert" hidden></p>
@@ -51,7 +48,7 @@
         </div>
         <div id="matrix"></div>
         <details>
-          <summary>Sessions & costs</summary>
+          <summary>Sessions and costs</summary>
           <div id="sessions"></div>
         </details>
         <footer id="evidence"></footer>
