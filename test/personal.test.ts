@@ -444,6 +444,12 @@ test("a member runs commands on their own Mac and never on a shared one", async 
     plan.connect,
     "Connect your own Namespace account in Studio, Connections, to use a cloud Mac.",
   );
+  const interactive = await w.ok("erin", "device_plan", {
+    ...mac,
+    capabilities: ["exec", "files", "screen", "input", "install"],
+  });
+  assert.equal(interactive.connect, undefined);
+  assert.doesNotMatch(interactive.nextStep, /Namespace/);
   const linux = await w.ok("erin", "device_plan", {
     os: "linux",
     kind: "vm",

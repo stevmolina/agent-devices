@@ -285,6 +285,7 @@ test("configured model rates appear in the estimate and enforce a higher pre-cre
     rmSync(dir, { recursive: true, force: true });
   });
   const provider = priced("limrun", { centsPerMinute: 12 }, ipad);
+  delete provider.rate;
   provider.accountTag = "test";
   let dispatches = 0;
   provider.acquire = async ({ dispatch }) => {
@@ -334,7 +335,25 @@ test("configured model rates appear in the estimate and enforce a higher pre-cre
   assert.equal(dispatches, 1);
   assert.equal(budget.status().daily.reservedCents, 180);
   const mac: Target = { os: "macos", kind: "vm", capabilities: ["screen"] };
-  assert.equal(quotePrice(limrun, mac, 1).estimatedCents, null);
+  assert.equal(quotePrice(limrun, mac, 1).estimatedCents, 24);
+  assert.equal(
+    quotePrice(limrun, mac, 5, 0, Date.UTC(2027, 2, 22)).stale,
+    true,
+  );
+  const target: Target = {
+    ...mac,
+    capabilities: ["exec", "files", "screen", "input", "install"],
+  };
+  const pool = new Registry([{ ...limrun, targets: [target] }]);
+  const desktop = pool.select(target, { minutes: 5, maxCents: 432 });
+  assert.equal(desktop.provider, "limrun");
+  assert.equal(desktop.estimatedCents, 120);
+  assert.equal(desktop.reservationCents, 432);
+  assert.throws(
+    () => pool.select(target, { minutes: 5, maxCents: 431 }),
+    /MAX_COST_EXCEEDED/,
+  );
+  assert.equal(dispatches, 1);
 });
 
 test("planning checks reservation budget without writing, selection records denial without a charge", (t) => {
