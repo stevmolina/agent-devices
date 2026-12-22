@@ -18,6 +18,8 @@ import { computer } from "./computer.js";
 import { serverConfig } from "./config.js";
 import { http } from "./http.js";
 import { installedLimrun } from "./limrun.js";
+import { instabox } from "./instabox.js";
+import { History } from "./history.js";
 import { offline } from "./offline.js";
 import { Operations } from "./operations.js";
 import { Fault, requireThat, type Provider } from "./provider.js";
@@ -78,6 +80,7 @@ async function main() {
         !teamEmails.size &&
         !adminEmails.size &&
         !env.LIM_API_KEY &&
+        !env.INSTABOX_API_KEY &&
         !env.COMPUTER_API_KEY &&
         !env.DEVICES_KEYS_SECRET,
       "PRIVATE_ONLY",
@@ -86,6 +89,7 @@ async function main() {
   } else if (live) {
     if (env.COMPUTER_API_KEY) providers.push(computer(env.COMPUTER_API_KEY));
     if (env.LIM_API_KEY) providers.push(await installedLimrun(env.LIM_API_KEY));
+    if (env.INSTABOX_API_KEY) providers.push(instabox(env.INSTABOX_API_KEY));
   } else providers.push(offline());
   // A rollback to private access must not reset the budget, prevent cleanup
   // of an existing admin's lease or strand an undelivered notice.
@@ -114,7 +118,20 @@ async function main() {
           db,
         )
       : undefined;
-  const { idleTimeoutMs, person } = catalogs(providers, env, budget);
+  // Only a ranking hint, so the server starts without it.
+  let history: History | undefined;
+  if (live)
+    try {
+      history = new History(resolve(dataDir, "routing.sqlite"));
+    } catch {
+      console.error("Routing history unavailable. Ranking without it.");
+    }
+  const { idleTimeoutMs, person } = catalogs(
+    providers,
+    env,
+    budget,
+    history,
+  );
   const events = new Events();
   // Linked computers. Never with a private fleet.
   const hosts = fleet

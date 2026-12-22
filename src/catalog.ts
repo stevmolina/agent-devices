@@ -1,6 +1,7 @@
 import { zeroCost } from "./config.js";
 import { z } from "zod";
 import type { Budget } from "./budget.js";
+import type { History } from "./history.js";
 import { Registry, requireThat, type Provider } from "./provider.js";
 import { rateSchema } from "./routing.js";
 import { metered, withRouting } from "./spending.js";
@@ -9,6 +10,7 @@ export function catalogs(
   providers: Provider[],
   env: NodeJS.ProcessEnv,
   budget?: Budget,
+  history?: History,
 ) {
   const routes = z
     .record(z.string(), z.string().min(1))
@@ -38,11 +40,12 @@ export function catalogs(
     if (blocked)
       provider = {
         ...provider,
+        refresh: undefined,
         async acquire(): Promise<never> {
           requireThat(false, "BOOKINGS_DISABLED");
         },
       };
-    const priced = withRouting(provider, rates);
+    const priced = withRouting(provider, rates, history);
     return budget ? metered(priced, budget) : priced;
   });
   // Public planning must not disclose negotiated terms, private runners,
@@ -62,7 +65,7 @@ export function catalogs(
         throw Error("Read only");
       },
     }));
-  const registry = new Registry(configured, routes, blocked);
+  const registry = new Registry(configured, routes, blocked, history);
   const publicCatalog = new Registry(publicProviders, routes);
   return {
     registry,
@@ -76,7 +79,7 @@ export function catalogs(
       const own = providers.filter((p): p is Provider => !!p);
       return {
         registry: own.length
-          ? new Registry([...configured, ...own], routes, blocked)
+          ? new Registry([...configured, ...own], routes, blocked, history)
           : registry,
         restricted: own.length
           ? new Registry([...publicProviders, ...own], routes)

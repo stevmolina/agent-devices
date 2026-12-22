@@ -3,7 +3,7 @@ import express from "express";
 import { randomBytes } from "node:crypto";
 import { studioAssets, studioRoot } from "./studio-web.js";
 import { z } from "zod";
-import { schemas, type Command } from "./schema.js";
+import { type Command } from "./schema.js";
 import { requireThat } from "./provider.js";
 
 const slots = {
@@ -40,7 +40,13 @@ const status = z.object({
       lease: z.uuid(),
       state: z.string(),
       until: z.number(),
-      target: schemas.device_plan,
+      // Providers add fields of their own to a target, so ignore the rest.
+      target: z.object({
+        os: z.string(),
+        kind: z.string(),
+        model: z.string().optional(),
+        capabilities: z.array(z.string()),
+      }),
     }),
   ),
 });
@@ -68,7 +74,7 @@ export function linkedScreens(raw: unknown, call: Call) {
     const [system, mode, profile] = slots[key];
     requireThat(
       os === system &&
-        kind === mode &&
+        (kind === mode || (os === "android" && kind === "container")) &&
         (model ??
           (os === "ios"
             ? "iphone"

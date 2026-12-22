@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  androidNeeds,
   Fault,
   kind,
   model,
@@ -8,6 +9,7 @@ import {
   validTargetModel,
   type Capability,
 } from "./provider.js";
+import { recoveryFromFailedOver, type FailoverRecovery } from "./recovery.js";
 import type { Command } from "./schema.js";
 
 const path = z
@@ -45,12 +47,18 @@ export const guidedSchema = z
     os,
     kind,
     model: model.optional(),
+    android: androidNeeds.optional(),
+    expectedSeconds: z.int().min(1).max(900).optional(),
     minutes: z.int().min(1).max(15).default(5),
     maxCents: z.int().nonnegative().optional(),
     allowCharges: z.boolean().default(false),
     steps: z.array(step).min(1).max(8),
   })
   .refine(validTargetModel, { message: "Incompatible model", path: ["model"] })
+  .refine(({ os, android }) => !android || os === "android", {
+    message: "android needs require os android",
+    path: ["android"],
+  })
   .refine(
     ({ steps }) => {
       const recordings = steps.filter((s) => s.type === "record");
@@ -106,6 +114,36 @@ const capability: Record<Step["type"], Capability> = {
   record: "record",
 };
 
+// The booking's own failover record wins. A receipt that only carries
+// the decision is rebuilt from it, so neither path invents new detail.
+function recoveryOf(
+  receipt: Record<string, unknown>,
+): FailoverRecovery | undefined {
+  if (receipt.state === "unbooked" || receipt.state === "conflict")
+    return undefined;
+  const stored = receipt.recovery as FailoverRecovery | undefined;
+  if (stored?.refused?.length && typeof stored.tookOver === "string")
+    return stored;
+  const decision = receipt.decision as
+    { failedOver?: { provider: string; error: string }[] } | undefined;
+  return (
+    recoveryFromFailedOver(
+      decision?.failedOver,
+      receipt.provider,
+      receipt.reservationCents,
+    ) ?? undefined
+  );
+}
+function recoveryIn(leases: unknown): FailoverRecovery | undefined {
+  if (!Array.isArray(leases)) return undefined;
+  for (const lease of leases.toReversed())
+    if (lease && typeof lease === "object") {
+      const recovery = recoveryOf(lease as Record<string, unknown>);
+      if (recovery) return recovery;
+    }
+  return undefined;
+}
+
 // One coordinator owns the store. Operations locks individual calls only.
 const running = new Set<string>();
 
@@ -149,8 +187,12 @@ export async function guided(call: Call, input: Input) {
     capabilities,
     minutes,
     maxCents: input.maxCents,
+    ...(input.android ? { android: input.android } : {}),
+    ...(input.expectedSeconds
+      ? { expectedSeconds: input.expectedSeconds }
+      : {}),
   };
-  const { offers } = await call("device_plan", target);
+  const { offers, decision: planned } = await call("device_plan", target);
   const selected =
     Array.isArray(offers) && offers.find((o) => o.reason === null);
   if (!selected && Array.isArray(offers)) {
@@ -181,16 +223,27 @@ export async function guided(call: Call, input: Input) {
       status.task === task && Array.isArray(status.leases),
       "INVALID_STATUS",
     );
-    if (status.leases.length || status.revision !== 0)
-      return { task, state: "not_replayed" as const, results: [] };
+    if (status.leases.length || status.revision !== 0) {
+      const recovery = recoveryIn(status.leases);
+      return {
+        task,
+        state: "not_replayed" as const,
+        results: [],
+        ...(recovery ? { recovery } : {}),
+      };
+    }
 
+    // With an approved cap the booking may move to another provider if the
+    // first one refuses. Without one it stays pinned to the planned offer.
+    const pinned = input.maxCents === undefined || !input.allowCharges;
     const booked = await call("device_acquire", {
       ...target,
       task,
       key,
       maxCents: input.maxCents ?? selected.reservationCents,
-      quoteId: selected.quoteId,
-      expectedProvider: provider,
+      ...(pinned
+        ? { quoteId: selected.quoteId, expectedProvider: provider }
+        : {}),
     });
     const { lease } = booked;
     requireThat(
@@ -200,7 +253,7 @@ export async function guided(call: Call, input: Input) {
     const results: Record<string, unknown>[] = [];
     let error: string | undefined;
     try {
-      requireThat(booked.provider === provider, "ROUTE_CHANGED");
+      requireThat(!pinned || booked.provider === provider, "ROUTE_CHANGED");
       for (const action of steps) {
         const { type } = action;
         if (type === "checkpoint") {
@@ -232,7 +285,17 @@ export async function guided(call: Call, input: Input) {
       error = e instanceof Fault ? e.message : "OPERATION_FAILED";
     }
     const receipt = await release(call, task, lease);
-    const result = { task, lease, provider, results, release: receipt };
+    const recovery = recoveryOf(booked);
+    const result = {
+      task,
+      lease,
+      provider:
+        typeof booked.provider === "string" ? booked.provider : provider,
+      results,
+      release: receipt,
+      decision: booked.decision ?? planned ?? null,
+      ...(recovery ? { recovery } : {}),
+    };
     if (receipt.state !== "released")
       return {
         ...result,

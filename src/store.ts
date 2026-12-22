@@ -1,8 +1,10 @@
+import type { FailoverRecovery } from "./recovery.js";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, chmodSync } from "node:fs";
 import { join } from "node:path";
-import { requireThat, type Target } from "./provider.js";
+import { requireThat, type Kind, type Target } from "./provider.js";
+import type { Decision, Rate } from "./routing.js";
 export const digest = (data: Buffer | string) =>
   createHash("sha256").update(data).digest("hex");
 // An organization login gets its own namespace for the same person.
@@ -18,6 +20,7 @@ export type LeaseAlias = {
   fingerprint: string;
   quoteId: string;
   requestedQuoteId?: string;
+  decision?: Decision;
 };
 export type Lease = {
   id: string;
@@ -66,6 +69,16 @@ export type Lease = {
   resumeAt?: number;
   // The name of a device on a linked computer, kept for after it left.
   label?: { name: string; host: { id: string; name: string } };
+  recovery?: FailoverRecovery;
+  decision?: Decision;
+  // The kind that was asked for, and the rate booked. The rate is never
+  // returned to callers.
+  requestedKind?: Kind;
+  rate?: Rate;
+  startupMs?: number;
+  readyAt?: number;
+  usedSeconds?: number;
+  measuredCents?: number;
 };
 export function closed(l: Pick<Lease, "state">) {
   return (

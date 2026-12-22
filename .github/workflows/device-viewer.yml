@@ -18,6 +18,16 @@ jobs:
       - run: corepack enable && pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium firefox webkit
       - run: command -v ffmpeg || sudo apt-get install -y ffmpeg
+      - name: Check the Vista cart on desktop and emulated Pixel
+        run: pnpm exec tsx scripts/qa-pilot.ts
+      - name: Save the QA report and replays
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vista-qa
+          path: .devices/vista-pilot/board/
+          retention-days: 7
+          if-no-files-found: error
       - run: pnpm build && pnpm check
   existing-sessions:
     if: vars.CHECK_DEVICE_SESSIONS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft

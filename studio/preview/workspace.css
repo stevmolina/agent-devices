@@ -1541,6 +1541,148 @@ kbd {
   padding: 12px 0;
 }
 
+.cloudLaunch summary:focus-visible,
+.routingWhy summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.studioSessions .deviceInfo {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.routingWhy summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.routingOptions {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+.routingOptions li {
+  display: list-item;
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+  list-style: disc;
+}
+.routingOptions li::before {
+  content: none;
+}
+.routingForm {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.routingForm :is(h3, p) {
+  margin: 0;
+}
+.routingFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  align-items: end;
+  gap: 12px;
+}
+.routingForm label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.routingForm select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.routingForm .routingCheck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+}
+.routingForm .routingCheck input {
+  width: auto;
+}
+.routingForm [hidden],
+.routingForm[hidden] {
+  display: none;
+}
+.routingForm button {
+  justify-self: start;
+}
+.routingResult {
+  display: grid;
+  gap: 10px;
+}
+.routingResult:empty {
+  display: none;
+}
+.routingTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  overflow-wrap: break-word;
+}
+.routingTable :is(th, td) {
+  padding: 8px 6px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.studioSessions .routingTable tr > :is(th, td) {
+  text-align: left !important;
+  background: transparent;
+}
+.routingTable tbody th {
+  font-weight: 600;
+}
+.routingTable tr.chosen {
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+}
+/* The report styles size every strong and li for its own cards. */
+#section .studioSessions :is(.routingResult, .routingWhy) strong,
+#sheet .routingWhy strong {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+  letter-spacing: normal;
+}
+.cloudLaunch > .stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.routingFields label:last-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 480px) {
+  .routingTable,
+  .routingTable :is(tbody, tr, th, td) {
+    display: block;
+  }
+  .routingTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .routingTable tr {
+    padding: 8px;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  }
+  .routingTable :is(th, td) {
+    padding: 2px 0;
+    border: 0;
+  }
+  .routingTable td::before {
+    content: attr(data-label) ": ";
+    color: var(--mute);
+  }
+}
+
 .linuxBeta {
   overflow-wrap: anywhere;
 }

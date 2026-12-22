@@ -1,3 +1,4 @@
+import { namespaceCapabilities } from "./namespace.js";
 import { change } from "./qa/beta.js";
 import { guidance, permitted, privileged, type Caller } from "./access.js";
 import { digest, scopedSubject } from "./store.js";
@@ -8,6 +9,7 @@ import { verifiedEmail } from "./auth.js";
 import { Fault, requireThat } from "./provider.js";
 import { guided } from "./guided.js";
 import { schemas, type Command } from "./schema.js";
+import { decide, masked, preflightSummary } from "./routing.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 import type { Connections } from "./connections.js";
@@ -19,13 +21,13 @@ import { requireScope, type Links } from "./links.js";
 import { linkRoutes } from "./link-routes.js";
 const descriptions: Record<Command, string> = {
   device_plan:
-    "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, exclusions and USD estimates. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
+    "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, decision (why that one), exclusions and USD estimates. For Android, android (nativeAbis, playServices) opens cheaper containers. expectedSeconds sharpens the expected cost. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
   task_run:
     "Plan and run 1–8 steps on a new task, then verify release. Use a unique key. Live runs require explicit allowCharges. Set maxCents to cap the reservation. Only completed means success.",
   task_create: "Create a task. Reuse the same key for a retry.",
   task_status: "Read revision, next step, leases and release receipts.",
   device_acquire:
-    "Reuse this task’s compatible lease or book the cheapest eligible device by default. New member bookings require an approved maxCents. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries.",
+    "Reuse this task’s compatible lease or book the cheapest eligible device by default. New member bookings require an approved maxCents. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries. Takes android needs and expectedSeconds. The receipt's decision says why this provider was used.",
   device_act:
     "Run one supported action. For build-ios, marker writes main.swift and studio writes Offset.swift and Seed.swift. Both take a word. On the verified studio simulator, poster-png reads the latest exported frame as base64. An iPhone or iPad simulator also takes elements, info, install-url, launch, open-url, type, press-key, scroll and record. Elements, info and record stop return base64. On Android check input for type on a focused field and record for start and stop on the same lease. Stop returns a base64 MP4 up to 64 MiB. Use test data only.",
   task_checkpoint:
@@ -314,27 +316,42 @@ export function http(
     }
     if (member && "offers" in result && result.offers) {
       const request = schemas.device_plan.parse(args);
-      result.offers = result.offers.map(
-        ({ priceSource, startupMs, reliability, ...o }) =>
-          // Their own Mac keeps its shell and its price details.
-          o.personal
-            ? { ...o, priceSource, startupMs, reliability }
-            : {
-                ...o,
-                target: {
-                  ...o.target,
-                  capabilities: o.target.capabilities.filter(
-                    (c) => c !== "exec",
-                  ),
-                },
-                reason:
-                  o.reason ??
-                  (request.capabilities.includes("exec")
-                    ? "member action restricted"
-                    : null),
+      result.offers = result.offers.map((o) =>
+        // Their own Mac keeps its shell and its price details.
+        o.personal
+          ? o
+          : {
+              ...masked(o),
+              target: {
+                ...o.target,
+                capabilities: o.target.capabilities.filter((c) => c !== "exec"),
               },
+              reason:
+                o.reason ??
+                (request.capabilities.includes("exec")
+                  ? "member action restricted"
+                  : null),
+            },
       );
       result.selected = result.offers.find((o) => !o.reason) ?? null;
+      // Already worded for a member. Only the shell rule above can change it.
+      if ("decision" in result && request.capabilities.includes("exec")) {
+        const basis = result.decision?.basis;
+        const again = decide(result.offers, result.selected, {
+          ...request,
+          typicalSeconds:
+            basis?.source === "history" ? basis.seconds : undefined,
+        });
+        // A reused device keeps its comparison with a new booking.
+        if (again?.kind !== "reuse") result.decision = again;
+      }
+      if ("summary" in result)
+        result.summary = preflightSummary(
+          result.offers,
+          result.selected,
+          request,
+          result.decision ?? null,
+        );
     }
     // Someone with no Namespace account yet can be told how to get a Mac.
     const hint =
@@ -342,7 +359,10 @@ export function http(
       !caller.personal &&
       name === "device_plan" &&
       "offers" in result &&
-      (({ os, kind }) => os === "macos" && kind === "vm")(
+      (({ os, kind, capabilities }) =>
+        os === "macos" &&
+        kind === "vm" &&
+        capabilities.every((c) => namespaceCapabilities.includes(c)))(
         schemas.device_plan.parse(args),
       )
         ? { connect: connectHint }

@@ -33,6 +33,38 @@ pnpm qa board <run id> [run id to compare]
 
 `board` writes a folder with `results.json` and the first attempt's video of each result. Open `studio/preview/report.html`, choose Import results and select every file in that folder.
 
+## One-command local QA for UI PRs (Shiply)
+
+Given an app already registered with `qa_app_add` at an exact revision and a case already saved with `qa_case_save`, run one command. It runs desktop Chromium (`web-chromium`) and an emulated Pixel (`web-pixel`, browser-emulation, not Android) by default, waits with a bound, exports the board and videos, prints the first mismatch, and exits with a useful status. Only browser profiles are accepted. Repeat runs inherit the original profiles.
+
+```sh
+pnpm qa ui --app shop --revision <40hex> --case cart
+# alias: pnpm qa:ui --app shop --revision <40hex> --case cart
+pnpm qa ui --app shop --revision <40hex> --case cart --case other --targets web-chromium,web-pixel --timeout-ms 600000 --json
+```
+
+Exit status: `0` every cell passed with complete evidence, `1` an app check failed (see `First mismatch`), `2` blocked, incomplete evidence, interrupted, timed out, or an inconclusive comparison, `3` bad input (unknown app, case, revision, cloud target, or flag).
+
+Repeat after a fix, reusing the frozen cases and the existing comparison engine:
+
+```sh
+pnpm qa ui --repeat-of <runId> --revision <fixed-40hex>
+```
+
+This runs the same cases on the fixed revision, then runs `qa_compare`. It exits `0` only when the comparison says `fixed` or `passing`, `1` when `still-failing` or `broken`, and `2` when `inconclusive`. The board folder then holds both runs, so Import results shows them side by side.
+
+Output always names the run folder (evidence), the board folder with `results.json` and the exported videos, and one concise line such as `First mismatch: cart on web-chromium: check "total" after step "add" expected 2500, got 2400 at 0:01 in <video path> [reproducible]`.
+
+Copyable agent prompt:
+
+```text
+Run Shiply local UI QA for this PR. The app is already registered and the case is already saved; do not register or edit them, and do not use any cloud target.
+Run: pnpm qa ui --app <appId> --revision <40hex> --case <caseId>
+Wait for it to finish. Report its exit status, the one-line First mismatch (or "none"), the board folder, and the evidence/run folder. Do not claim a pass from exit 2.
+If I say I fixed it, run: pnpm qa ui --repeat-of <runId from the first run> --revision <fixed-40hex>
+Report the comparison outcome (fixed / still-failing / broken / passing / inconclusive) and the same folders. Only call a failing check fixed when its comparison outcome is fixed and the command exits 0.
+```
+
 From an agent, add a stdio MCP server that runs `pnpm --silent --dir /path/to/agent-devices qa:mcp`. Keep `--silent`, because other output on stdout breaks the protocol.
 
 Set `ANDROID_SERIAL` and `QA_DISPOSABLE_EMULATOR` to the same disposable emulator serial.

@@ -11,6 +11,7 @@ test("Studio watches and controls a free Linux browser for its owner", async (t)
     undefined,
     undefined,
     undefined,
+    false,
     "shiply-linux",
   );
   t.after(close);
@@ -38,9 +39,9 @@ test("Studio watches and controls a free Linux browser for its owner", async (t)
       headers,
       body: JSON.stringify(body),
     });
-  const quote = await (await live({ op: "quote" })).json();
+  const { quoteId, maxCents } = await (await live({ op: "quote" })).json();
   const { task, lease } = await (
-    await live({ ...quote, op: "launch", key: randomUUID(), confirmed: true })
+    await live({ quoteId, maxCents, op: "launch", key: randomUUID(), confirmed: true })
   ).json();
   // Make it the free browser the runner would give.
   const row = store.get("alice", task);
