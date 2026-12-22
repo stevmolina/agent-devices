@@ -49,10 +49,22 @@ only on port 80 or 443. The tunnel limits idle connections, concurrent
 connections and transfer size. The synthetic fixture loads directly from
 loopback inside the worker. The coordinator does not need the Docker socket.
 
+## Keep the socket configured across redeploys
+
+For a live owner deployment with `DEVICES_ZERO_COST=1` and `DEVICES_ALLOW_BOOKINGS=0`,
+the host can opt in by creating `/run/shiply-qa/session-block.txt` next to
+`session.sock`. Use a comma-separated list of the host's public IPv4 and IPv6
+addresses, including any public addresses that forward to this host. The file
+must contain at least one valid IP address. Keep the existing read-only mount.
+When `SHIPLY_SESSION_SOCKET` is absent, Shiply uses the socket and adds the file's
+IPs to any `SHIPLY_TUNNEL_BLOCK` entries. Because `/run` is temporary, arrange
+for the host to recreate the file after reboot.
+
 ## Roll back
 
-Release active Linux leases and confirm their replays. Remove
-`SHIPLY_SESSION_SOCKET` from the coordinator configuration and redeploy. Stop
+Release active Linux leases and confirm their replays. Set
+`SHIPLY_SESSION_SOCKET=0` in the coordinator configuration and redeploy.
+Remove the host opt-in file to keep the fallback off across future redeploys. Stop
 `shiply-session.socket` after the workers have finished. The QA socket and
 stored recordings can stay in place.
 

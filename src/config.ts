@@ -1,3 +1,5 @@
+import { readFileSync, statSync } from "node:fs";
+import { isIP } from "node:net";
 import { z } from "zod";
 import { isAbsolute } from "node:path";
 import { requireThat } from "./provider.js";
@@ -140,4 +142,38 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     allowBookings: !zeroCost(env) && allowBookings,
     revision,
   };
+}
+
+// The mounted host directory is the only source for the redeploy fallback.
+export function browserSessionConfig(
+  env: NodeJS.ProcessEnv,
+  fallbackAllowed: boolean,
+  directory = "/run/shiply-qa",
+) {
+  const blocked = (env.SHIPLY_TUNNEL_BLOCK ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const configuredSocket = env.SHIPLY_SESSION_SOCKET;
+  if (configuredSocket !== undefined) {
+    if (!configuredSocket || configuredSocket === "0") return;
+    return { socket: configuredSocket, blocked };
+  }
+  if (!fallbackAllowed || !zeroCost(env) || env.DEVICES_ALLOW_BOOKINGS !== "0")
+    return;
+  const socket = directory + "/session.sock";
+  const blockFile = directory + "/session-block.txt";
+  try {
+    if (!statSync(socket).isSocket() || !statSync(blockFile).isFile()) return;
+    const addresses = readFileSync(blockFile, "utf8")
+      .trim()
+      .split(",")
+      .map((entry) => entry.trim());
+    if (!addresses.every((entry) => isIP(entry) !== 0)) return;
+    return { socket, blocked: [...blocked, ...addresses] };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      console.error("Host browser session configuration could not be read.");
+    }
+  }
 }
