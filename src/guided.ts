@@ -9,6 +9,7 @@ import {
   validTargetModel,
   type Capability,
 } from "./provider.js";
+import { recoveryFromFailedOver, type FailoverRecovery } from "./recovery.js";
 import type { Command } from "./schema.js";
 
 const path = z
@@ -113,6 +114,36 @@ const capability: Record<Step["type"], Capability> = {
   record: "record",
 };
 
+// The booking's own failover record wins. A receipt that only carries
+// the decision is rebuilt from it, so neither path invents new detail.
+function recoveryOf(
+  receipt: Record<string, unknown>,
+): FailoverRecovery | undefined {
+  if (receipt.state === "unbooked" || receipt.state === "conflict")
+    return undefined;
+  const stored = receipt.recovery as FailoverRecovery | undefined;
+  if (stored?.refused?.length && typeof stored.tookOver === "string")
+    return stored;
+  const decision = receipt.decision as
+    { failedOver?: { provider: string; error: string }[] } | undefined;
+  return (
+    recoveryFromFailedOver(
+      decision?.failedOver,
+      receipt.provider,
+      receipt.reservationCents,
+    ) ?? undefined
+  );
+}
+function recoveryIn(leases: unknown): FailoverRecovery | undefined {
+  if (!Array.isArray(leases)) return undefined;
+  for (const lease of leases.toReversed())
+    if (lease && typeof lease === "object") {
+      const recovery = recoveryOf(lease as Record<string, unknown>);
+      if (recovery) return recovery;
+    }
+  return undefined;
+}
+
 // One coordinator owns the store. Operations locks individual calls only.
 const running = new Set<string>();
 
@@ -192,8 +223,15 @@ export async function guided(call: Call, input: Input) {
       status.task === task && Array.isArray(status.leases),
       "INVALID_STATUS",
     );
-    if (status.leases.length || status.revision !== 0)
-      return { task, state: "not_replayed" as const, results: [] };
+    if (status.leases.length || status.revision !== 0) {
+      const recovery = recoveryIn(status.leases);
+      return {
+        task,
+        state: "not_replayed" as const,
+        results: [],
+        ...(recovery ? { recovery } : {}),
+      };
+    }
 
     // With an approved cap the booking may move to another provider if the
     // first one refuses. Without one it stays pinned to the planned offer.
@@ -247,6 +285,7 @@ export async function guided(call: Call, input: Input) {
       error = e instanceof Fault ? e.message : "OPERATION_FAILED";
     }
     const receipt = await release(call, task, lease);
+    const recovery = recoveryOf(booked);
     const result = {
       task,
       lease,
@@ -255,6 +294,7 @@ export async function guided(call: Call, input: Input) {
       results,
       release: receipt,
       decision: booked.decision ?? planned ?? null,
+      ...(recovery ? { recovery } : {}),
     };
     if (receipt.state !== "released")
       return {

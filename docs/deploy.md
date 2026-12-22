@@ -80,7 +80,8 @@ new key when funds are available. Cleanup never requires spare budget.
 | Limrun iOS simulator or Xcode | $0.12 × (requested minutes + 1) × 3 |
 | Limrun Android emulator | $0.06 × (requested minutes + 1) × 3 |
 | InstaBox Linux or Android | $0.10, or the price of the booking plus 300 seconds if higher ([list price](routing.md#prices-and-spending)) |
-| Full macOS VM or unpriced route on a shared account | Blocked before creation |
+| Limrun macOS VM | $0.24 × (requested minutes + 1) × 3 |
+| Unpriced route on a shared account | Blocked before creation |
 
 [Limrun trial overage](https://limrun.com/pricing) covers the highest listed
 standard rates. Allow one rounding minute and up to three create attempts

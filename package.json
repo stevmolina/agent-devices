@@ -20,6 +20,7 @@
     "qa": "tsx src/qa/cli.ts",
     "qa:linux": "tsx scripts/qa-linux.ts",
     "qa:verify": "tsx --test test/qa-linux.ts",
+    "qa:ui": "tsx src/qa/cli.ts ui",
     "qa:mcp": "tsx src/qa/mcp.ts",
     "smoke": "tsx scripts/smoke.ts",
     "check": "tsc --noEmit && pnpm test",

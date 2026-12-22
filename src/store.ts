@@ -1,3 +1,4 @@
+import type { FailoverRecovery } from "./recovery.js";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { mkdirSync, chmodSync } from "node:fs";
@@ -54,6 +55,7 @@ export type Lease = {
     | "released";
   releasedAt?: number;
   humanPaused?: boolean;
+  recovery?: FailoverRecovery;
   decision?: Decision;
   // The kind that was asked for, and the rate booked. The rate is never
   // returned to callers.
