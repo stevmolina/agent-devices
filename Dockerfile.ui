@@ -1,0 +1,19 @@
+# The public Shiply UI. Separate from Dockerfile so a UI release never restarts
+# the coordinator.
+FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS build
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN corepack enable && pnpm install --frozen-lockfile
+COPY tsconfig.json ./
+COPY src ./src
+COPY studio/Offset.swift ./studio/
+COPY studio/preview ./studio/preview
+RUN pnpm build && rm dist/studio/preview/vercel.json
+
+FROM nginxinc/nginx-unprivileged:1.29-alpine
+COPY deploy/ui/coordinator.conf /etc/nginx/coordinator.conf
+COPY deploy/ui/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/studio/preview /usr/share/nginx/html
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8080/dashboard
