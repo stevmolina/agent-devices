@@ -15,6 +15,8 @@ export interface AuthKit {
   client: string;
   exchange(code: string, verifier: string): Promise<Identity>;
   member(identity: Identity): Promise<Member | null>;
+  // The same check for a linked app, which has no Studio session.
+  person?(subject: string, org: string): Promise<Member | null>;
   revoke(sid: string): Promise<void>;
 }
 
@@ -32,7 +34,49 @@ export function authKit(
 ): AuthKit {
   if (!/^client_\w+$/.test(client) || !key || !policy.owner)
     throw Error("Missing Studio credentials");
-  async function api(path: string, body?: object) {
+  const membershipPath = (subject: string, org: string) =>
+    "organization_memberships?" +
+    new URLSearchParams({ user_id: subject, organization_id: org });
+  // Who may sign in, and as what. Shared by Studio sessions and linked apps.
+  function allowed(
+    subject: string,
+    org: string,
+    user: any,
+    memberships: any,
+  ): Member | null {
+    const email = z.email().parse(user.email).toLowerCase();
+    const owner =
+      subject === policy.owner &&
+      !policy.publicAccess &&
+      !policy.adminEmails.size;
+    const admin = policy.adminEmails.has(email);
+    if (
+      !owner &&
+      !admin &&
+      !policy.publicAccess &&
+      !(
+        policy.executorEmails?.has(email) &&
+        (org || undefined) === policy.executorOrg
+      ) &&
+      !policy.teamEmails.has(email)
+    )
+      return null;
+    let role: Member["role"] = owner ? "owner" : admin ? "admin" : "member";
+    if (org) {
+      const membership = memberships.data.find(
+        (m: any) =>
+          m.user_id === subject &&
+          m.organization_id === org &&
+          m.status === "active",
+      );
+      const slug = membership?.role?.slug;
+      if (!["admin", "member", "viewer", "owner"].includes(slug)) return null;
+      if (slug === "viewer") role = "viewer";
+      if (slug === "member") role = "member";
+    }
+    return { email, role };
+  }
+  async function api(path: string, body?: object, missing = false) {
     const res = await fetch("https://api.workos.com/user_management/" + path, {
       redirect: "error",
       signal: AbortSignal.timeout(8000),
@@ -44,6 +88,8 @@ export function authKit(
       method: body ? "POST" : "GET",
       body: JSON.stringify(body),
     });
+    // Only a lookup of one user may read "not found" as "no such person".
+    if (missing && res.status === 404) return null;
     if (!res.ok) throw Error("WorkOS unavailable");
     return path === "sessions/revoke" || res.status === 204 ? null : res.json();
   }
@@ -80,12 +126,7 @@ export function authKit(
       const [user, sessions, memberships] = await Promise.all([
         api(path),
         api(path + "/sessions?limit=100"),
-        org
-          ? api(
-              "organization_memberships?" +
-                new URLSearchParams({ user_id: subject, organization_id: org }),
-            )
-          : null,
+        org ? api(membershipPath(subject, org)) : null,
       ]);
       if (
         user.id !== subject ||
@@ -100,37 +141,19 @@ export function authKit(
         )
       )
         return null;
-      const email = z.email().parse(user.email).toLowerCase();
-      const owner =
-        subject === policy.owner &&
-        !policy.publicAccess &&
-        !policy.adminEmails.size;
-      const admin = policy.adminEmails.has(email);
-      if (
-        !owner &&
-        !admin &&
-        !policy.publicAccess &&
-        !(
-          policy.executorEmails?.has(email) &&
-          (org || undefined) === policy.executorOrg
-        ) &&
-        !policy.teamEmails.has(email)
-      )
+      return allowed(subject, org, user, memberships);
+    },
+    async person(subject, org) {
+      // The user first: asking about a deleted user's membership may fail.
+      const user = await api(
+        "users/" + encodeURIComponent(subject),
+        undefined,
+        true,
+      );
+      if (!user || user.id !== subject || user.email_verified !== true)
         return null;
-      let role: Member["role"] = owner ? "owner" : admin ? "admin" : "member";
-      if (org) {
-        const membership = memberships.data.find(
-          (m: any) =>
-            m.user_id === subject &&
-            m.organization_id === org &&
-            m.status === "active",
-        );
-        const slug = membership?.role?.slug;
-        if (!["admin", "member", "viewer", "owner"].includes(slug)) return null;
-        if (slug === "viewer") role = "viewer";
-        if (slug === "member") role = "member";
-      }
-      return { email, role };
+      const memberships = org ? await api(membershipPath(subject, org)) : null;
+      return allowed(subject, org, user, memberships);
     },
     async revoke(session_id) {
       await api("sessions/revoke", { session_id });

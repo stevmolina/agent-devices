@@ -9,9 +9,29 @@ export type Caller = {
   role: "owner" | "admin" | "member" | "team";
   // Has connected their own Namespace account, so may use that Mac alone.
   personal?: boolean;
+  // Signed in through a linked app instead of a WorkOS token.
+  link?: { id: string; scopes: ReadonlySet<LinkScope> };
 };
-const free = new Set<Command>(["device_plan", "task_create", "task_status"]);
+export const linkScopes = [
+  "devices",
+  "replays",
+  "control",
+  "spend",
+  "host",
+] as const;
+export type LinkScope = (typeof linkScopes)[number];
+const free = new Set<Command>([
+  "device_plan",
+  "task_create",
+  "task_status",
+  "session_list",
+  "session_get",
+]);
 const execution = new Set<Command>([
+  "device_list",
+  "device_route",
+  "device_start",
+  "device_next",
   "task_run",
   "device_acquire",
   "task_resume",
@@ -35,7 +55,7 @@ type Status = {
   next?: string;
   leases?: Pick<Lease, "state" | "until">[];
   offers?: { reason: string | null }[];
-  selected?: { personal?: boolean } | null;
+  selected?: { personal?: boolean; provider?: string } | null;
   connect?: string;
 };
 export function guidance(
@@ -113,6 +133,26 @@ export function guidance(
     return step(
       "Check device_plan and obtain spending approval before setting allowCharges on task_run.",
     );
+  if (error === "BOOKINGS_STOPPED")
+    return step(
+      "An admin stopped all new bookings. Release, status and replays still work. Ask the admin before you book again.",
+    );
+  if (error === "SPENDING_APPROVAL_REQUIRED")
+    return step(
+      "This device costs money. The person must approve it in their app, or set a spending limit in Studio. An agent cannot approve it.",
+    );
+  if (error === "PERSONAL_LIMIT_REACHED")
+    return step(
+      "This booking is over your own spending limit. Change the limit in Studio, Connections, or use a free device.",
+    );
+  if (error?.startsWith("APPROVAL_"))
+    return step(
+      "The approval is used, expired or for another booking. Call device_route and ask the person to approve again.",
+    );
+  if (error === "FREE_LEASE_LIMIT")
+    return step(
+      "You already hold 3 free devices. Call device_release on one and confirm released.",
+    );
   if (error === "MEMBER_LEASE_OUTSTANDING")
     return step("Call device_release on your other task and confirm released.");
   if (
@@ -155,6 +195,10 @@ export function guidance(
   if (error && error !== "BOOKINGS_DISABLED" && error !== "BUDGET_UNAVAILABLE")
     return step(
       "Call task_status before retrying. Release any outstanding lease with device_release.",
+    );
+  if (status.selected?.provider === "host")
+    return step(
+      "Book the free device on your computer. Call task_create if you have no task, then device_acquire with the same fields, a stable key and the selected quoteId.",
     );
   if (status.selected?.personal)
     return step(

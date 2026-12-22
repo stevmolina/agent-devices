@@ -42,10 +42,23 @@ export type OS = z.infer<typeof os>;
 export type Kind = z.infer<typeof kind>;
 export type Model = z.infer<typeof model>;
 export type Capability = z.infer<typeof capability>;
+export const browser = z.enum([
+  "chromium",
+  "firefox",
+  "webkit",
+  "pixel",
+  "iphone",
+  "compact",
+]);
+export type Browser = z.infer<typeof browser>;
 export type Target = {
   os: OS;
   kind: Kind;
   model?: Model;
+  // Which browser a Linux container runs. A phone-sized window is still Linux.
+  browser?: Browser;
+  // One exact device of a linked computer.
+  device?: string;
   capabilities: Capability[];
   // On a request only.
   android?: AndroidNeeds;
@@ -73,7 +86,11 @@ export function targetMatches(requested: Target, available: Target): boolean {
   return (
     requested.os === available.os &&
     requested.kind === available.kind &&
-    normalizedModel(requested) === normalizedModel(available)
+    normalizedModel(requested) === normalizedModel(available) &&
+    // A request without a browser or a device matches any.
+    (requested.browser === undefined ||
+      requested.browser === available.browser) &&
+    (requested.device === undefined || requested.device === available.device)
   );
 }
 
@@ -89,6 +106,14 @@ export function mismatch(requested: Target, available: Target): string | null {
     (requested.kind !== available.kind && !container)
   )
     return "wrong OS or kind";
+  // A request without a browser or a device matches any.
+  if (
+    requested.browser !== undefined &&
+    requested.browser !== available.browser
+  )
+    return "wrong browser";
+  if (requested.device !== undefined && requested.device !== available.device)
+    return "wrong device";
   if (normalizedModel(requested) !== normalizedModel(available))
     return "wrong model";
   const { limits } = available;
@@ -180,6 +205,21 @@ export interface Provider {
   // Billed to the signed-in person's own account and present only in their
   // registry. Never metered against the shared budget.
   personal?: boolean;
+  // Costs nothing to anyone: the self-hosted runner or the person's own
+  // computer. The paid switches do not stop it. The emergency stop does.
+  free?: boolean;
+  // Who may see and book it. Without this everyone in the registry may.
+  allows?(owner: string): boolean;
+  // Called once after a verified release. The video belongs to that lease.
+  replay?(
+    id: string,
+  ): Promise<{ data: Buffer; mime: "video/webm" | "video/mp4" } | undefined>;
+  // What to call one device, kept on the lease.
+  label?(
+    target: Target,
+  ): { name: string; host: { id: string; name: string } } | undefined;
+  // True when the device of this allocation is gone and the lease must end.
+  lost?(allocation: string): boolean;
   budgetRemainingCents?(): number;
   noteBudgetDenial?(allocation: string, cents: number): void;
   acquire(input: {
@@ -187,6 +227,8 @@ export interface Provider {
     key: string;
     minutes: number;
     reservationCents?: number;
+    // What a browser shows first. Without it, the bundled test app.
+    open?: { app: "huerta" } | { url: string };
     validateDispatch?: () => void;
     dispatch?: () => void;
   }): Promise<string>;
@@ -251,6 +293,15 @@ export class Registry {
       this.entries.set(p.id, p);
     }
     this.hasPersonal = providers.some((p) => p.personal === true);
+  }
+  providers() {
+    return [...this.entries.values()];
+  }
+  // Is there a free provider this person may use?
+  hasFree(owner: string) {
+    return this.providers().some(
+      (p) => p.free && (!p.allows || p.allows(owner)),
+    );
   }
   get(id: string) {
     const p = this.entries.get(id);

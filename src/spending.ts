@@ -38,7 +38,9 @@ export function withRouting(
   function key(target: Target) {
     const base = rateKey(provider.id, target);
     const model = normalizedModel(target);
-    return model ? `${base}/${model}` : base;
+    return [base, model, target.browser, target.device]
+      .filter(Boolean)
+      .join("/");
   }
   return {
     ...provider,

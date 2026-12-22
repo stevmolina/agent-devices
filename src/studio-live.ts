@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { closed, type Store } from "./store.js";
 import { androidNeeds, requireThat } from "./provider.js";
+import { deviceName, safeGoal, where } from "./sessions.js";
 import type { Command } from "./schema.js";
 import type { Offer } from "./routing.js";
 
@@ -53,6 +54,7 @@ const request = z.discriminatedUnion("op", [
 type Access = {
   subject: string;
   view?: (args: unknown) => Promise<any>;
+  ownView?: (args: unknown) => Promise<any>;
   book: boolean;
   execute: boolean;
   run: (name: Command, args: unknown) => Promise<any>;
@@ -76,6 +78,11 @@ export function studioDevice(target: { os: string; kind: string }) {
       (t) => t.os === target.os && t.kind === target.kind,
     )
   );
+}
+// A free Linux browser or a device on their own computer. The person who
+// booked it may watch and control it.
+function ownDevice(l: Parameters<typeof where>[0]) {
+  return where(l) !== "cloud";
 }
 const MB = 1024 * 1024;
 export function studioLive(
@@ -115,14 +122,11 @@ export function studioLive(
     res.type(String(frame.kind)).end(frame.body);
   });
   router.get("/", (_req, res) => {
-    const { subject, book, execute } = res.locals.access as Access;
+    const { subject, book, execute, view, ownView } = res.locals
+      .access as Access;
     const tasks = store.owned(subject).map((t) => ({
       task: t.id,
-      goal: /(?:password|token|api[_ -]?key|secret|bearer|https?:\/\/|sk-|gh[pousr]_)/i.test(
-        t.goal,
-      )
-        ? "Private task"
-        : t.goal,
+      goal: safeGoal(t.goal),
       revision: t.revision,
       next: t.next,
       leases: t.leases
@@ -132,13 +136,15 @@ export function studioLive(
           os: l.target.os,
           kind: l.target.kind,
           paused: !!l.humanPaused,
+          name: deviceName(l),
+          own: ownDevice(l),
           watchable:
             !l.privateOwner &&
-            studioDevice(l.target) &&
+            (ownDevice(l) || studioDevice(l.target)) &&
             l.target.capabilities.includes("screen"),
           controllable:
             !l.privateOwner &&
-            !!res.locals.access.view &&
+            !!(ownDevice(l) ? ownView : view) &&
             l.target.capabilities.includes("tap"),
           ...(l.decision ? { decision: l.decision } : {}),
           ...(l.usedSeconds !== undefined
@@ -160,7 +166,10 @@ export function studioLive(
       .prepare(
         "SELECT r.task,r.lease,r.id,c.created FROM replays r JOIN clips c ON c.scope=r.scope AND c.id=r.id WHERE r.scope=? ORDER BY c.created DESC",
       )
-      .all(res.locals.scope);
+      .all(res.locals.scope)
+      // The videos of free devices, the same ones an app plays.
+      .concat(store.replays(subject))
+      .sort((a, b) => Number(b.created) - Number(a.created));
     const active = new Set(
       tasks.flatMap((t) =>
         t.leases
@@ -250,7 +259,11 @@ export function studioLive(
     const current = store.get(subject, task).leases.at(-1);
     if (!current || current.id !== lease) return res.sendStatus(404);
     // A viewer may only drive the Mac on their own account.
-    if (res.locals.member.role === "viewer" && !current.personal)
+    if (
+      res.locals.member.role === "viewer" &&
+      !current.personal &&
+      !current.free
+    )
       return res.sendStatus(403);
     if (a.op === "stop") {
       const { state, releaseNote } = await run("device_release", {
@@ -259,10 +272,14 @@ export function studioLive(
       });
       return res.json({ state, releaseNote });
     }
-    if (!studioDevice(current.target) || current.privateOwner)
+    if (
+      !(ownDevice(current) || studioDevice(current.target)) ||
+      current.privateOwner
+    )
       return res.sendStatus(409);
     if ("tab" in a) {
-      const { view } = res.locals.access as Access;
+      const access = res.locals.access as Access;
+      const view = ownDevice(current) ? access.ownView : access.view;
       if (!view || !valid(token)) return res.sendStatus(403);
       for (const [id, g] of grants)
         if (g.until <= Date.now() || !valid(g.token)) grants.delete(id);

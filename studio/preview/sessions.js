@@ -49,7 +49,10 @@ function picker(enabled) {
     )}</div>${enabled ? "" : "<p>Booking unavailable for this account.</p>"}`;
 }
 const cloudMac = (d) => d.os === "macos" && d.kind !== "sandbox";
+// The server names free devices. A Linux browser is never called a phone.
+const ownDevice = (d) => d.own === true;
 function deviceName(d) {
+  if (ownDevice(d)) return d.name;
   if (d.os === "android" && d.kind === "container") return "Android container";
   return cloudMac(d) ? "Cloud Mac" : (phones[d.os] ?? d.os + " " + d.kind);
 }
@@ -361,7 +364,7 @@ export function sessions(body, ask, esc, toast, selectedTask) {
      ${devices
        .map((d, i) => {
          const active = ready(d);
-         return `<div class="panel row"><div class="deviceInfo"><strong>${esc(cloudMac(d) ? "Cloud Mac" : (d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os) + " " + d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)}${d.paused ? " · Agent paused" : ""}${d.watchable && execute ? "" : " · Screen unavailable"} · until ${new Date(d.until).toLocaleTimeString()}</p>${d.decision ? `<p>${esc(chosenLine(d.decision))}</p><details class="routingWhy" data-why="${esc(d.lease)}"><summary>Why this provider</summary>${whyHtml(d.decision, esc)}</details>` : ""}</div><div class="inline" data-index="${i}">
+         return `<div class="panel row"><div class="deviceInfo"><strong>${esc(ownDevice(d) ? d.name : cloudMac(d) ? "Cloud Mac" : (d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os) + " " + d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)}${d.paused ? " · Agent paused" : ""}${d.watchable && execute ? "" : " · Screen unavailable"} · until ${new Date(d.until).toLocaleTimeString()}</p>${d.decision ? `<p>${esc(chosenLine(d.decision))}</p><details class="routingWhy" data-why="${esc(d.lease)}"><summary>Why this provider</summary>${whyHtml(d.decision, esc)}</details>` : ""}</div><div class="inline" data-index="${i}">
        ${execute && active && d.capabilities.includes("record") ? `<button class="outline" data-action="record">${d.recording ? "Save recording" : "Record"}</button>` : ""}
        ${execute ? '<button class="outline danger" data-action="stop">Stop and release</button>' : ""}</div></div>`;
        })

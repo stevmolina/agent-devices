@@ -65,6 +65,7 @@ export async function fixture(
   // Simulated InstaBox, Limrun and Agent Computer offers instead of the one
   // free provider, to show how Shiply chooses. Nothing is real or charged.
   examples = false,
+  fixtureId = "fixture",
 ) {
   const dir = mkdtempSync(join(tmpdir(), "studio-test-"));
   const store = new Store(dir);
@@ -77,7 +78,7 @@ export async function fixture(
     failRelease: false,
   };
   const fake: Provider = {
-    id: "fixture",
+    id: fixtureId,
     targets: [
       {
         os: "ios",

@@ -377,7 +377,13 @@ test("verified team members can plan and manage only their own tasks across REST
   );
   assert.deepEqual(
     (await client.listTools()).tools.map((tool) => tool.name).sort(),
-    ["device_plan", "task_create", "task_status"],
+    [
+      "device_plan",
+      "session_get",
+      "session_list",
+      "task_create",
+      "task_status",
+    ],
   );
   const plan = await client.callTool({
     name: "device_plan",
@@ -408,7 +414,14 @@ test("verified team members can plan and manage only their own tasks across REST
     );
   }
   for (const name of Object.keys(schemas).filter(
-    (n) => !["device_plan", "task_create", "task_status"].includes(n),
+    (n) =>
+      ![
+        "device_plan",
+        "session_get",
+        "session_list",
+        "task_create",
+        "task_status",
+      ].includes(n),
   )) {
     const denial = await (await post(first, name, { task })).json();
     assert.equal(denial.error, "TEAM_ACCESS_RESTRICTED");
