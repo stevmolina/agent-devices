@@ -15,12 +15,12 @@ Shiply is the device backend. A linked app such as Pokebots is a native client o
 
 The shape follows the OAuth device authorization grant (RFC 8628) and token revocation (RFC 7009). The person signs in to Studio with WorkOS and approves. The app never sees that sign-in.
 
-| Call                              | Body                                          | Answer                                                                                        |
-| --------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `POST /link/device_authorization` | `{client:{app, name, instance}, scopes}`      | `{device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval}` |
-| `POST /link/token`                | `{grant_type:"device_code", device_code}`     | tokens, or 400 with `authorization_pending`, `slow_down`, `access_denied`, `expired_token`    |
-| `POST /link/token`                | `{grant_type:"refresh_token", refresh_token}` | tokens, or 400 with `invalid_grant`                                                           |
-| `POST /link/revoke`               | `{token}`                                     | 200 always                                                                                    |
+| Call | Body | Answer |
+| --- | --- | --- |
+| `POST /link/device_authorization` | `{client:{app, name, instance}, scopes}` | `{device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval}` |
+| `POST /link/token` | `{grant_type:"device_code", device_code}` | tokens, or 400 with `authorization_pending`, `slow_down`, `access_denied`, `expired_token` |
+| `POST /link/token` | `{grant_type:"refresh_token", refresh_token}` | tokens, or 400 with `invalid_grant` |
+| `POST /link/revoke` | `{token}` | 200 always |
 
 Tokens: `{access_token, refresh_token, token_type:"Bearer", expires_in, scope, link:{id, name, email}}`. An access token starts with `shl_` and lives 1 hour. A refresh token starts with `shr_`, lives 90 days from its last use and changes on each use. The previous refresh token stays valid for 60 seconds, for a lost answer. A later reuse revokes the link. The store keeps hashes only.
 
@@ -38,43 +38,21 @@ Every call checks the person again at WorkOS (user exists, email verified, organ
 
 ```json
 {
-  "devices": [
-    {
-      "id": "linux:chromium",
-      "name": "Linux browser",
-      "where": "linux",
-      "os": "linux",
-      "kind": "container",
-      "model": null,
-      "browser": "chromium",
-      "provider": "shiply-linux",
-      "host": null,
-      "availability": "available",
-      "note": null,
-      "free": true,
-      "estimatedCents": 0,
-      "maxCents": 0,
-      "capabilities": ["screen", "tap", "input"]
-    }
-  ],
-  "connections": [
-    {
-      "provider": "namespace",
-      "name": "Namespace",
-      "state": "missing",
-      "message": "...",
-      "action": "connect",
-      "url": "..."
-    }
-  ],
-  "policy": {
-    "stopped": false,
-    "paid": false,
-    "dailyLimitCents": 0,
-    "monthlyLimitCents": 0,
-    "spentTodayCents": 0,
-    "spentMonthCents": 0
-  }
+  "devices": [{
+    "id": "linux:chromium",
+    "name": "Linux browser",
+    "where": "linux",
+    "os": "linux", "kind": "container", "model": null, "browser": "chromium",
+    "provider": "shiply-linux",
+    "host": null,
+    "availability": "available",
+    "note": null,
+    "free": true,
+    "estimatedCents": 0, "maxCents": 0,
+    "capabilities": ["screen", "tap", "input"]
+  }],
+  "connections": [{ "provider": "namespace", "name": "Namespace", "state": "missing", "message": "...", "action": "connect", "url": "..." }],
+  "policy": { "stopped": false, "paid": false, "dailyLimitCents": 0, "monthlyLimitCents": 0, "spentTodayCents": 0, "spentMonthCents": 0 }
 }
 ```
 
@@ -111,28 +89,12 @@ Creates the task, picks the device and books it. The same `key` never books twic
 
 ```json
 {
-  "task": "uuid",
-  "lease": "uuid",
-  "goal": "...",
-  "device": {
-    "id": "linux:chromium",
-    "name": "Linux browser",
-    "where": "linux",
-    "os": "linux",
-    "kind": "container",
-    "model": null,
-    "browser": "chromium",
-    "host": null
-  },
+  "task": "uuid", "lease": "uuid", "goal": "...",
+  "device": { "id": "linux:chromium", "name": "Linux browser", "where": "linux", "os": "linux", "kind": "container", "model": null, "browser": "chromium", "host": null },
   "state": "ready",
   "reason": "Free Linux browser. ...",
-  "startedAt": 0,
-  "until": 0,
-  "endedAt": null,
-  "free": true,
-  "estimatedCents": 0,
-  "maxCents": 0,
-  "actualCents": 0,
+  "startedAt": 0, "until": 0, "endedAt": null,
+  "free": true, "estimatedCents": 0, "maxCents": 0, "actualCents": 0,
   "capabilities": ["screen", "tap", "input"],
   "control": "agent",
   "replay": { "state": "recording", "id": null, "mime": null },
@@ -148,15 +110,15 @@ Creates the task, picks the device and books it. The same `key` never books twic
 
 ## For the app only, never MCP tools
 
-| Call                                   | Scope   | Use                                                                                                                   |
-| -------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/session/frame?task&lease` | devices | The newest frame, JPEG or PNG. 204 when there is none yet. `ETag` and 304. Reading a frame never counts as activity.  |
-| `POST /api/v1/session/control`         | control | `{task, lease, holder, op:"take"                                                                                      | "beat"    | "resume"}`or`{..., op:"input", action}`. `holder`is a UUID per view. Control ends 12 seconds after the last`beat`. The agent is then paused until `resume`, or for 60 seconds.                      |
-| `GET /api/v1/replays/:id`              | replays | Video of one own lease. Supports `Range`.                                                                             |
-| `POST /api/v1/spend/approve`           | spend   | `{goal, device, minutes, quoteId, maxCents}` gives `{approval, expiresAt}`. One use, 10 minutes, bound to that quote. |
-| `GET /api/v1/events?since=N`           | devices | Server-sent events: `{seq, type:"session"                                                                             | "devices" | "policy", task?, lease?}`. An event says what changed, never the data. `since`replays missed events. When the gap is too old the stream sends`{type:"reset"}` and the client reads the lists again. |
-| `POST /api/v1/host/poll`               | host    | Below.                                                                                                                |
-| `POST /api/v1/host/replay?task&lease`  | host    | MP4 of a lease on this host, at most 32 MB.                                                                           |
+| Call | Scope | Use |
+| --- | --- | --- |
+| `GET /api/v1/session/frame?task&lease` | devices | The newest frame, JPEG or PNG. 204 when there is none yet. `ETag` and 304. Reading a frame never counts as activity. |
+| `POST /api/v1/session/control` | control | `{task, lease, holder, op:"take"|"beat"|"resume"}` or `{..., op:"input", action}`. `holder` is a UUID per view. Control ends 12 seconds after the last `beat`. The agent is then paused until `resume`, or for 60 seconds. |
+| `GET /api/v1/replays/:id` | replays | Video of one own lease. Supports `Range`. |
+| `POST /api/v1/spend/approve` | spend | `{goal, device, minutes, quoteId, maxCents}` gives `{approval, expiresAt}`. One use, 10 minutes, bound to that quote. |
+| `GET /api/v1/events?since=N` | devices | Server-sent events: `{seq, type:"session"|"devices"|"policy", task?, lease?}`. An event says what changed, never the data. `since` replays missed events. When the gap is too old the stream sends `{type:"reset"}` and the client reads the lists again. |
+| `POST /api/v1/host/poll` | host | Below. |
+| `POST /api/v1/host/replay?task&lease` | host | MP4 of a lease on this host, at most 32 MB. |
 
 Limits and the stop button are in Studio only.
 
