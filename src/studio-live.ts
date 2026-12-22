@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { closed, type Store } from "./store.js";
 import { requireThat } from "./provider.js";
-import { deviceName, safeGoal } from "./sessions.js";
+import { deviceName, safeGoal, where } from "./sessions.js";
 import type { Command } from "./schema.js";
 
 const pair = { task: z.uuid(), lease: z.uuid() };
@@ -65,8 +65,8 @@ export function studioDevice(target: { os: string; kind: string }) {
 }
 // A free Linux browser or a device on their own computer. The person who
 // booked it may watch and control it.
-function ownDevice(l: { provider: string; target: { kind: string } }) {
-  return l.provider === "host" || l.target.kind === "container";
+function ownDevice(l: Parameters<typeof where>[0]) {
+  return where(l) !== "cloud";
 }
 const MB = 1024 * 1024;
 export function studioLive(

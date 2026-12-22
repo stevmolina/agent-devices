@@ -21,6 +21,7 @@ export async function fixture(
     connections: (store: Store, dir: string) => Connections;
     audit?: (event: Record<string, unknown>) => void;
   },
+  fixtureId = "fixture",
 ) {
   const dir = mkdtempSync(join(tmpdir(), "studio-test-"));
   const store = new Store(dir);
@@ -34,7 +35,7 @@ export async function fixture(
   };
   const registry = new Registry([
     {
-      id: "fixture",
+      id: fixtureId,
       targets: [
         {
           os: "ios",

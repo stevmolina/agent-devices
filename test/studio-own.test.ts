@@ -1,10 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { deviceOf } from "../src/sessions.js";
 import { fixture } from "./studio-fixture.js";
 
 test("Studio watches and controls a free Linux browser for its owner", async (t) => {
-  const { base, close, store, ops } = await fixture();
+  const { base, close, store, ops } = await fixture(
+    0,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    "shiply-linux",
+  );
   t.after(close);
   const begin = await fetch(base + "/studio-api/login", { redirect: "manual" });
   const state = new URL(begin.headers.get("location")!).searchParams.get(
@@ -80,4 +88,18 @@ test("Studio watches and controls a free Linux browser for its owner", async (t)
   );
   assert.equal((await live({ ...pair, op: "tap", x: 1, y: 1 })).status, 200);
   assert.equal((await live({ ...pair, op: "resume" })).status, 200);
+});
+
+test("Android containers stay cloud devices even when a quote costs zero", () => {
+  const device = deviceOf({
+    provider: "instabox",
+    target: {
+      os: "android",
+      kind: "container",
+      capabilities: ["screen", "tap"],
+    },
+  });
+  assert.equal(device.where, "cloud");
+  assert.equal(device.browser, null);
+  assert.doesNotMatch(device.name, /Linux browser/);
 });

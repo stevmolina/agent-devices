@@ -18,7 +18,9 @@ export function safeGoal(goal: string) {
 type Device = Pick<Lease, "provider" | "target" | "label">;
 export function where(l: Device) {
   if (l.provider === "host") return "host" as const;
-  return l.target.kind === "container"
+  return l.provider === "shiply-linux" &&
+    l.target.os === "linux" &&
+    l.target.kind === "container"
     ? ("linux" as const)
     : ("cloud" as const);
 }
