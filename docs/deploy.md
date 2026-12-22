@@ -63,6 +63,7 @@ only after approval and provide `DEVICES_SPENDING_WEBHOOK` from the private
 Doppler project. Use a dedicated T3 webhook for Steven. Keep the spending
 database at `/data/spending.sqlite` on the same persistent volume and back it
 up with the tasks. Never remove it to retry a failed deployment.
+`/data/routing.sqlite` only helps [ranking](routing.md#history). It is safe to lose.
 
 The server reserves USD cents before the provider create call. All members, admins and
 providers share **$10 per UTC day and $50 per UTC calendar month**. Limits
@@ -76,6 +77,7 @@ new key when funds are available. Cleanup never requires spare budget.
 | Agent Computer standard Linux | $0.25 for the 55-minute provider deadline at the [E2B compute rate](https://e2b.dev/pricing) for 2 vCPU and 8 GiB, rounded up |
 | Limrun iOS simulator or Xcode | $0.12 × (requested minutes + 1) × 3 |
 | Limrun Android emulator | $0.06 × (requested minutes + 1) × 3 |
+| InstaBox Linux or Android | $0.10, or the price of the booking plus 300 seconds if higher ([list price](routing.md#prices-and-spending)) |
 | Full macOS VM or unpriced route on a shared account | Blocked before creation |
 
 [Limrun trial overage](https://limrun.com/pricing) covers the highest listed
@@ -115,7 +117,8 @@ No account details, user emails, task data or provider keys go in the notice.
    `DEVICES_ALLOW_BOOKINGS=0`. The image sets `DEVICES_BIND=0.0.0.0` and
    `DEVICES_DATA=/data`. Inject `WORKOS_ISSUER`, `DEVICES_OWNER`,
    `COMPUTER_API_KEY` and `LIM_API_KEY` from agent-devices/prd in Doppler
-   into Dokploy runtime settings. Add the approved access settings above. Use an in-memory transfer to
+   into Dokploy runtime settings. Add `INSTABOX_API_KEY` the same way to turn
+   on [InstaBox](instabox.md). Add the approved access settings above. Use an in-memory transfer to
    `application.saveEnvironment` with createEnvFile false. Disable shell tracing.
    Never include credentials in build arguments, Docker context, logs or Git.
    The image pins the Node digest and installs Limrun from its own lockfile.

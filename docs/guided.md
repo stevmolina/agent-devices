@@ -11,7 +11,7 @@ pnpm devices task_run '{"goal":"Save a note","key":"note-1","os":"linux","kind":
 pnpm devices task_run '{"goal":"Capture a frame","key":"frame-1","os":"ios","kind":"simulator","model":"iphone","steps":[{"type":"screen"}]}'
 ```
 
-Supply 1–8 steps. The runner derives the capabilities and pins the quote and provider returned by `device_plan`. The first compatible offer must be `fixture` unless you explicitly set `allowCharges` to true. Set `maxCents` to cap the estimated reservation. Provider invoices can differ. The normal booking switch, permissions and budget still apply. The requested lease lasts 5 minutes by default. Set `minutes` to any integer from 1 to 15.
+Supply 1–8 steps. The runner derives the capabilities and pins the quote and provider returned by `device_plan`. With both `maxCents` and `allowCharges` it does not pin, so a provider that [proves it created nothing](routing.md#when-a-provider-refuses) can be replaced within that cap. Pass `android` needs and `expectedSeconds` to compare more providers. The first compatible offer must be `fixture` unless you explicitly set `allowCharges` to true. Set `maxCents` to cap the estimated reservation. Provider invoices can differ. The normal booking switch, permissions and budget still apply. The requested lease lasts 5 minutes by default. Set `minutes` to any integer from 1 to 15.
 
 | Step         | Fields and result                                                                                                                             |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |

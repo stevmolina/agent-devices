@@ -165,8 +165,15 @@ export interface Provider {
   // so one that cannot be found long after that end is certainly gone.
   selfDeletes?: boolean;
   rate?(target: Target): Rate | undefined;
-  metrics?(target: Target): { startupMs?: number; reliability?: number };
+  // Without runs, reliability is taken as measured.
+  metrics?(target: Target): {
+    startupMs?: number;
+    reliability?: number;
+    runs?: number;
+  };
   observe?(target: Target, startupMs: number, success: boolean): void;
+  // How long a released lease was used, from ready to released.
+  observeUse?(target: Target, seconds: number): void;
   actualCents?(remote: string): Promise<number | undefined>;
   metered?: boolean;
   // Billed to the signed-in person's own account and present only in their
@@ -234,6 +241,9 @@ export class Registry {
     providers: Provider[],
     private routes: Record<string, string> = {},
     readonly bookingsDisabled = false,
+    private history?: {
+      typicalSeconds(os: OS, kind: Kind): number | undefined;
+    },
   ) {
     for (const p of providers) {
       requireThat(!this.entries.has(p.id), "DUPLICATE_PROVIDER");
@@ -246,9 +256,33 @@ export class Registry {
     requireThat(p, "PROVIDER_UNAVAILABLE");
     return p;
   }
+  // The provider the server's configuration pins this kind of device to.
+  routeFor(requested: Target): string | undefined {
+    return this.routes[requested.os + "." + requested.kind];
+  }
+  typicalSeconds(requested: Target) {
+    return this.history?.typicalSeconds(requested.os, requested.kind);
+  }
+  // Free capacity checks, all at once. A slow or failing one is left behind.
+  // Undefined when there is nothing to check, so callers need not wait.
+  refresh(): Promise<void> | undefined {
+    const checks = [...this.entries.values()].filter((p) => p.refresh);
+    if (!checks.length) return;
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, 6000);
+      void Promise.allSettled(checks.map(async (p) => p.refresh!())).then(
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+      );
+    });
+  }
   plan(requested: Target, options: RoutingOptions = {}) {
-    const route = this.routes[requested.os + "." + requested.kind];
-    return planOffers(this.entries, requested, route, options);
+    return planOffers(this.entries, requested, this.routeFor(requested), {
+      typicalSeconds: this.typicalSeconds(requested),
+      ...options,
+    });
   }
   select(requested: Target, options: RoutingOptions = {}) {
     return selectOffer(this.entries, this.plan(requested, options), options);

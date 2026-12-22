@@ -1,3 +1,4 @@
+import { androidNeeds } from "./provider.js";
 import { guidedSchema } from "./guided.js";
 import { simulatorUrl as url } from "./simulator-url.js";
 import { z } from "zod";
@@ -15,7 +16,17 @@ const destination = {
       "iOS simulator: iphone (default), ipad, watch. Android emulator: phone (default), tablet, foldable.",
     ),
 };
-const target = { ...destination, capabilities: z.array(capability).max(10) };
+const target = {
+  ...destination,
+  capabilities: z.array(capability).max(10),
+  android: androidNeeds.optional(),
+};
+const androidOnly = ({ os, android }: { os: string; android?: object }) =>
+  !android || os === "android";
+const notAndroid = {
+  message: "android needs require os android",
+  path: ["android"],
+};
 const invalidModel = {
   message: "Model is incompatible with OS and kind",
   path: ["model"],
@@ -25,6 +36,7 @@ const routing = {
   strategy: z.enum(routingStrategies).optional(),
   maxCents: z.int().nonnegative().optional(),
   idleSeconds: z.int().min(0).max(900).optional(),
+  expectedSeconds: z.int().min(1).max(900).optional(),
   quoteId: z
     .string()
     .regex(/^[A-Za-z0-9_.-]{1,128}$/)
@@ -119,7 +131,8 @@ export const schemas = {
       expectedProvider,
       ...routing,
     })
-    .refine(validTargetModel, invalidModel),
+    .refine(validTargetModel, invalidModel)
+    .refine(androidOnly, notAndroid),
   task_create: z.strictObject({ goal: z.string().min(1).max(512), key }),
   task_status: z.strictObject({ task }),
   device_acquire: z
@@ -131,7 +144,8 @@ export const schemas = {
       ...target,
       ...routing,
     })
-    .refine(validTargetModel, invalidModel),
+    .refine(validTargetModel, invalidModel)
+    .refine(androidOnly, notAndroid),
   device_act: z.strictObject({ task, lease, action }),
   task_checkpoint: z.strictObject({
     task,
