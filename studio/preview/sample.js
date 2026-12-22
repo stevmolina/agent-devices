@@ -14,7 +14,7 @@ function exampleRun(fixed) {
       " · " +
       (i % 2 ? "es-AR" : "en-US"),
     type: "Browser profile",
-    duration: i === 4 ? "—" : "2m 14s",
+    duration: i === 4 ? "Unavailable" : "2m 14s",
     interventions: i === 4 ? 1 : 0,
     costUSD: null,
     release: i === 4 ? "Unavailable" : "Released",

@@ -534,7 +534,7 @@ function templates() {
       `${esc(t.name)}`,
       `<code title="${t.id}">${t.id.slice(0, 10)}</code>`,
       modelName(t.model),
-      t.updated ? date(t.updated) : "—",
+      t.updated ? date(t.updated) : "Unknown",
       badge(t.category),
       `<div class="inline">${btn("start", "Launch")}${builds ? "" : btn("build", "Build")}${t.builtin || builds ? "" : btn("edit", "Edit")}${t.builtin ? "" : btn("delete", "Delete", true)}</div>`,
     ],
@@ -703,7 +703,7 @@ function sandboxes() {
       return [
         `<div class="device-label"><span>${esc(profile.name)}<small title="${esc(s.name)}">${esc(s.name)}</small></span></div>`,
         `<code title="${esc(s.id)}">${esc(s.id.slice(0, 8))}</code>`,
-        esc(s.browser || "—"),
+        esc(s.browser || "Unknown"),
         badge(s.category, !s.ended),
         `<time title="Opened ${date(s.started)} · hours:minutes" ${s.ended ? "" : `data-start="${s.started}"`}>${elapsed(s.started, s.ended || Date.now())}</time>`,
         `<button class="inspectBox" data-op="details" aria-label="Details for ${esc(s.name)}">Details</button>`,

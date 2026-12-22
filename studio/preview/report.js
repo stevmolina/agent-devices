@@ -196,7 +196,7 @@ function render() {
         const button = document.createElement("button");
         button.className = "s" + s;
         button.title =
-          test.name + " · " + target.name + " · " + r.status + " — " + r.actual;
+          test.name + " · " + target.name + " · " + r.status + ": " + r.actual;
         button.setAttribute("aria-label", button.title);
         button.setAttribute("aria-haspopup", "dialog");
         button.innerHTML = symbol(s);
