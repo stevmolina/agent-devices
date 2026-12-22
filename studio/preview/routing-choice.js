@@ -113,6 +113,52 @@ export function compareHtml({ decision, offers }, esc) {
     }`;
 }
 
+// The server's reasons in words a person would say.
+const plainReasons = {
+  "reservation exceeds your cost limit": "Costs more",
+  "app needs not declared": "Tell us about your app to use it",
+  "app needs Google Play services": "Has no Google Play",
+  "app has no build for this processor": "Your app does not run on its chip",
+  "provider is at capacity": "Full right now",
+  "provider is unavailable": "Not available right now",
+  "provider availability is unknown": "Could not check it right now",
+  "shared spending limit": "Over the shared budget",
+  "unknown price": "Price unknown",
+  "stale price": "Price out of date",
+  "disabled by route": "Turned off",
+  "missing capability": "Cannot do this",
+  "refused this booking": "Refused this booking",
+};
+
+// Every number and sentence a view needs to show a choice, as plain text.
+// "expected" is the likely cost. "most" is the most that can be reserved.
+export function costFacts(decision, maxCents = decision?.reservationCents) {
+  return {
+    provider: decision ? providerName(decision.provider) : "",
+    expected: decision
+      ? decision.expectedCents === 0
+        ? "Free"
+        : "About " + money(decision.expectedCents)
+      : "",
+    most: maxCents ? "Up to " + money(maxCents) : "Nothing",
+    why: decision?.summary ?? "",
+    saving: decision ? sentence(savingText(decision.savings)) : "",
+    others: relevant(decision?.alternatives ?? []).map(otherFacts),
+    failedOver: (decision?.failedOver ?? []).map(
+      (f) =>
+        `${providerName(f.provider)} refused before creating anything, so Shiply used ${providerName(decision.provider)}`,
+    ),
+  };
+}
+export const otherFacts = (o) => ({
+  provider: providerName(o.provider),
+  expected: o.expectedCents === null ? "Unknown" : money(o.expectedCents),
+  most: money(o.reservationCents),
+  note: o.reason
+    ? (plainReasons[o.reason] ?? sentence(o.reason))
+    : "Also works, costs more or starts less reliably",
+});
+
 // What to send for the "Your app" choice. "Not sure" sends nothing, which
 // keeps the emulator.
 export function appNeeds(app, playServices) {

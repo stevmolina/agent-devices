@@ -75,6 +75,7 @@ export async function fixture(
     removed: false,
     disabled: false,
     failRelease: false,
+    offline: false,
   };
   const fake: Provider = {
     id: "fixture",
@@ -176,6 +177,8 @@ export async function fixture(
     req.headers.host !== new URL(base).host ? res.sendStatus(403) : next(),
   );
   app.use("/studio-api", (req, res, next) => {
+    if (stats.offline && req.originalUrl.startsWith("/studio-api/live"))
+      return res.sendStatus(503);
     req.url = req.originalUrl;
     api(req, res, next);
   });
@@ -209,7 +212,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const port = Number(process.argv[2] ?? 4173);
-  const { base, app } = await fixture(
+  const { base, app, stats } = await fixture(
     port,
     [readFileSync("studio/preview/assets/humboldt-android.png")],
     undefined,
@@ -227,6 +230,12 @@ if (
     );
     res.set("Set-Cookie", begin.headers.getSetCookie());
     res.redirect("/studio-api/callback?code=alice&state=" + state);
+  });
+  // Shows the error and no-booking states: /local-state?offline=1&disabled=1
+  app.get("/local-state", (req, res) => {
+    stats.offline = req.query.offline === "1";
+    stats.disabled = req.query.disabled === "1";
+    res.json({ offline: stats.offline, disabled: stats.disabled });
   });
   console.log("Local test, No charges. Open " + base + "/local-login");
 }

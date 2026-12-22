@@ -1,7 +1,10 @@
 import { connections } from "./connections.js";
 import { linux } from "./linux.js";
 import { viewerSelection, watchLinux } from "./beta-viewer.js";
-import { sessions } from "./sessions.js?v=humboldt2";
+import { devices } from "./devices.js";
+import { history as pastSessions } from "./history.js";
+import { gallery } from "./gallery.js";
+import { placeOf, places } from "./places.js";
 import {
   connect,
   checkSession,
@@ -22,14 +25,18 @@ import { createDevices } from "./profiles.js";
 import { icon } from "./ui.js";
 const $ = (id) => document.getElementById(id);
 const pages = {
-  sandboxes: ["Sandboxes", "M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10"],
-  live: ["Live devices", "M2 4h20v14H2zM8 21h8M12 18v3M5 11h4l2-4 3 8 2-4h3"],
+  sandboxes: [
+    "Browser previews",
+    "M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10",
+  ],
+  live: ["Devices", "M2 4h20v14H2zM8 21h8M12 18v3M5 11h4l2-4 3 8 2-4h3"],
   templates: [
-    "Templates",
+    "Preview templates",
     "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   ],
-  linux: ["Linux QA", "M4 3h16v13H4zM8 21h8M12 16v5M8 7l3 3-3 3M13 13h3"],
-  qa: ["QA report", "M5 3h14v18H5zM8 9l2 2 5-5M8 16h8"],
+  history: ["History", "M12 3a9 9 0 1 0 9 9M12 7v5l4 2M21 3v5h-5"],
+  linux: ["Linux checks", "M4 3h16v13H4zM8 21h8M12 16v5M8 7l3 3-3 3M13 13h3"],
+  qa: ["Test report", "M5 3h14v18H5zM8 9l2 2 5-5M8 16h8"],
   keys: ["API keys", "M9 14a6 6 0 1 1 2 2l-3 3H5v3H2v-4zM16 8h.1"],
   secrets: ["Secrets", "M4 10h16v11H4zM7 10V7a5 5 0 0 1 10 0v3M12 14v3"],
   hooks: [
@@ -39,7 +46,7 @@ const pages = {
   general: ["General", "M3 6h4m4 0h10M3 17h11m4 0h3M7 3h4v6H7zM14 14h4v6h-4z"],
   usage: ["Usage", "M4 20v-6M9 20V7m5 13V4m5 16V10"],
   limits: ["Limits", "M3 18a10 10 0 1 1 18 0M12 14l5-6M11 15h2"],
-  billing: ["Plan & billing", "M2 5h20v14H2zM2 10h20M6 15h3"],
+  billing: ["Costs", "M2 5h20v14H2zM2 10h20M6 15h3"],
   members: [
     "Members",
     "M3 21v-2a6 6 0 0 1 12 0v2M9 3a4 4 0 1 0 .1 0M16 4a4 4 0 0 1 0 7m1 3q5 0 5 7",
@@ -53,6 +60,7 @@ if (cloud)
   for (const key of ["keys", "hooks", "secrets", "members"]) delete pages[key];
 if (!cloud) {
   delete pages.linux;
+  delete pages.history;
   delete pages.connections;
 }
 const icons = {
@@ -129,11 +137,7 @@ const sheet = $("sheet"),
 let account, active, route, toastTimer, run, loaded;
 const requested = () =>
   location.hash.slice(1) ||
-  (cloud && viewerSelection().kind
-    ? "live"
-    : cloud || local || demo
-      ? "sandboxes"
-      : "qa");
+  (cloud ? "live" : local || demo ? "sandboxes" : "qa");
 const showError = (e) =>
   e.name === "QuotaExceededError"
     ? "Browser storage is full. Export your data and make space."
@@ -265,20 +269,22 @@ function shell() {
  ${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
  <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
  ${account ? "" : '<a class="primary action" href="/dashboard">Sign in</a>'}`;
+  const link = (k, name, on) =>
+    `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" class="${on ? "active" : ""}" ${on ? 'aria-current="page"' : ""}>${name}</a>`;
+  const here = placeOf(route);
+  const shown = (place) => place.pages.filter((k) => Object.hasOwn(pages, k));
   $("rail").innerHTML =
     brand +
-    Object.entries(pages)
-      .map(
-        ([k, [name]]) =>
-          (k === "keys"
-            ? '<div class="caption">Configure</div>'
-            : k === "general"
-              ? '<div class="caption">Settings</div>'
-              : "") +
-          `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" class="${route === k ? "active" : ""}" ${route === k ? 'aria-current="page"' : ""}>${glyph(k)}${name}</a>`,
-      )
+    places
+      .filter((place) => shown(place).length)
+      .map((place) => link(shown(place)[0], place.name, place === here))
       .join("") +
-    `<div class="bottom"><a href="/">${glyph("back")}Device preview</a>${account ? `<button id="account" aria-label="Profile"><span class="avatar">${esc(account.email[0].toUpperCase())}</span><span>${esc(account.email.split("@")[0])}<small>${esc(account.workspace)}</small></span></button>` : ""}</div>`;
+    `<div class="bottom">${account ? `<button id="account" aria-label="Profile"><span class="avatar">${esc(account.email[0].toUpperCase())}</span><span>${esc(account.email.split("@")[0])}</span></button>` : ""}</div>`;
+  const inside = shown(here);
+  $("subnav").hidden = inside.length < 2;
+  $("subnav").innerHTML = inside
+    .map((k) => link(k, pages[k][0], k === route))
+    .join("");
   $("hamburger").onclick = () =>
     menu(!document.body.classList.contains("menu"));
   $("veil").onclick = () => menu(false);
@@ -290,7 +296,7 @@ function shell() {
     if (cloud) {
       ask(
         "Personal workspace",
-        `<p>${esc(account.email)} · ${esc(account.role)}</p><p>Private to your account. Browser previews use no paid devices.</p><div class="inline"><button type="button" class="outline" id="importLocal">Import local profile</button><button type="button" id="lock" class="outline">Sign out</button></div><a href="/local">Open encrypted local profiles</a>`,
+        `<p>${esc(account.email)} · ${esc(account.role)}</p><p>Private to your account. Browser previews use no paid devices.</p><div class="inline"><button type="button" class="outline" id="importLocal">Import local profile</button><button type="button" id="lock" class="outline">Sign out</button></div><a href="/">Preview a website on several screens</a><a href="/local">Open encrypted local profiles</a>`,
       );
       $("importLocal").disabled = account.role === "viewer";
       $("importLocal").onclick = () =>
@@ -392,6 +398,7 @@ function draw() {
   $("qa").hidden = route !== "qa";
   section.hidden = route === "qa";
   document.body.classList.toggle("compare", cloud && route === "live");
+  document.body.dataset.place = placeOf(route).id;
   section.dataset.page = route;
   section.innerHTML = "";
   if (route !== "qa") views[route]();
@@ -1145,75 +1152,35 @@ const views = {
     heading(
       "Private beta · Linux browsers and web emulation. Native verification pending.",
     );
-    stopMonitors = linux($("body"), esc);
+    const body = $("body");
+    const stop = linux(body, esc);
+    const viewer = document.createElement("div");
+    body.append(viewer);
+    const stopViewer = watchLinux(viewer, ask, esc, {});
+    const stopFeed = huerta?.(viewer);
+    const samples = gallery(ask);
+    body.append(samples);
+    stopMonitors = () => {
+      stop();
+      stopViewer?.();
+      stopFeed?.();
+    };
+  },
+  history() {
+    heading("Past devices, recordings and tasks.");
+    stopMonitors = pastSessions($("body"), { ask, esc, toast });
   },
   live() {
     if (cloud) {
-      heading("Private sessions and recordings for your account.");
-      const body = $("body");
       const selection = viewerSelection();
-      const stop =
-        selection.kind !== "task"
-          ? watchLinux(body, ask, esc, selection)
-          : undefined;
-      const remote = document.createElement("section");
-      remote.className = "studioNative";
-      body.append(remote);
-      let leave;
-      const mountRemote = (container) =>
-        sessions(
-          container,
-          ask,
-          esc,
-          toast,
-          selection.kind === "task" ? selection.id : undefined,
-        );
-      if (selection.kind === "run") {
-        const native = document.createElement("details");
-        native.className = "studioLocalFallback";
-        native.innerHTML = "<summary>Native sessions</summary><div></div>";
-        remote.append(native);
-        native.ontoggle = () => {
-          leave?.();
-          native.lastElementChild.replaceChildren();
-          leave = native.open
-            ? mountRemote(native.lastElementChild)
-            : undefined;
-        };
-      } else if (selection.kind === "task" && !selection.id)
-        remote.textContent = "Task unavailable. Open a valid task link.";
-      else leave = mountRemote(remote);
-      const stopFeed = !selection.kind ? huerta?.(remote) : undefined;
-      const fallback = document.createElement("details");
-      fallback.className = "studioLocalFallback";
-      fallback.innerHTML =
-        "<summary>Local CLI viewer and browser previews</summary><div></div>";
-      body.append(fallback);
-      let stopFallback;
-      fallback.ontoggle = () => {
-        stopFallback?.();
-        const content = fallback.lastElementChild;
-        content.replaceChildren();
-        if (fallback.open)
-          stopFallback = showMonitors({
-            cloud,
-            project: active,
-            body: content,
-            ask,
-            glyph,
-            previewFrame,
-            fallback: true,
-          });
-      };
-      stopMonitors = () => {
-        stop?.();
-        const native = remote.querySelector("details.studioLocalFallback");
-        if (native) native.ontoggle = null;
-        leave?.();
-        stopFeed?.();
-        stopFallback?.();
-        fallback.ontoggle = null;
-      };
+      heading("");
+      const body = $("body");
+      if (selection.kind === "run")
+        stopMonitors = watchLinux(body, ask, esc, selection);
+      else if (selection.kind === "task" && !selection.id)
+        body.textContent = "Task unavailable. Open a valid task link.";
+      else
+        stopMonitors = devices(body, { ask, esc, toast, task: selection.id });
       return;
     }
     heading("", "New sandbox", () => launch());
@@ -1228,7 +1195,37 @@ const views = {
     stopMonitors = stop;
   },
   templates,
-  sandboxes,
+  sandboxes() {
+    sandboxes();
+    if (!cloud) return;
+    // Screens linked from the command line on this computer.
+    const linked = document.createElement("details");
+    linked.className = "studioLocalFallback";
+    linked.innerHTML =
+      "<summary>Devices linked from this computer</summary><div></div>";
+    section.append(linked);
+    let stop;
+    linked.ontoggle = () => {
+      stop?.();
+      stop = undefined;
+      const content = linked.lastElementChild;
+      content.replaceChildren();
+      if (linked.open)
+        stop = showMonitors({
+          cloud,
+          project: active,
+          body: content,
+          ask,
+          glyph,
+          previewFrame,
+          fallback: true,
+        });
+    };
+    stopMonitors = () => {
+      linked.ontoggle = null;
+      stop?.();
+    };
+  },
   keys,
   secrets,
   hooks,
