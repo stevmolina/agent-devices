@@ -21,7 +21,7 @@ import {
   sessionCall,
   type StartContext,
 } from "../src/sessions-start.js";
-import { accountHash, Store } from "../src/store.js";
+import { digest, Store } from "../src/store.js";
 
 function setup(t: TestContext, registry: Registry) {
   const dir = mkdtempSync(join(tmpdir(), "guard-"));
@@ -113,7 +113,7 @@ test("InstaBox needs consent, obeys limits and the stop", async (t) => {
   assert.equal(asked.state, "approval_required");
   assert.equal(asked.approval.provider, "instabox");
   // A saved zero limit stops the old call too.
-  s.policy.setLimits(accountHash("alice"), {
+  s.policy.setLimits(digest("alice"), {
     dailyLimitCents: 0,
     monthlyLimitCents: 0,
   });
@@ -195,7 +195,7 @@ test("a move to another paid provider stays inside the personal limit", async (t
   const cheap = fake("cheap", 10, refused);
   const dear = fake("dear", 40, async () => "remote");
   const s = setup(t, new Registry([cheap, dear]));
-  const account = accountHash("alice");
+  const account = digest("alice");
   s.policy.setLimits(account, { dailyLimitCents: 30, monthlyLimitCents: 30 });
   // The second choice does not fit, so the first error is the answer.
   await assert.rejects(s.acquire({ ...vm, maxCents: 100 }), /PROVIDER_LIMIT/);

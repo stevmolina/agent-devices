@@ -14,7 +14,7 @@ import {
 } from "./provider.js";
 import { compareOffers, quotePrice, type Offer } from "./routing.js";
 import { schemas, type Inputs, type SessionCommand } from "./schema.js";
-import { accountHash, closed, digest, type Lease, type Task } from "./store.js";
+import { closed, digest, type Lease, type Task } from "./store.js";
 
 export type StartContext = {
   ops: Operations;
@@ -251,7 +251,7 @@ function approvalFor(c: Candidate, minutes: number) {
   };
 }
 const covered = (ctx: StartContext, c: Candidate) =>
-  c.free || !!ctx.ops.policy?.covers(accountHash(ctx.owner), c.cost);
+  c.free || !!ctx.ops.policy?.covers(digest(ctx.owner), c.cost);
 
 function whyNot(
   ctx: StartContext,
@@ -323,7 +323,7 @@ function connections(ctx: StartContext) {
 }
 
 function policyView(ctx: StartContext) {
-  const account = accountHash(ctx.owner);
+  const account = digest(ctx.owner);
   return {
     stopped: stopped(ctx),
     paid: paidOn(ctx),
@@ -586,7 +586,7 @@ async function bookStage(
   let approved: Candidate | undefined;
   if (approval !== undefined && paidOn(ctx)) {
     requireThat(ctx.ops.policy, "APPROVAL_INVALID");
-    const { binding } = ctx.ops.policy.peek(accountHash(ctx.owner), approval);
+    const { binding } = ctx.ops.policy.peek(digest(ctx.owner), approval);
     approved = list.find((c) => c.offer.quoteId === binding.quoteId);
     if (approved) list = [approved, ...list.filter((c) => c !== approved)];
     else
@@ -917,7 +917,7 @@ export function approve(ctx: StartContext, raw: unknown) {
   requireThat(!match.free, "APPROVAL_NOT_NEEDED");
   requireThat(match.cost <= maxCents, "MAX_COST_EXCEEDED");
   return ctx.ops.policy.approve(
-    accountHash(ctx.owner),
+    digest(ctx.owner),
     {
       quoteId,
       provider: match.provider.id,

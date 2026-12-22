@@ -67,9 +67,10 @@ async function world(t: TestContext, configured = true) {
     {
       client: "fixture",
       async exchange(code) {
+        const [subject, org = "org_A"] = code.split(":");
         return {
-          subject: code,
-          org: "org_A",
+          subject,
+          org,
           sid: randomUUID(),
           expires: Date.now() + 3600000,
         };
@@ -497,4 +498,22 @@ test("each person sets their own limits and only the owner can stop bookings", a
   assert.equal((await put(alice, { stopped: true })).status, 403);
   assert.equal((await put(owner, { stopped: true })).body.stopped, true);
   assert.equal((await alice.request(url)).body.stopped, true);
+});
+
+test("Studio spending limits follow the organization of the signed-in person", async (t) => {
+  const w = await world(t);
+  const first = await w.signIn("owner");
+  const same = await w.signIn("owner");
+  const other = await w.signIn("owner:org_B");
+  const url = "/studio-api/policy";
+  const limits = { dailyLimitCents: 500, monthlyLimitCents: 900 };
+  assert.equal(
+    (await first.request(url, "PUT", JSON.stringify(limits))).status,
+    200,
+  );
+  assert.equal((await same.request(url)).body.dailyLimitCents, 500);
+  const untouched = await other.request(url);
+  assert.equal(untouched.status, 200);
+  assert.equal(untouched.body.dailyLimitCents, 0);
+  assert.equal(untouched.body.monthlyLimitCents, 0);
 });

@@ -6,7 +6,8 @@ import { Fault, requireThat, type Target } from "./provider.js";
 import { digest } from "./store.js";
 
 // One person's spending rules. Amounts are USD cents, days and months are UTC.
-// `account` is always accountHash(owner), so every login of a person shares it.
+// `account` is the digest of the scoped subject. Studio and linked apps in
+// the same organization share a policy. Other organizations have their own.
 
 export const approvalMs = 10 * 60_000;
 export const maxLimitCents = 1_000_000;
