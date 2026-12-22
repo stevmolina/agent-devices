@@ -68,6 +68,7 @@ pnpm devices device_act '{"task":"TASK","lease":"LEASE","action":{"type":"exec-s
 - Poll `exec-status` every 30 to 60 seconds. It returns the last 16 KB of output. `exitCode` appears when the command ends.
 - The full log is at `/Users/runner/.shiply/JOB/out`. Fetch it with `download`.
 - One background command runs at a time. A second one gets `COMMAND_RUNNING`.
+- If the reply to `exec-start` is lost, `task_status` shows the `job` on the lease.
 - You can still take screenshots and run short commands while it runs.
 - A running command keeps the Mac from idle release. The booked end still deletes the Mac.
 - The Mac itself stops a command at its time limit and notes that in the log.

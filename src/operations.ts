@@ -60,6 +60,8 @@ function pngSize(data?: Buffer) {
 function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
   return {
+    // Lets a caller who lost the reply to exec-start poll its command.
+    ...(l.command ? { job: l.command.job } : {}),
     lease: id,
     key: alias?.key ?? l.key,
     provider,
@@ -447,6 +449,16 @@ export class Operations {
           // One at a time, or the sweeper would lose track of the first.
           if (a.type === "exec-start" && l.command)
             requireThat(!(await this.commandRunning(t, l)), "COMMAND_RUNNING");
+          let started: string | undefined;
+          if (a.type === "exec-start") {
+            // Saved before it is sent. A lost reply or a restart must not
+            // leave a running command that the sweeper does not know about.
+            // A minute more, for the Mac to stop it and write its exit code.
+            started = randomUUID();
+            const until = Date.now() + ((a.minutes ?? 3) + 1) * 60_000;
+            l.command = { job: started, until };
+            this.db.save(t);
+          }
           const result = await this.act(
             t,
             l,
@@ -461,17 +473,11 @@ export class Operations {
                       data: Buffer.from(a.base64, "base64"),
                       append: a.append,
                     }
-                  : a,
+                  : a.type === "exec-start"
+                    ? { ...a, job: started! }
+                    : a,
           );
-          if (a.type === "exec-start" && result.job) {
-            const minutes = a.minutes ?? 3;
-            // A minute more, for the Mac to stop it and write its exit code.
-            l.command = {
-              job: result.job,
-              until: Date.now() + (minutes + 1) * 60_000,
-            };
-            this.db.save(t);
-          } else if (
+          if (
             a.type === "exec-status" &&
             result.exitCode !== undefined &&
             l.command?.job === a.job
@@ -1051,8 +1057,9 @@ export class Operations {
         job: command.job,
       });
       return exitCode === undefined;
-    } catch {
-      return true;
+    } catch (e) {
+      // The Mac answered and has no such job, so it never started.
+      return !(e instanceof Fault && e.message === "UNKNOWN_JOB");
     }
   }
   // A running command is activity. One that just ended gets a fresh idle
@@ -1074,7 +1081,9 @@ export class Operations {
             if (closed(l)) continue;
             // The booked end always applies, whatever is running.
             if (l.state === "ready" && l.until > now) {
-              if (!this.idle(l, now) || (await this.keepForCommand(t, l)))
+              if (!this.idle(l, now)) continue;
+              // Asking the Mac takes time, so check the booked end again.
+              if ((await this.keepForCommand(t, l)) && l.until > Date.now())
                 continue;
             }
             await this.release(t, l);

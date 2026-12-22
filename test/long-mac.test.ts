@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { namespace } from "../src/namespace.js";
+import { JOB, namespace } from "../src/namespace.js";
 import { Operations } from "../src/operations.js";
 import { Fault, Registry, type Provider } from "../src/provider.js";
 import { schemas } from "../src/schema.js";
@@ -64,6 +72,7 @@ async function booked(t: TestContext, minutes = 60) {
       if (argv[2]?.includes("ran past its time limit")) {
         jobs.push(dir);
         b.files.set(dir + "/out", Buffer.from("building\n"));
+        b.files.set(dir + "/pid", Buffer.from("1\n"));
         return "hang";
       }
       if (argv[2]?.startsWith("tail -c")) {
@@ -192,6 +201,40 @@ test("neither the booked end nor the command limit can be outrun", async (t) => 
   assert.equal(stale.saved().state, "released");
 });
 
+test("a command whose start reply is lost stays tracked", async (t) => {
+  const r = await booked(t);
+  const box = r.account.only;
+  const exists = box.exists.bind(box);
+  box.launchLose = () => true;
+  box.exists = async () => {
+    throw new Error("network down");
+  };
+  await assert.rejects(r.act({ type: "exec-start", cmd: "make", minutes: 30 }));
+  box.launchLose = undefined;
+  box.exists = exists;
+  const job = r.saved().command!.job;
+  const status = (await r.ops.call("me", "task_status", {
+    task: r.task,
+  })) as any;
+  assert.equal(status.leases[0].job, job);
+  r.goIdle();
+  await r.ops.sweep();
+  assert.equal(r.saved().state, "ready");
+  assert.equal((await r.act({ type: "exec-status", job })).text, "building\n");
+});
+
+test("a command that never started holds nothing", async (t) => {
+  const r = await booked(t);
+  r.edit((l) => {
+    l.command = {
+      job: "4d2f6f0a-6b0c-4c8e-9c53-0f3f2f5d9a11",
+      until: Date.now() + 60_000,
+    };
+  });
+  await r.act({ type: "exec-start", cmd: "make" });
+  assert.equal(r.jobs.length, 1);
+});
+
 const real = process.platform === "darwin" && existsSync("/bin/zsh");
 test(
   "real shell: a background command reports, and stops at its limit",
@@ -224,6 +267,7 @@ test(
     };
     const quick = await provider.act(handle, {
       type: "exec-start",
+      job: randomUUID(),
       cmd: `echo "it's $((1+2))"; echo oops >&2; exit 7`,
     });
     assert.deepEqual(await poll(quick.job!), {
@@ -231,5 +275,26 @@ test(
       text: "it's 3\noops\n",
       exitCode: 7,
     });
+  },
+);
+
+test(
+  "real shell: the time limit stops the command and a detached child",
+  { skip: !real },
+  (t) => {
+    const home = mkdtempSync(join(tmpdir(), "long-limit-"));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    mkdirSync(join(home, "shiply"));
+    // The subshell exits at once, so its sleep loses its parent.
+    const cmd = '(sleep 41 & echo $! > "$HOME/pid"); sleep 42';
+    const run = spawnSync("/bin/sh", ["-c", JOB, "sh", "2", cmd], {
+      env: { HOME: home, PATH: process.env.PATH },
+      encoding: "utf8",
+      timeout: 20_000,
+    });
+    assert.equal(run.status, 137);
+    assert.match(run.stdout, /ran past its time limit/);
+    const pid = Number(readFileSync(join(home, "pid"), "utf8"));
+    assert.throws(() => process.kill(pid, 0));
   },
 );

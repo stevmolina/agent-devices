@@ -74,7 +74,8 @@ export function normalizedModel(target: Target) {
 export type Action =
   | { type: "exec"; cmd: string }
   // Own-Mac only: a command that outlasts one request, polled by its job id.
-  | { type: "exec-start"; cmd: string; minutes?: number }
+  // The caller picks the job id, so it is saved before anything is sent.
+  | { type: "exec-start"; cmd: string; minutes?: number; job: string }
   | { type: "exec-status"; job: string }
   | { type: "write"; path: string; data: Buffer }
   | { type: "read"; path: string }
