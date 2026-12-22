@@ -1,63 +1,116 @@
-// Past work: recordings, the last screen of stopped devices, and tasks.
+// Past work as a ledger: one row per device used, then the tasks behind them.
 import { deviceFlow } from "./device-flow.js";
 
 export function playRecording(ask, clip) {
-  ask(
-    "Recording",
-    '<video controls playsinline autoplay style="width:100%;max-height:65vh"></video>',
-  );
+  ask("Recording", "<video controls playsinline autoplay></video>");
   const video = document.querySelector("#sheet video");
   video.src = clip.url;
   document
     .querySelector("#sheet")
     .addEventListener("close", () => video.pause(), { once: true });
 }
-const when = (t) =>
+export const when = (t) =>
   new Date(t).toLocaleString("en-US", {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
   });
+const taskState = (t) =>
+  t.leases.length ? "Running" : t.next === "done" ? "Done" : "Not running";
+const shortList = 8;
+
 export function history(body, { ask, esc, toast }) {
   const root = document.createElement("div");
   root.className = "history";
   body.append(root);
-  const flow = deviceFlow({
-    toast,
-    onChange({ phase, error, clips, frames, tasks }) {
-      if (phase === "error") {
-        root.innerHTML = `<p role="alert">${esc(error)}</p><button class="outline">Try again</button>`;
-        root.querySelector("button").onclick = () => flow.refresh();
-        return;
-      }
-      if (!clips.length && !frames.length && !tasks.length) {
-        root.innerHTML =
-          '<p>Nothing yet. Devices you use will show up here.</p><a href="#live">Start a device</a>';
-        return;
-      }
-      root.innerHTML = `<h2>Recordings</h2>${clips.map((c, i) => `<div class="row"><span>${esc(c.goal)}</span><span>${when(c.created)}</span><button class="outline" data-clip="${i}">Play</button></div>`).join("") || "<p>No recordings yet.</p>"}
-      <h2>Last screens</h2><div class="lastScreens"></div>
-      <h2>Tasks</h2>${tasks.map((t) => `<div class="row"><a href="/studio-api/ui/dashboard?task=${encodeURIComponent(t.task)}#live">${esc(t.goal)}</a><span>${t.leases.length ? "Running" : t.next === "done" ? "Done" : "No device"}</span></div>`).join("")}`;
-      root.onclick = (e) => {
-        const i = e.target.closest("[data-clip]")?.dataset.clip;
-        if (i !== undefined) playRecording(ask, clips[i]);
+  let all = false;
+  const screens = new Map();
+  // A recording and a last screen of the same device share one row.
+  function entries({ clips, frames }) {
+    const byLease = new Map();
+    const row = (x) => {
+      if (!byLease.has(x.lease))
+        byLease.set(x.lease, { created: 0, clips: [] });
+      const entry = byLease.get(x.lease);
+      entry.created = Math.max(entry.created, x.created);
+      return entry;
+    };
+    for (const c of clips) {
+      const entry = row(c);
+      entry.clips.push(c);
+      entry.name ??= c.goal;
+    }
+    for (const f of frames) Object.assign(row(f), { frame: f, name: f.name });
+    return [...byLease.values()].sort((a, b) => b.created - a.created);
+  }
+  function deviceRow({ created, name, clips, frame }) {
+    const li = document.createElement("li");
+    li.innerHTML = `<time>${when(created)}</time><b>${esc(name)}</b><div class="end"></div>`;
+    const end = li.lastChild;
+    clips.forEach((clip, i) => {
+      const play = document.createElement("button");
+      play.className = "text";
+      play.textContent =
+        clips.length > 1 ? "Play recording " + (i + 1) : "Play recording";
+      play.onclick = () => playRecording(ask, clip);
+      end.append(play);
+    });
+    if (!frame) return li;
+    const saved = document.createElement("button");
+    saved.className = "saved";
+    saved.setAttribute("aria-label", "Enlarge the last screen of " + name);
+    end.append(saved);
+    if (!screens.has(frame.id)) screens.set(frame.id, flow.lastScreen(frame));
+    screens.get(frame.id).then(
+      (canvas) => {
+        saved.replaceChildren(canvas);
+        saved.onclick = () => {
+          ask(name, '<div class="zoom"></div>');
+          const large = canvas.cloneNode();
+          large.getContext("2d").drawImage(canvas, 0, 0);
+          document.querySelector("#sheet .zoom").append(large);
+        };
+      },
+      () => saved.replaceWith("Screen unavailable"),
+    );
+    return li;
+  }
+  function draw(state) {
+    const { phase, error, tasks } = state;
+    if (phase === "error") {
+      root.innerHTML = `<div class="statement" role="alert"><h2>Could not load your history.</h2><p>${esc(error)}</p><button class="primary">Try again</button></div>`;
+      root.querySelector("button").onclick = () => flow.refresh();
+      return;
+    }
+    const used = entries(state);
+    if (!used.length && !tasks.length) {
+      root.innerHTML =
+        '<div class="statement"><h2>Nothing yet.</h2><p>Devices you use show up here.</p><a class="primary" href="#live">Start a device</a></div>';
+      return;
+    }
+    const shown = all ? tasks : tasks.slice(0, shortList);
+    root.innerHTML = `<ul class="ledger devicesUsed"></ul>
+    <h2>Tasks</h2><ul class="ledger small">${shown
+      .map(
+        (t) =>
+          `<li><span>${taskState(t)}</span><a href="/studio-api/ui/dashboard?task=${encodeURIComponent(t.task)}#live">${esc(t.goal)}</a></li>`,
+      )
+      .join(
+        "",
+      )}</ul>${shown.length < tasks.length ? `<button class="text more">Show all ${tasks.length}</button>` : ""}`;
+    const list = root.querySelector(".devicesUsed");
+    if (used.length) list.append(...used.map(deviceRow));
+    else
+      list.innerHTML =
+        "<li><span></span><span>No recordings or screens yet.</span></li>";
+    const more = root.querySelector(".more");
+    if (more)
+      more.onclick = () => {
+        all = true;
+        draw(state);
       };
-      const grid = root.querySelector(".lastScreens");
-      if (!frames.length) grid.textContent = "No saved screens yet.";
-      for (const f of frames) {
-        const figure = document.createElement("figure");
-        figure.className = "saved";
-        const caption = document.createElement("figcaption");
-        caption.textContent = f.name + " · " + when(f.created);
-        figure.append(caption);
-        grid.append(figure);
-        flow.lastScreen(f).then(
-          (canvas) => figure.prepend(canvas),
-          () => (caption.textContent = "Saved screen unavailable."),
-        );
-      }
-    },
-  });
+  }
+  const flow = deviceFlow({ toast, onChange: draw });
   return () => flow.close();
 }

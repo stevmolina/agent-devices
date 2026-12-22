@@ -4,6 +4,7 @@ import { viewerSelection, watchLinux } from "./beta-viewer.js";
 import { devices } from "./devices.js";
 import { history as pastSessions } from "./history.js";
 import { gallery } from "./gallery.js";
+import { usage as usagePage } from "./usage.js";
 import { placeOf, places } from "./places.js";
 import {
   connect,
@@ -22,39 +23,23 @@ import { activity, elapsed } from "./activity.js";
 import { loadReport } from "./report.js";
 import { restore, save, signOut, unlock } from "./vault.js";
 import { createDevices } from "./profiles.js";
-import { icon } from "./ui.js";
 const $ = (id) => document.getElementById(id);
 const pages = {
-  sandboxes: [
-    "Browser previews",
-    "M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10",
-  ],
-  live: ["Devices", "M2 4h20v14H2zM8 21h8M12 18v3M5 11h4l2-4 3 8 2-4h3"],
-  templates: [
-    "Preview templates",
-    "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-  ],
-  history: ["History", "M12 3a9 9 0 1 0 9 9M12 7v5l4 2M21 3v5h-5"],
-  linux: ["Linux checks", "M4 3h16v13H4zM8 21h8M12 16v5M8 7l3 3-3 3M13 13h3"],
-  qa: ["Test report", "M5 3h14v18H5zM8 9l2 2 5-5M8 16h8"],
-  keys: ["API keys", "M9 14a6 6 0 1 1 2 2l-3 3H5v3H2v-4zM16 8h.1"],
-  secrets: ["Secrets", "M4 10h16v11H4zM7 10V7a5 5 0 0 1 10 0v3M12 14v3"],
-  hooks: [
-    "Webhooks",
-    "M7 15l4-7a3 3 0 1 1 4 0M14 10l4 6a3 3 0 1 1-4 2M13 18H6a3 3 0 1 1 1-5",
-  ],
-  general: ["General", "M3 6h4m4 0h10M3 17h11m4 0h3M7 3h4v6H7zM14 14h4v6h-4z"],
-  usage: ["Usage", "M4 20v-6M9 20V7m5 13V4m5 16V10"],
-  limits: ["Limits", "M3 18a10 10 0 1 1 18 0M12 14l5-6M11 15h2"],
-  billing: ["Costs", "M2 5h20v14H2zM2 10h20M6 15h3"],
-  members: [
-    "Members",
-    "M3 21v-2a6 6 0 0 1 12 0v2M9 3a4 4 0 1 0 .1 0M16 4a4 4 0 0 1 0 7m1 3q5 0 5 7",
-  ],
-  connections: [
-    "Connections",
-    "M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5",
-  ],
+  live: "Devices",
+  history: "History",
+  linux: "Linux checks",
+  qa: "Test report",
+  sandboxes: "Browser previews",
+  templates: "Preview templates",
+  general: "General",
+  usage: "Usage",
+  limits: "Limits",
+  billing: "Costs",
+  connections: "Connections",
+  keys: "API keys",
+  secrets: "Secrets",
+  hooks: "Webhooks",
+  members: "Members",
 };
 if (cloud)
   for (const key of ["keys", "hooks", "secrets", "members"]) delete pages[key];
@@ -63,22 +48,6 @@ if (!cloud) {
   delete pages.history;
   delete pages.connections;
 }
-const icons = {
-  expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
-  desktop: "M3 4h18v13H3zM8 21h8m-4-4v4",
-  phone: "M7 2h10q1 0 1 1v18q0 1-1 1H7q-1 0-1-1V3q0-1 1-1M11 19h2",
-  tablet: "M4 2h16v20H4zM11 19h2",
-  arrow: "M5 19 19 5M6 5h13v13",
-  filter: "M3 6h18M6 12h12m-9 6h6",
-  search: "M10 3a7 7 0 1 0 .01 0M15 15l6 6",
-  folder: "M2 5h8l2 2h10v13H2z",
-  menu: "M3 6h18M3 12h18M3 18h18",
-  back: "M20 12H4M10 6l-6 6 6 6",
-  plus: "M4 12h16M12 4v16",
-  list: "M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1",
-};
-const glyph = (k) =>
-  `<svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[k] || pages[k][1]}"/></svg>`;
 const esc = (v) =>
   String(v ?? "")
     .replaceAll("&", "&amp;")
@@ -149,7 +118,7 @@ function toast(text) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), 3600);
 }
 function ask(title, body, action, callback) {
-  sheet.innerHTML = `<form class="stack"><div class="row"><h2>${esc(title)}</h2><button type="button" aria-label="Close" id="dismiss">✕</button></div>${body}<p class="error" role="alert" hidden></p>${action ? `<div class="inline"><button class="primary">${esc(action)}</button></div>` : ""}</form>`;
+  sheet.innerHTML = `<form class="stack"><div class="row"><h2>${esc(title)}</h2><button type="button" id="dismiss">Close</button></div>${body}<p class="error" role="alert" hidden></p>${action ? `<div class="inline"><button class="primary">${esc(action)}</button></div>` : ""}</form>`;
   $("dismiss").onclick = () => sheet.close();
   sheet.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
@@ -229,8 +198,10 @@ function logout() {
 }
 function menu(open) {
   document.body.classList.toggle("menu", open);
-  $("veil").hidden = !open;
-  $("hamburger")?.setAttribute("aria-expanded", String(open));
+  const button = $("hamburger");
+  if (!button) return;
+  button.setAttribute("aria-expanded", String(open));
+  button.textContent = open ? "Close" : "Menu";
 }
 function jump() {
   ask(
@@ -239,13 +210,11 @@ function jump() {
   );
   const update = () => {
     const matches = Object.entries(pages).filter(([, v]) =>
-      v[0].toLowerCase().includes($("query").value.toLowerCase()),
+      v.toLowerCase().includes($("query").value.toLowerCase()),
     );
     $("matches").innerHTML =
       matches
-        .map(
-          ([k, v]) => `<a class="jumpItem" href="#${k}">${glyph(k)}${v[0]}</a>`,
-        )
+        .map(([k, v]) => `<a class="jumpItem" href="#${k}">${v}</a>`)
         .join("") || "<p>No matching pages</p>";
   };
   $("query").oninput = update;
@@ -262,34 +231,34 @@ function jump() {
 function shell() {
   const brand =
     '<a href="/" class="brand"><span class="mark" aria-hidden="true"></span>Shiply</a>';
-  $("top").innerHTML =
-    `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
- <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
- ${account ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">+ New project</option></select>` : "Demo project"}</div>
+  $("top").innerHTML = `${brand}
  ${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
- <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
- ${account ? "" : '<a class="primary action" href="/dashboard">Sign in</a>'}`;
+ ${account ? "" : '<a class="signIn" href="/dashboard">Sign in</a>'}
+ <button id="hamburger" aria-expanded="false" aria-controls="rail">Menu</button>`;
   const link = (k, name, on) =>
-    `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" class="${on ? "active" : ""}" ${on ? 'aria-current="page"' : ""}>${name}</a>`;
+    `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" ${on ? 'aria-current="page"' : ""}>${name}</a>`;
   const here = placeOf(route);
   const shown = (place) => place.pages.filter((k) => Object.hasOwn(pages, k));
   $("rail").innerHTML =
-    brand +
     places
       .filter((place) => shown(place).length)
       .map((place) => link(shown(place)[0], place.name, place === here))
       .join("") +
-    `<div class="bottom">${account ? `<button id="account" aria-label="Profile"><span class="avatar">${esc(account.email[0].toUpperCase())}</span><span>${esc(account.email.split("@")[0])}</span></button>` : ""}</div>`;
+    (account
+      ? `<button id="account" aria-label="Profile">${esc(account.email.split("@")[0])}</button>`
+      : "");
   const inside = shown(here);
   $("subnav").hidden = inside.length < 2;
-  $("subnav").innerHTML = inside
-    .map((k) => link(k, pages[k][0], k === route))
-    .join("");
+  // Devices and History do not belong to a project, so the switch stays out.
+  const scoped = account && inside.length > 1;
+  $("subnav").innerHTML =
+    `<div>${inside.map((k) => link(k, pages[k], k === route)).join("")}</div>` +
+    (scoped
+      ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">New project…</option></select>`
+      : "");
   $("hamburger").onclick = () =>
     menu(!document.body.classList.contains("menu"));
-  $("veil").onclick = () => menu(false);
   $("rail").onclick = () => menu(false);
-  $("jump").onclick = jump;
   if (!account) return;
 
   $("account").onclick = () => {
@@ -327,6 +296,7 @@ function shell() {
       );
     $("lock").onclick = logout;
   };
+  if (!scoped) return;
   if (cloud && account.role === "viewer")
     $("projects").lastElementChild.disabled = true;
   $("projects").onchange = (e) => {
@@ -389,7 +359,7 @@ function draw() {
   document.body.classList.remove("locked");
   active = account?.projects[account.current];
   if (loaded !== active?.id) forgetViewer();
-  document.title = pages[route][0] + " · Shiply";
+  document.title = pages[route] + " · Shiply";
   shell();
   if (loaded !== active?.id || !run) {
     loaded = active?.id;
@@ -404,7 +374,7 @@ function draw() {
   if (route !== "qa") views[route]();
 }
 function heading(text, action, fn) {
-  section.innerHTML = `<div class="row title"><div><h1>${pages[route][0]}</h1><p>${text}</p></div>${action ? `<button class="primary action" id="create">${glyph("plus")}${action}</button>` : ""}</div><div id="body"></div>`;
+  section.innerHTML = `<div class="row title"><div><h1>${pages[route]}</h1><p>${text}</p></div>${action ? `<button class="primary action" id="create">${action}</button>` : ""}</div><div id="body"></div>`;
   if (action) $("create").onclick = fn;
 }
 const badge = (v, on = false) =>
@@ -421,7 +391,7 @@ function table(
 ) {
   $("body").insertAdjacentHTML(
     "beforeend",
-    `<div class="toolbar"><label class="searchbox">${glyph("search")}<input type="search" id="search" placeholder="Search by name or ID…" aria-label="Search"></label>${filters.length ? `<select id="scope" aria-label="Filter"><option value="">All types</option>${filters.map((f) => `<option>${esc(f)}</option>`).join("")}</select>` : ""}<span class="count" id="count"></span></div><div id="rows"></div>`,
+    `<div class="toolbar"><label class="searchbox"><input type="search" id="search" placeholder="Search by name or ID…" aria-label="Search"></label>${filters.length ? `<select id="scope" aria-label="Filter"><option value="">All types</option>${filters.map((f) => `<option>${esc(f)}</option>`).join("")}</select>` : ""}<span class="count" id="count"></span></div><div id="rows"></div>`,
   );
   let sortDirection = 0;
   function update() {
@@ -538,7 +508,7 @@ function templates() {
     () => templateForm(),
   );
   $("body").innerHTML =
-    `<div class="tabs"><button id="listTab" class="${builds ? "" : "on"}">${glyph("list")}List</button><button id="buildTab" class="${builds ? "on" : ""}">${glyph("sandboxes")}Builds</button></div>`;
+    `<div class="tabs"><button id="listTab" class="${builds ? "" : "on"}">List</button><button id="buildTab" class="${builds ? "on" : ""}">Builds</button></div>`;
   $("listTab").onclick = () => {
     builds = false;
     templates();
@@ -561,7 +531,7 @@ function templates() {
     ["Name", "ID", "Platform", builds ? "Built" : "Updated", "Source", ""],
     rows,
     (t) => [
-      `<div class="inline">${icon(profiles.find((p) => p.model === t.model).type)}${esc(t.name)}</div>`,
+      `${esc(t.name)}`,
       `<code title="${t.id}">${t.id.slice(0, 10)}</code>`,
       modelName(t.model),
       t.updated ? date(t.updated) : "—",
@@ -683,10 +653,8 @@ function renderActivity() {
   $("activity").innerHTML =
     `<div><div class="cap">Concurrency</div><div class="total">${open}<span> / ${active.max}</span></div><p>Open sandboxes</p></div>
  <div class="plot"><svg viewBox="0 -4 1000 110" preserveAspectRatio="none" role="img" aria-label="Local sandboxes over ${minutes} min, scale 0 to ${peak}, ${open} now">
- <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#416afb" stop-opacity=".16"/><stop offset="1" stop-color="#416afb" stop-opacity=".01"/></linearGradient></defs>
- <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="#8194a649" stroke-dasharray="3 4" />
- <path d="${path}V100H0Z" fill="url(#area)" />
- <path d="${path}" stroke="#3759ef" stroke-width="2" vector-effect="non-scaling-stroke" fill="none" />
+ <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="#e5e5e5" vector-effect="non-scaling-stroke" />
+ <path d="${path}" stroke="#0a0a0a" stroke-width="2" vector-effect="non-scaling-stroke" fill="none" />
  </svg><div class="row">${labels.map((l) => `<span>${l}</span>`).join("")}</div></div>`;
   for (const el of section.querySelectorAll("[data-start]"))
     el.textContent = elapsed(Number(el.dataset.start), now);
@@ -705,7 +673,7 @@ function sandboxes() {
   );
   const buttons = document.createElement("div");
   buttons.className = "inline";
-  buttons.innerHTML = `<button class="outline action" id="filters" aria-expanded="false" aria-controls="sandboxFilters">${glyph("filter")} Filter</button>`;
+  buttons.innerHTML = `<button class="outline action" id="filters" aria-expanded="false" aria-controls="sandboxFilters">Filter</button>`;
   section.querySelector(".title").append(buttons);
   buttons.append($("create"));
   $("body").innerHTML = '<div id="activity"></div>';
@@ -714,7 +682,7 @@ function sandboxes() {
     $("body").insertAdjacentHTML(
       "beforeend",
       `<div id="rows"><div class="scroll"><table><thead><tr><th>Device</th><th>Viewport</th><th>Browser</th><th>Local preview</th></tr></thead>
-    <tbody>${profiles.map((p) => `<tr><td><div class="device-label">${glyph(p.type)}${esc(p.name)}</div></td><td><code>${p.width} × ${p.height}</code></td><td>${localBrowser()}</td><td><button class="action startPreview" data-model="${p.model}" aria-label="Launch ${p.name} preview">Launch ${glyph("arrow")}</button></td></tr>`).join("")}</tbody></table></div></div>`,
+    <tbody>${profiles.map((p) => `<tr><td>${esc(p.name)}</td><td><code>${p.width} × ${p.height}</code></td><td>${localBrowser()}</td><td><button class="action startPreview" data-model="${p.model}" aria-label="Launch ${p.name} preview">Launch</button></td></tr>`).join("")}</tbody></table></div></div>`,
     );
     $("rows").onclick = (e) => {
       const b = e.target.closest("[data-model]");
@@ -733,12 +701,12 @@ function sandboxes() {
     (s) => {
       const profile = profiles.find((p) => p.model === s.model);
       return [
-        `<div class="device-label">${glyph(profile.type)}<span>${esc(profile.name)}<small title="${esc(s.name)}">${esc(s.name)}</small></span></div>`,
+        `<div class="device-label"><span>${esc(profile.name)}<small title="${esc(s.name)}">${esc(s.name)}</small></span></div>`,
         `<code title="${esc(s.id)}">${esc(s.id.slice(0, 8))}</code>`,
         esc(s.browser || "—"),
         badge(s.category, !s.ended),
         `<time title="Opened ${date(s.started)} · hours:minutes" ${s.ended ? "" : `data-start="${s.started}"`}>${elapsed(s.started, s.ended || Date.now())}</time>`,
-        `<button class="inspectBox" data-op="details" title="Sandbox details" aria-label="Details for ${esc(s.name)}">${glyph("arrow")}</button>`,
+        `<button class="inspectBox" data-op="details" aria-label="Details for ${esc(s.name)}">Details</button>`,
       ];
     },
     (_, s) => {
@@ -809,35 +777,23 @@ function limits() {
   };
 }
 function usage() {
-  const logs = active.sandboxes;
-  const count = logs.filter((x) => !x.ended).length;
-  heading("Activity for the selected project.");
-  $("body").innerHTML =
-    `<div class="summaryline"><div class="panel"><p>Sandbox launches</p><strong>${logs.length}</strong></div><div class="panel"><p>Open sandboxes</p><strong>${count} / ${active.max}</strong><progress max="${active.max}" value="${count}"></progress></div><div class="panel"><p>Imported QA runs</p><strong>${active.report?.runs.length || 0}</strong></div></div><div class="panel"><h2>Launches by platform</h2>${
-      profiles
-        .map((p) => {
-          const n = logs.filter((s) => s.model === p.model).length;
-          return n
-            ? `<div class="row">${p.name}<b>${n}</b></div><progress value="${n}" max="${logs.length}"></progress>`
-            : "";
-        })
-        .join("") || "<p>No launches recorded.</p>"
-    }<button class="outline" id="usageExport">Export activity</button></div>`;
-  if (cloud) {
-    const panel = document.createElement("div");
-    $("body").prepend(panel);
-    stopMonitors = linux(panel, esc, true);
-  }
-  $("usageExport").onclick = () =>
-    download(
-      "usage.json",
-      logs.map(({ id, model, started, ended }) => ({
-        id,
-        model,
-        started,
-        ended,
-      })),
-    );
+  section.innerHTML = '<h1 class="unseen">Usage</h1><div id="body"></div>';
+  stopMonitors = usagePage($("body"), {
+    cloud,
+    active,
+    esc,
+    toast,
+    onExport: () =>
+      download(
+        "usage.json",
+        active.sandboxes.map(({ id, model, started, ended }) => ({
+          id,
+          model,
+          started,
+          ended,
+        })),
+      ),
+  });
 }
 function billing() {
   heading("Local previews are unmetered. No payment provider is connected.");
@@ -1167,13 +1123,13 @@ const views = {
     };
   },
   history() {
-    heading("Past devices, recordings and tasks.");
+    heading("");
     stopMonitors = pastSessions($("body"), { ask, esc, toast });
   },
   live() {
     if (cloud) {
       const selection = viewerSelection();
-      heading("");
+      section.innerHTML = '<div id="body"></div>';
       const body = $("body");
       if (selection.kind === "run")
         stopMonitors = watchLinux(body, ask, esc, selection);
@@ -1189,7 +1145,6 @@ const views = {
       project: active,
       body: $("body"),
       ask,
-      glyph,
       previewFrame,
     });
     stopMonitors = stop;
@@ -1216,7 +1171,6 @@ const views = {
           project: active,
           body: content,
           ask,
-          glyph,
           previewFrame,
           fallback: true,
         });

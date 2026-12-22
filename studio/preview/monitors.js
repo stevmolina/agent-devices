@@ -112,7 +112,6 @@ export function showMonitors({
   project,
   body,
   ask,
-  glyph,
   previewFrame,
   fallback = false,
 }) {
@@ -141,14 +140,14 @@ export function showMonitors({
     if (expanded) {
       expanded.root.classList.remove("expanded");
       expanded.expand.setAttribute("aria-expanded", "false");
-      expanded.expand.title = "Expand";
+      expanded.expand.textContent = "Expand";
     }
     if (expanded === card) expanded = null;
     else {
       expanded = card;
       card.root.classList.add("expanded");
       card.expand.setAttribute("aria-expanded", "true");
-      card.expand.title = "Collapse";
+      card.expand.textContent = "Collapse";
     }
     card.root.scrollIntoView({ block: "nearest" });
   }
@@ -179,7 +178,7 @@ export function showMonitors({
     const root = document.createElement("article");
     root.className = "monitor " + device.type + " " + device.model;
     root.setAttribute("aria-label", device.name);
-    root.innerHTML = `<div class="monitor-screen">${deviceShell}</div><div class="monitor-tools"><small></small><button type="button" class="expand" aria-expanded="false" title="Expand">${glyph("expand")}</button></div>`;
+    root.innerHTML = `<div class="monitor-screen">${deviceShell}</div><div class="monitor-tools"><small></small><button type="button" class="expand" aria-expanded="false" >Expand</button></div>`;
     const note = root.querySelector("small");
     note.textContent = device.name + " · " + info;
     const stage = root.querySelector(".monitor-screen");
@@ -288,7 +287,6 @@ export function showMonitors({
     if (!cloud && !local.length && !viewer)
       body.innerHTML =
         '<div class="empty monitor-empty">' +
-        glyph("live") +
         "<h2>No devices connected</h2><p>Connect a private viewer or launch a browser sandbox.</p></div>";
   }
   function browser(s) {

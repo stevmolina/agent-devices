@@ -54,7 +54,7 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
   body.prepend(root);
   if (kind === "run" && !id) {
     root.innerHTML =
-      '<div class="panel"><h2>Run unavailable</h2><p>Open a run from Linux QA history.</p><a href="#linux">Linux QA</a></div>';
+      '<div class="panel"><h2>Run unavailable</h2><p>Open a run from Linux checks.</p><a href="#linux">Linux checks</a></div>';
     return () => root.remove();
   }
   const lifetime = new AbortController();
@@ -72,7 +72,7 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
   root.innerHTML = `
     <header class="viewer-head">
       <div><h2>Linux browser profiles</h2><p class="viewer-description">Watch the Huerta Humboldt QA run as its browser snapshots arrive.</p></div>
-      <a class="outline action" href="#linux">Linux QA</a>
+      <a class="outline action" href="#linux">Linux checks</a>
     </header>
     <p class="viewer-status" role="status">Looking for runs…</p>
     <div class="viewer-history"></div>
@@ -84,7 +84,7 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
         <output>0:00</output>
       </div>
       <div class="viewer-grid"></div>
-      <p class="viewer-note">iOS, Android and macOS results in Linux QA are simulations when included in the plan. Native devices are listed separately.</p>
+      <p class="viewer-note">iOS, Android and macOS results in Linux checks are simulations when included in the plan. Native devices are listed separately.</p>
       <p class="viewer-feedback" role="status"></p>
     </div>`;
   const message = root.querySelector(".viewer-status");
@@ -512,12 +512,12 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
     }
     message.textContent = runs.length
       ? "No Linux run is active. Open a private replay below."
-      : "No Linux run to watch. Start one from Linux QA.";
+      : "No Linux run to watch. Start one from Linux checks.";
     listing.innerHTML = runs
       .slice(0, 3)
       .map(
         (run) =>
-          `<a href="${safeViewerUrl(run.viewerUrl, run.id)}"><span>${esc(status(run.status))}</span><small>${esc(new Date(run.created).toLocaleString())} ↗</small></a>`,
+          `<a href="${safeViewerUrl(run.viewerUrl, run.id)}"><span>${esc(status(run.status))}</span><small>${esc(new Date(run.created).toLocaleString())}</small></a>`,
       )
       .join("");
   }

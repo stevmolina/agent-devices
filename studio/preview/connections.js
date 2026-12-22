@@ -13,7 +13,7 @@ const problems = {
     "Namespace did not accept this key. It may be expired or cancelled. Create a new one.",
   NAMESPACE_KEY_TOO_LIMITED:
     "This key is missing a permission Shiply needs. Create it with the exact command in step 1.",
-  MAC_RUNNING: "A Mac is still running. Release it in Live devices first.",
+  MAC_RUNNING: "A Mac is still running. Stop it in Devices first.",
   BUSY: "Shiply is already checking a key. Wait a moment.",
   NAMESPACE_UNAVAILABLE: "Namespace did not answer. Try again in a minute.",
   UNAVAILABLE: "Connections are not set up on this server yet.",
@@ -65,7 +65,7 @@ export function connections(body, ask, toast) {
     <p>Connect your own Namespace account so your agents can use a real cloud Mac: run commands, copy files, click, type and take screenshots.</p>
     <p>Namespace bills you, about $0.06 a minute. Shiply's shared budget is not used. Each booking lasts 15 minutes at most.</p>
     <p>Only you can see or use your Macs.</p>
-    ${status.macs ? '<p>A Mac is running. <a href="#live">Release it in Live devices</a> before you disconnect. Not there? Ask the agent that booked it to release it.</p>' : ""}
+    ${status.macs ? '<p>A Mac is running. <a href="#live">Stop it in Devices</a> before you disconnect. Not there? Ask the agent that started it to stop it.</p>' : ""}
     ${stored ? '<div class="inline"><button type="button" class="outline" id="replaceKey" aria-expanded="false" aria-controls="connectSteps">Replace key</button><button type="button" class="outline danger" id="disconnect">Disconnect</button></div>' : ""}
     ${status.available ? steps : ""}
     ${
