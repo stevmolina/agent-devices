@@ -14,9 +14,9 @@ const kinds = {
 const agentAddress = "https://devices.mcpbox.dev/mcp";
 const pictureOf = (d) =>
   ({ android: "android", ios: "ios", macos: "mac" })[d.os] ?? "linux";
-// A phone waits with its 5 minutes on the lock screen. The real screen
+// A phone waits with its 5 minutes on the lock screen, in words, so it is not read as a clock. The real screen
 // replaces it once the device runs, so a drawing is never taken for one.
-const lock = '<div class="paper"><b>5:00</b></div>';
+const lock = '<div class="paper"><b>5 min</b></div>';
 const stills = {
   android: lock,
   ios: lock,
@@ -432,7 +432,7 @@ export function devices(body, { ask, esc, toast, task }) {
       row.querySelector("[data-until]").textContent =
         timeLeft(d.until) + " left";
       row.querySelector("[data-cost]").textContent = d.decision
-        ? costFacts(d.decision).expected + (d.paused ? ", agent paused" : "")
+        ? `${costFacts(d.decision).expected}, ${costFacts(d.decision).most.replace(/^U/, "u")}${d.paused ? ", agent paused" : ""}`
         : "";
       const open = row.querySelector("[data-open]"),
         end = row.querySelector("[data-stop]");

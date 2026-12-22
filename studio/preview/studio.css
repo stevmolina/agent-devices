@@ -199,6 +199,13 @@ h1:focus-visible {
   color: var(--grey);
   cursor: default;
 }
+/* Stop must not look like Start. */
+.primary[data-stop] {
+  background: var(--ink);
+}
+.primary[data-stop]:hover {
+  background: #000;
+}
 .primary:focus-visible {
   border-radius: var(--round);
 }
@@ -1828,8 +1835,10 @@ dialog::backdrop {
   .devices[data-view="live"] .bartime {
     display: block;
   }
-  .devices[data-view="live"] [data-most] {
-    display: none;
+  .devices[data-view="live"] .money p {
+    min-height: 0;
+    font-size: var(--small);
+    line-height: 1.35;
   }
 }
 @media (max-width: 1180px) {
@@ -1988,8 +1997,25 @@ dialog::backdrop {
     flex-wrap: wrap;
     gap: 0 14px;
   }
+  .others > div {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto auto;
+    align-items: center;
+  }
+  .others .thumb {
+    grid-row: 1 / 3;
+  }
   .others [data-cost] {
-    display: none;
+    grid-area: 2 / 2 / 3 / 4;
+  }
+  .others .link {
+    grid-row: 1 / 3;
+  }
+  .others [data-open] {
+    grid-column: 4;
+  }
+  .others [data-stop] {
+    grid-column: 5;
   }
   #toast {
     width: max-content;
