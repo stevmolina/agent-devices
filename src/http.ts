@@ -1,3 +1,4 @@
+import { namespaceCapabilities } from "./namespace.js";
 import { change } from "./qa/beta.js";
 import { guidance, permitted, privileged, type Caller } from "./access.js";
 import { digest, scopedSubject } from "./store.js";
@@ -293,7 +294,10 @@ export function http(
       !caller.personal &&
       name === "device_plan" &&
       "offers" in result &&
-      (({ os, kind }) => os === "macos" && kind === "vm")(
+      (({ os, kind, capabilities }) =>
+        os === "macos" &&
+        kind === "vm" &&
+        capabilities.every((c) => namespaceCapabilities.includes(c)))(
         schemas.device_plan.parse(args),
       )
         ? { connect: connectHint }

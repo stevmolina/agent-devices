@@ -95,10 +95,9 @@ test("costs allow for provider deadlines and SDK retries, reject unknown prices"
     ),
     108,
   );
-  assert.throws(
-    () =>
-      reserveCents("limrun", { os: "macos", kind: "vm", capabilities: [] }, 1),
-    /UNKNOWN_PRICE/,
+  assert.equal(
+    reserveCents("limrun", { os: "macos", kind: "vm", capabilities: [] }, 5),
+    432,
   );
   assert.throws(() => reserveCents("unknown", linux, 1), /UNKNOWN_PRICE/);
 });

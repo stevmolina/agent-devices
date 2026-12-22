@@ -152,6 +152,18 @@ export function defaultRate(
       source: "Namespace macOS M list price, verified 2026-12-21",
     };
   }
+  if (key === "limrun/macos/vm") {
+    // Usage analytics: 4 credits/runtime minute on Mac, 1 on Android.
+    // Trial overage is billed per credit. Ignore promotional balances.
+    return {
+      centsPerMinute: 4 * 6,
+      incrementSeconds: 60,
+      billStartup: false,
+      source:
+        "Limrun trial estimate, 4 credits/min at $0.06/credit, 2026-12-22",
+      validUntil: Date.UTC(2027, 2, 22),
+    };
+  }
   const centsPerMinute = limrunRates[key];
   if (centsPerMinute !== undefined) {
     return {
