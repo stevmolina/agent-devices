@@ -22,7 +22,7 @@ import {
   sessionCall,
   type StartContext,
 } from "../src/sessions-start.js";
-import { accountHash, Store } from "../src/store.js";
+import { digest, scopedSubject, Store } from "../src/store.js";
 
 const screen = ["screen", "tap", "input"] as const;
 const web = (browser: "chromium" | "firefox" | "webkit" | "pixel"): Target => ({
@@ -220,6 +220,49 @@ test("the default limit is zero and one approval books once", async (t) => {
   assert.equal(s.paid.creates.length, 1);
 });
 
+test("the same person has separate limits, approvals and spending in each organization", async (t) => {
+  const s = setup(t);
+  const orgA = s.ctx(scopedSubject("alice", "org_A"));
+  const orgB = s.ctx(scopedSubject("alice", "org_B"));
+  const personal = s.ctx("alice");
+  const goal = "test on an iPhone";
+  s.policy.setLimits(digest(orgA.owner), {
+    dailyLimitCents: 40,
+    monthlyLimitCents: 40,
+  });
+  const approval = await s.approval(goal, orgA);
+  for (const other of [orgB, personal]) {
+    const list = await s.call("device_list", {}, other);
+    assert.equal(list.policy.dailyLimitCents, 0);
+    const asked = await s.call("device_start", { goal, key: "shared" }, other);
+    assert.equal(asked.state, "approval_required");
+    await assert.rejects(
+      s.call("device_start", { goal, key: "shared", approval }, other),
+      /APPROVAL_INVALID/,
+    );
+  }
+  assert.equal(s.paid.creates.length, 0);
+
+  const first = await s.call("device_start", { goal, key: "shared" }, orgA);
+  assert.equal(first.state, "ready");
+  const second = await s.call(
+    "device_start",
+    { goal, key: "approved", approval },
+    orgA,
+  );
+  assert.equal(second.state, "ready");
+  assert.equal(s.paid.creates.length, 2);
+  assert.equal(
+    (await s.call("device_list", {}, orgA)).policy.spentTodayCents,
+    80,
+  );
+  for (const other of [orgB, personal])
+    assert.equal(
+      (await s.call("device_list", {}, other)).policy.spentTodayCents,
+      0,
+    );
+});
+
 test("concurrent calls with one key book once, two keys share one limit", async (t) => {
   const s = setup(t);
   const same = { goal: "check the site", key: "a" };
@@ -230,7 +273,7 @@ test("concurrent calls with one key book once, two keys share one limit", async 
   assert.equal(a.session.lease, b.session.lease);
   assert.equal(s.linux.creates.length, 1);
 
-  s.policy.setLimits(accountHash("alice"), {
+  s.policy.setLimits(digest("alice"), {
     dailyLimitCents: 60,
     monthlyLimitCents: 60,
   });
@@ -354,7 +397,7 @@ test("a native goal never lands on a browser", async (t) => {
   assert.equal(result.state, "unavailable");
   assert.equal(s.linux.creates.length, 0);
   // Nothing was created, so nothing counts against the person.
-  assert.equal(s.policy.spent(accountHash("alice")).spentTodayCents, 0);
+  assert.equal(s.policy.spent(digest("alice")).spentTodayCents, 0);
   const named = await s.call("device_start", {
     goal: "test on an iPhone",
     key: "b",
@@ -480,7 +523,7 @@ test("zero-cost also blocks linked apps using a person's own connected account",
   assert(alone);
   const ops = new Operations(s.db, () => alone, restricted);
   ops.policy = s.policy;
-  s.policy.setLimits(accountHash("alice"), {
+  s.policy.setLimits(digest("alice"), {
     dailyLimitCents: 100,
     monthlyLimitCents: 100,
   });

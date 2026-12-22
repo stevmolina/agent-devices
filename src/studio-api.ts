@@ -3,7 +3,7 @@ import { studioBeta } from "./studio-beta.js";
 import { studioAssets, studioRoot } from "./studio-web.js";
 import { huertaFeed } from "./huerta.js";
 import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
-import { accountHash, digest, scopedSubject, type Store } from "./store.js";
+import { digest, scopedSubject, type Store } from "./store.js";
 import { people, saveReplay } from "./replays.js";
 import type { Connections } from "./connections.js";
 import { maxLimitCents, type Policy } from "./policy.js";
@@ -327,7 +327,7 @@ export function studioApi(
         .admin
     );
   async function policyStatus(res: express.Response) {
-    const account = accountHash(connectionSubject(res));
+    const account = digest(connectionSubject(res));
     return {
       ...policy!.limits(account),
       ...policy!.spent(account),
@@ -344,7 +344,7 @@ export function studioApi(
     if (!policy) return res.status(503).json({ error: "UNAVAILABLE" });
     const body = policyChange.safeParse(req.body);
     if (!body.success) return res.status(400).json({ error: "INVALID_LIMIT" });
-    const account = accountHash(connectionSubject(res));
+    const account = digest(connectionSubject(res));
     const stop = "stopped" in body.data;
     if (stop && !(await isAdmin(res))) return res.sendStatus(403);
     if (!find(res.locals.token)) return res.sendStatus(401);

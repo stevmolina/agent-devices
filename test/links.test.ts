@@ -410,14 +410,17 @@ test("the token a lost answer replaced is reuse later", async (t) => {
 test("a refresh token lives 90 days from its last use", async (t) => {
   const w = await world(t);
   const day = 24 * 60 * minute;
-  let { refresh_token } = await w.linked();
+  const { link, refresh_token: token } = await w.linked();
+  let refresh_token = token;
   for (let i = 0; i < 3; i++) {
     w.clock.at += 89 * day;
+    assert.equal(w.links.active(link.id), true);
     const next = await w.refresh(refresh_token);
     assert.equal(next.status, 200);
     refresh_token = next.body.refresh_token;
   }
   w.clock.at += 90 * day;
+  assert.equal(w.links.active(link.id), false);
   assert.equal((await w.refresh(refresh_token)).body.error, "invalid_grant");
 });
 
@@ -426,11 +429,13 @@ test("revoking from the app or from Studio works on the next call", async (t) =>
   for (const which of ["access_token", "refresh_token"] as const) {
     const app = await w.linked();
     assert.equal((await w.api(app.access_token)).status, 200);
+    assert.equal(w.links.active(app.link.id), true);
     assert.equal(
       (await w.post("/link/revoke", { token: app[which] })).status,
       200,
     );
     assert.equal((await w.api(app.access_token)).body.error, "LINK_REVOKED");
+    assert.equal(w.links.active(app.link.id), false);
   }
   const app = await w.linked();
   assert.equal((await w.api(app.access_token)).status, 200);

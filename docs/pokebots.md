@@ -168,6 +168,7 @@ A Pokebots host with the `host` scope offers its own booted simulators. It calls
 - Answer, after at most 20 seconds: `{commands:[{id, device, lease, action, deadline}], leases:[{lease, task, device, until}], epoch}`.
 - `action` is `{type:"start"}`, `{type:"stop"}`, `{type:"screen"}`, or an input action of `device_act`.
 - A host is offline 45 seconds after its last poll. Its lease then shows `offline`, and ends after 90 seconds. A host that comes back gets `stop` for a lease that ended meanwhile.
+- A new link for the same host can replace its previous link after that link is revoked or expires. The replacement starts with no commands or leases from the previous link.
 - The host keeps the last word: it can refuse a device that a local person uses, and it answers `busy`.
 - These devices are free and belong to the person of the link. Another person never sees that the host exists.
 
