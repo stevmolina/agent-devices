@@ -17,7 +17,7 @@ const list = (title, lines, note = "") =>
   `<section class="spec"><h2>${title}</h2><div><ul class="rows amounts">${lines.join("")}</ul>${note ? `<p>${note}</p>` : ""}</div></section>`;
 
 export function drawUsage(body, { cloud, previews, reports, esc, toast }) {
-  body.innerHTML = `<p class="total" aria-live="polite"></p><div data-devices></div><div data-tests></div>`;
+  body.innerHTML = `<p class="answer" aria-live="polite"></p><div data-devices></div><div data-tests></div>`;
   const [total, devices, tests] = body.children;
   const say = (dark, grey) => {
     const html = `${dark}. <span>${grey}.</span>`;
