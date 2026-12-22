@@ -79,6 +79,7 @@ export type Lease = {
   readyAt?: number;
   usedSeconds?: number;
   measuredCents?: number;
+  open?: { app: "huerta" } | { url: string };
 };
 export function closed(l: Pick<Lease, "state">) {
   return (

@@ -82,6 +82,8 @@ export function http(
     google?: ReturnType<typeof import("./google.js").googlePipes>;
     connections?: Connections;
     links?: Links;
+    // Every verified caller, with the role they have right now.
+    seen?: (caller: Caller) => void;
   },
 ) {
   const app = express();
@@ -92,6 +94,7 @@ export function http(
     const caller = await resolveCaller(identity, token);
     if (typeof identity !== "string" && identity.link)
       caller.link = identity.link;
+    config.seen?.(caller);
     return caller;
   }
   const events = config.events ?? new Events();
@@ -119,6 +122,7 @@ export function http(
     )
       caller.role = "team";
     caller.link = { id: link.id, scopes: link.scopes };
+    config.seen?.(caller);
     return caller;
   }
   async function resolveCaller(
@@ -440,6 +444,7 @@ export function http(
             (member.role === "member" && privileged(caller))
           )
             caller.role = "team";
+          config.seen?.(caller);
           return {
             subject: caller.subject,
             execute: permitted(caller, "device_act"),

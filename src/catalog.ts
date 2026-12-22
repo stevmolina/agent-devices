@@ -37,7 +37,7 @@ export function catalogs(
       provider = { ...provider, privateOwner: env.DEVICES_OWNER };
     }
     // Keep quotes and release available. Never call even preflight on the real adapter.
-    if (blocked)
+    if (blocked && !provider.free)
       provider = {
         ...provider,
         refresh: undefined,
@@ -46,12 +46,12 @@ export function catalogs(
         },
       };
     const priced = withRouting(provider, rates, history);
-    return budget ? metered(priced, budget) : priced;
+    return budget && !provider.free ? metered(priced, budget) : priced;
   });
   // Public planning must not disclose negotiated terms, private runners,
   // account activity, or how much the admins can still spend.
   const publicProviders = providers
-    .filter((p) => !p.privateOwner && p.id !== "private")
+    .filter((p) => !p.privateOwner && !p.allows && p.id !== "private")
     .map(({ id, targets }) => ({
       id,
       targets,

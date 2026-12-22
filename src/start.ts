@@ -20,6 +20,7 @@ import { http } from "./http.js";
 import { installedLimrun } from "./limrun.js";
 import { instabox } from "./instabox.js";
 import { History } from "./history.js";
+import { linuxFromSocket } from "./linux-browser.js";
 import { offline } from "./offline.js";
 import { Operations } from "./operations.js";
 import { Fault, requireThat, type Provider } from "./provider.js";
@@ -91,6 +92,21 @@ async function main() {
     if (env.LIM_API_KEY) providers.push(await installedLimrun(env.LIM_API_KEY));
     if (env.INSTABOX_API_KEY) providers.push(instabox(env.INSTABOX_API_KEY));
   } else providers.push(offline());
+  // The free Linux browser, for the owner and the admins only. http() tells it
+  // each caller's current role, so a removed admin loses it on the next call.
+  const linux =
+    env.SHIPLY_SESSION_SOCKET && !fleet
+      ? linuxFromSocket(env.SHIPLY_SESSION_SOCKET, {
+          // Pages may not reach this server through its own public names.
+          blocked: [origin, env.STUDIO_ORIGIN ?? ""]
+            .flatMap((url) => URL.parse(url)?.hostname ?? [])
+            .concat((env.SHIPLY_TUNNEL_BLOCK ?? "").split(",").filter(Boolean)),
+        })
+      : undefined;
+  if (linux) {
+    if (owner) linux.permit(owner);
+    providers.push(linux);
+  }
   // A rollback to private access must not reset the budget, prevent cleanup
   // of an existing admin's lease or strand an undelivered notice.
   const file = resolve(dataDir, "spending.sqlite");
@@ -194,9 +210,7 @@ async function main() {
         person: studioAuth.person!,
       })
     : undefined;
-  const app = http(ops, {
-    links,
-    studio: studioAuth
+  const studio = studioAuth
       ? studioApi(
           env.STUDIO_ORIGIN!,
           resolve(dataDir, "studio.sqlite"),
@@ -212,7 +226,17 @@ async function main() {
           audit,
           links,
         )
-      : undefined,
+      : undefined;
+  const app = http(ops, {
+    links,
+    studio,
+    seen(caller) {
+      studio?.seen(caller.subject, caller.account, caller.org);
+      linux?.permit(
+        caller.subject,
+        caller.role === "owner" || caller.role === "admin",
+      );
+    },
     fleet,
     google:
       live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY

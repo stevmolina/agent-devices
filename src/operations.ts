@@ -393,6 +393,12 @@ export class Operations {
       return {};
     });
   }
+  // Keeps the video of a released lease. Answers whether it was saved.
+  onReplay?: (
+    task: Task,
+    lease: Lease,
+    video: { data: Buffer; mime: "video/webm" | "video/mp4" },
+  ) => unknown;
   constructor(
     private db: Store,
     private registry: (owner: string) => Registry,
@@ -1071,6 +1077,11 @@ export class Operations {
   ) {
     const { provider, target, quoteId, estimatedCents, reservationCents } =
       selected;
+    requireThat(
+      !adapter.allows || adapter.allows(t.owner),
+      "PROVIDER_UNAVAILABLE",
+    );
+    const open = "open" in input ? input.open : undefined;
     let rate: Lease["rate"];
     try {
       rate = listedRate(adapter, target);
@@ -1104,6 +1115,8 @@ export class Operations {
       requestedKind: request.kind,
       ...(rate ? { rate } : {}),
       ...decisionOf({ decision: decision ?? undefined }),
+      ...(open ? { open } : {}),
+      ...(adapter.replay ? { replay: "recording" as const } : {}),
     };
     if (recovery) l.recovery = recovery;
     t.leases.push(l);
@@ -1155,6 +1168,7 @@ export class Operations {
           this.db.save(t);
         },
         minutes: input.minutes,
+        ...(l.open ? { open: l.open } : {}),
       });
       requireThat(l.remote, "UNKNOWN_ALLOCATION");
       created = true;
@@ -1197,6 +1211,7 @@ export class Operations {
         lease.state = "unbooked";
         lease.endReason = "failed";
         lease.endedAt = Date.now();
+        if (lease.replay) lease.replay = "none";
         this.db.save(saved);
         throw e;
       }
@@ -1379,8 +1394,10 @@ export class Operations {
         video(l.remote!),
         wait(20_000, undefined, { signal: timeout.signal }),
       ]);
-      if (saved)
-        id = this.db.saveReplay(t.owner, t.id, l.id, saved.data, saved.mime);
+      if (saved) {
+        const result = this.onReplay ? await this.onReplay(t,l,saved) : this.db.saveReplay(t.owner,t.id,l.id,saved.data,saved.mime);
+        if (typeof result === "string") id = result;
+      }
     } catch {
       // A missing video never changes the verified release.
     } finally {

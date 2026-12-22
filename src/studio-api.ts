@@ -4,6 +4,7 @@ import { studioAssets, studioRoot } from "./studio-web.js";
 import { huertaFeed } from "./huerta.js";
 import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
 import { digest, scopedSubject, type Store } from "./store.js";
+import { people, saveReplay } from "./replays.js";
 import type { Connections } from "./connections.js";
 import { Fault } from "./provider.js";
 import { userCode, type Links } from "./links.js";
@@ -201,6 +202,7 @@ export function studioApi(
     res.locals.token = token;
     next();
   });
+  const known = people(db);
   const beta = studioBeta(
     db,
     auth.client,
@@ -480,6 +482,25 @@ export function studioApi(
       err.status === 413 ? 413 : err.status === 400 ? 400 : 503,
     )) as express.ErrorRequestHandler);
   return Object.assign(router, {
+    seen(owner: string, account: string, org?: string) {
+      known.remember(owner, account, org);
+    },
+    saveReplay(
+      owner: string,
+      task: string,
+      lease: string,
+      video: { data: Buffer; mime: "video/webm" | "video/mp4" },
+    ) {
+      const person = known.find(owner);
+      if (!person) return null;
+      return saveReplay(
+        db,
+        hash(JSON.stringify([auth.client, person.org, person.account])),
+        task,
+        lease,
+        video,
+      );
+    },
     taskUrl: (task: string) =>
       origin + "/studio-api/ui/dashboard?task=" + task + "#live",
     qaEnabled: beta.enabled,
