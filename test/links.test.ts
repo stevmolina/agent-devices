@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { Caller } from "../src/access.js";
 import { verifyWith } from "../src/auth.js";
@@ -29,8 +30,6 @@ async function world(t: TestContext) {
     viewers: new Set<string>(),
   };
   const server = createServer();
-  // Filling the store blocks the loop longer than the default keep-alive.
-  server.keepAliveTimeout = 120_000;
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -312,9 +311,16 @@ test("guessing codes and opening codes are limited", async (t) => {
     assert.equal((await from("1.1.1.1")).status, 200);
   assert.equal((await from("1.1.1.1")).status, 429);
   const client = { app: "Pokebots", name: "Mac", instance: "i" };
+  // One transaction. A disk sync per code blocks the loop past the server's
+  // keep-alive, and the next request then meets a closed socket.
+  const db = (w.links as unknown as { db: DatabaseSync }).db;
+  db.exec("BEGIN");
   for (let i = 0; i < 489; i++)
     w.links.authorize(client, ["devices"], "2.2." + i);
-  assert.equal((await from("3.3.3.3")).status, 429);
+  db.exec("COMMIT");
+  // 499 are open: Alice's own code above has expired. One more fits.
+  assert.equal((await from("3.3.3.3")).status, 200);
+  assert.equal((await from("4.4.4.4")).status, 429);
   w.clock.at += 10 * minute;
   assert.equal((await from("3.3.3.3")).status, 200);
 });
