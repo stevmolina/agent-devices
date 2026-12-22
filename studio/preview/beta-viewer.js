@@ -512,7 +512,7 @@ export function watchLinux(body, ask, esc, { kind, id } = {}) {
     }
     message.textContent = runs.length
       ? "No Linux run is active. Open a private replay below."
-      : "No Linux run to watch. Start one from Linux QA.";
+      : "No run to watch yet.";
     listing.innerHTML = runs
       .slice(0, 3)
       .map(

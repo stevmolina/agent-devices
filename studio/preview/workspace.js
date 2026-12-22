@@ -2,6 +2,9 @@ import { connections } from "./connections.js";
 import { linux } from "./linux.js";
 import { viewerSelection, watchLinux } from "./beta-viewer.js";
 import { devices } from "./devices.js";
+import { deviceFlow } from "./device-flow.js";
+import { askBox } from "./box.js";
+import { usage as deviceUsage } from "./usage.js";
 import { history as pastSessions } from "./history.js";
 import { gallery } from "./gallery.js";
 import { placeOf, places } from "./places.js";
@@ -149,7 +152,7 @@ function toast(text) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), 3600);
 }
 function ask(title, body, action, callback) {
-  sheet.innerHTML = `<form class="stack"><div class="row"><h2>${esc(title)}</h2><button type="button" aria-label="Close" id="dismiss">✕</button></div>${body}<p class="error" role="alert" hidden></p>${action ? `<div class="inline"><button class="primary">${esc(action)}</button></div>` : ""}</form>`;
+  sheet.innerHTML = `<form class="stack"><div class="row"><h2 tabindex="-1">${esc(title)}</h2><button type="button" aria-label="Close" id="dismiss"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 4 8 8M4 12l8-8" /></svg></button></div>${body}<p class="error" role="alert" hidden></p>${action ? `<div class="inline"><button class="primary">${esc(action)}</button></div>` : ""}</form>`;
   $("dismiss").onclick = () => sheet.close();
   sheet.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
@@ -168,6 +171,9 @@ function ask(title, body, action, callback) {
     }
   };
   if (!sheet.open) sheet.showModal();
+  sheet
+    .querySelector("form :is(input, select):not([hidden]), h2")
+    ?.focus({ preventScroll: true });
 }
 const field = (label, name, value = "", type = "text", attrs = "") =>
   `<label>${label}<input required name="${name}" type="${type}" value="${esc(value)}" maxlength="120" ${attrs}></label>`;
@@ -227,68 +233,96 @@ function logout() {
   sessionStorage.removeItem("studio.signed");
   location.replace("/local");
 }
-function menu(open) {
-  document.body.classList.toggle("menu", open);
-  $("veil").hidden = !open;
-  $("hamburger")?.setAttribute("aria-expanded", String(open));
-}
+// The box, opened over any page. On Devices it shares that page's devices.
+let devicesPage;
 function jump() {
-  ask(
-    "Jump to",
-    '<input id="query" type="search" aria-label="Find page" placeholder="Search pages…" autofocus><div id="matches"></div>',
-  );
-  const update = () => {
-    const matches = Object.entries(pages).filter(([, v]) =>
-      v[0].toLowerCase().includes($("query").value.toLowerCase()),
-    );
-    $("matches").innerHTML =
-      matches
-        .map(
-          ([k, v]) => `<a class="jumpItem" href="#${k}">${glyph(k)}${v[0]}</a>`,
-        )
-        .join("") || "<p>No matching pages</p>";
+  const dialog = $("ask");
+  if (dialog.open) return;
+  if (devicesPage?.asking()) return devicesPage.focus();
+  const go = (page) => {
+    dialog.close();
+    if (route !== page) location.hash = page;
   };
-  $("query").oninput = update;
-  $("query").onkeydown = (e) => {
-    if (e.key === "Enter") {
+  const own =
+    cloud && !devicesPage
+      ? deviceFlow({ toast, onChange: (state) => box.update(state) })
+      : undefined;
+  const box = askBox({
+    flow: devicesPage?.flow ?? own,
+    esc,
+    toast,
+    pages: boxPages(go),
+    started(lease, name) {
+      if (!dialog.open) return toast(name + " is running");
+      go("live");
+      devicesPage?.show(lease);
+    },
+    opened(lease) {
+      go("live");
+      devicesPage?.show(lease);
+    },
+  });
+  const unwatch = devicesPage?.watch((state) => box.update(state));
+  dialog.replaceChildren(box.root);
+  dialog.onclick = (e) => {
+    if (e.target === dialog) dialog.close();
+  };
+  dialog.onkeydown = (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      $("matches").querySelector("a")?.click();
+      dialog.close();
     }
   };
-  $("matches").onclick = () => sheet.close();
-  update();
-  $("query").focus();
+  dialog.addEventListener(
+    "close",
+    () => {
+      unwatch?.();
+      own?.close();
+      box.close();
+    },
+    { once: true },
+  );
+  dialog.showModal();
+  box.focus();
 }
+const boxPages = (go) => [
+  ...Object.entries(pages).map(([id, [name]]) => ({
+    id,
+    name,
+    place: placeOf(id).name,
+    open: () => go(id),
+  })),
+  ...(account
+    ? [
+        {
+          id: "account",
+          name: "Account",
+          place: "Sign out",
+          open() {
+            $("ask").close();
+            $("account").click();
+          },
+        },
+      ]
+    : []),
+];
 function shell() {
-  const brand =
-    '<a href="/" class="brand"><span class="mark" aria-hidden="true"></span>Shiply</a>';
   $("top").innerHTML =
-    `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
- <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
- ${account ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">+ New project</option></select>` : "Demo project"}</div>
- ${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
- <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
- ${account ? "" : '<a class="primary action" href="/dashboard">Sign in</a>'}`;
+    `<a href="/" class="brand"><span class="mark" aria-hidden="true"></span><span>Shiply</span></a>
+ <button type="button" id="jump"><span>What do you need?</span><kbd aria-hidden="true">${/Mac|iP/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd></button>
+ <div class="me">${demo ? '<a href="/dashboard">Exit demo</a>' : ""}${account ? '<button type="button" id="account">Account</button>' : '<a href="/dashboard">Sign in</a>'}</div>`;
   const link = (k, name, on) =>
-    `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" class="${on ? "active" : ""}" ${on ? 'aria-current="page"' : ""}>${name}</a>`;
+    `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" ${on ? 'aria-current="page"' : ""}>${name}</a>`;
   const here = placeOf(route);
   const shown = (place) => place.pages.filter((k) => Object.hasOwn(pages, k));
-  $("rail").innerHTML =
-    brand +
-    places
-      .filter((place) => shown(place).length)
-      .map((place) => link(shown(place)[0], place.name, place === here))
-      .join("") +
-    `<div class="bottom">${account ? `<button id="account" aria-label="Profile"><span class="avatar">${esc(account.email[0].toUpperCase())}</span><span>${esc(account.email.split("@")[0])}</span></button>` : ""}</div>`;
+  $("rail").innerHTML = places
+    .filter((place) => shown(place).length)
+    .map((place) => link(shown(place)[0], place.name, place === here))
+    .join("");
   const inside = shown(here);
   $("subnav").hidden = inside.length < 2;
-  $("subnav").innerHTML = inside
-    .map((k) => link(k, pages[k][0], k === route))
-    .join("");
-  $("hamburger").onclick = () =>
-    menu(!document.body.classList.contains("menu"));
-  $("veil").onclick = () => menu(false);
-  $("rail").onclick = () => menu(false);
+  $("subnav").innerHTML =
+    `<div>${inside.map((k) => link(k, pages[k][0], k === route)).join("")}</div>${account ? `<select id="projects" aria-label="Project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">New project…</option></select>` : ""}`;
   $("jump").onclick = jump;
   if (!account) return;
 
@@ -381,7 +415,6 @@ let stopMonitors;
 function draw() {
   stopMonitors?.();
   stopMonitors = undefined;
-  menu(false);
   clearInterval(refreshActivity);
   route = Object.hasOwn(pages, requested()) ? requested() : "sandboxes";
   if (!account && (route !== "qa" || cloud || local))
@@ -397,14 +430,13 @@ function draw() {
   }
   $("qa").hidden = route !== "qa";
   section.hidden = route === "qa";
-  document.body.classList.toggle("compare", cloud && route === "live");
   document.body.dataset.place = placeOf(route).id;
   section.dataset.page = route;
   section.innerHTML = "";
   if (route !== "qa") views[route]();
 }
 function heading(text, action, fn) {
-  section.innerHTML = `<div class="row title"><div><h1>${pages[route][0]}</h1><p>${text}</p></div>${action ? `<button class="primary action" id="create">${glyph("plus")}${action}</button>` : ""}</div><div id="body"></div>`;
+  section.innerHTML = `<div class="row title"><div><h1>${pages[route][0]}</h1><p>${text}</p></div>${action ? `<button class="primary" id="create">${action}</button>` : ""}</div><div id="body"></div>`;
   if (action) $("create").onclick = fn;
 }
 const badge = (v, on = false) =>
@@ -564,7 +596,7 @@ function templates() {
       `<div class="inline">${icon(profiles.find((p) => p.model === t.model).type)}${esc(t.name)}</div>`,
       `<code title="${t.id}">${t.id.slice(0, 10)}</code>`,
       modelName(t.model),
-      t.updated ? date(t.updated) : "—",
+      t.updated ? date(t.updated) : "Not known",
       badge(t.category),
       `<div class="inline">${btn("start", "Launch")}${builds ? "" : btn("build", "Build")}${t.builtin || builds ? "" : btn("edit", "Edit")}${t.builtin ? "" : btn("delete", "Delete", true)}</div>`,
     ],
@@ -681,12 +713,11 @@ function renderActivity() {
     }),
   );
   $("activity").innerHTML =
-    `<div><div class="cap">Concurrency</div><div class="total">${open}<span> / ${active.max}</span></div><p>Open sandboxes</p></div>
+    `<div><div class="total"><strong>${open}</strong><span>of ${active.max} open now</span></div></div>
  <div class="plot"><svg viewBox="0 -4 1000 110" preserveAspectRatio="none" role="img" aria-label="Local sandboxes over ${minutes} min, scale 0 to ${peak}, ${open} now">
- <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#416afb" stop-opacity=".16"/><stop offset="1" stop-color="#416afb" stop-opacity=".01"/></linearGradient></defs>
- <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="#8194a649" stroke-dasharray="3 4" />
- <path d="${path}V100H0Z" fill="url(#area)" />
- <path d="${path}" stroke="#3759ef" stroke-width="2" vector-effect="non-scaling-stroke" fill="none" />
+ <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="currentColor" stroke-opacity=".1" />
+ <path d="${path}V100H0Z" fill="currentColor" fill-opacity=".06" />
+ <path d="${path}" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" fill="none" />
  </svg><div class="row">${labels.map((l) => `<span>${l}</span>`).join("")}</div></div>`;
   for (const el of section.querySelectorAll("[data-start]"))
     el.textContent = elapsed(Number(el.dataset.start), now);
@@ -735,7 +766,7 @@ function sandboxes() {
       return [
         `<div class="device-label">${glyph(profile.type)}<span>${esc(profile.name)}<small title="${esc(s.name)}">${esc(s.name)}</small></span></div>`,
         `<code title="${esc(s.id)}">${esc(s.id.slice(0, 8))}</code>`,
-        esc(s.browser || "—"),
+        esc(s.browser || "Not known"),
         badge(s.category, !s.ended),
         `<time title="Opened ${date(s.started)} · hours:minutes" ${s.ended ? "" : `data-start="${s.started}"`}>${elapsed(s.started, s.ended || Date.now())}</time>`,
         `<button class="inspectBox" data-op="details" title="Sandbox details" aria-label="Details for ${esc(s.name)}">${glyph("arrow")}</button>`,
@@ -809,25 +840,20 @@ function limits() {
   };
 }
 function usage() {
+  heading("");
+  const body = $("body");
+  if (cloud) stopMonitors = deviceUsage(body, { esc, toast });
   const logs = active.sandboxes;
-  const count = logs.filter((x) => !x.ended).length;
-  heading("Activity for the selected project.");
-  $("body").innerHTML =
-    `<div class="summaryline"><div class="panel"><p>Sandbox launches</p><strong>${logs.length}</strong></div><div class="panel"><p>Open sandboxes</p><strong>${count} / ${active.max}</strong><progress max="${active.max}" value="${count}"></progress></div><div class="panel"><p>Imported QA runs</p><strong>${active.report?.runs.length || 0}</strong></div></div><div class="panel"><h2>Launches by platform</h2>${
-      profiles
-        .map((p) => {
-          const n = logs.filter((s) => s.model === p.model).length;
-          return n
-            ? `<div class="row">${p.name}<b>${n}</b></div><progress value="${n}" max="${logs.length}"></progress>`
-            : "";
-        })
-        .join("") || "<p>No launches recorded.</p>"
-    }<button class="outline" id="usageExport">Export activity</button></div>`;
-  if (cloud) {
-    const panel = document.createElement("div");
-    $("body").prepend(panel);
-    stopMonitors = linux(panel, esc, true);
-  }
+  const open = logs.filter((x) => !x.ended).length;
+  const costs = (active.report?.runs || [])
+    .flatMap((r) => r.targets.map((t) => t.costUSD))
+    .filter((x) => Number.isFinite(x) && x >= 0);
+  const row = (name, value) =>
+    `<li><span>${name}</span><span>${value}</span></li>`;
+  body.insertAdjacentHTML(
+    "beforeend",
+    `<section><h2>Tests in ${esc(active.name)}</h2><ul class="facts">${row("Reported test cost", costs.length ? "$" + costs.reduce((a, b) => a + b, 0).toFixed(2) : "None reported")}${row("Test runs imported", active.report?.runs.length || 0)}${row("Browser previews opened, free", logs.length)}${row("Browser previews open now", `${open} of ${esc(active.max)}`)}</ul><button class="outline" id="usageExport">Export previews</button></section>`,
+  );
   $("usageExport").onclick = () =>
     download(
       "usage.json",
@@ -1149,9 +1175,7 @@ const views = {
     stopMonitors = connections($("body"), ask, toast);
   },
   linux() {
-    heading(
-      "Private beta · Linux browsers and web emulation. Native verification pending.",
-    );
+    heading("Run your website in six Linux browsers.");
     const body = $("body");
     const stop = linux(body, esc);
     const viewer = document.createElement("div");
@@ -1167,20 +1191,27 @@ const views = {
     };
   },
   history() {
-    heading("Past devices, recordings and tasks.");
+    heading("");
     stopMonitors = pastSessions($("body"), { ask, esc, toast });
   },
   live() {
     if (cloud) {
       const selection = viewerSelection();
-      heading("");
+      section.innerHTML = '<div id="body"></div>';
       const body = $("body");
       if (selection.kind === "run")
         stopMonitors = watchLinux(body, ask, esc, selection);
       else if (selection.kind === "task" && !selection.id)
         body.textContent = "Task unavailable. Open a valid task link.";
       else
-        stopMonitors = devices(body, { ask, esc, toast, task: selection.id });
+        stopMonitors = devices(body, {
+          ask,
+          esc,
+          toast,
+          task: selection.id,
+          pages: boxPages((page) => (location.hash = page)),
+          share: (page) => (devicesPage = page),
+        });
       return;
     }
     heading("", "New sandbox", () => launch());
@@ -1270,6 +1301,7 @@ document.addEventListener("qa-import", async (e) => {
 });
 window.addEventListener("hashchange", () => {
   sheet.close();
+  $("ask").close();
   $("detail").close();
   draw();
   window.scrollTo(0, 0);
@@ -1284,7 +1316,6 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     jump();
   }
-  if (e.key === "Escape") menu(false);
   if (
     e.key === "/" &&
     !e.target.matches("input,select,textarea") &&

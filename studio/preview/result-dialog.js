@@ -26,9 +26,9 @@ function collapsed() {
 }
 const expanded = {
   transform: "translate(0,0) scale(1)",
-  borderRadius: "18px",
+  borderRadius: "12px",
   opacity: 1,
-  backgroundColor: "#fff",
+  backgroundColor: "#141517",
 };
 export function openResult(trigger) {
   origin = trigger;

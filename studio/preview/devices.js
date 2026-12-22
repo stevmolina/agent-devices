@@ -1,176 +1,293 @@
-// The Devices page: choose, see the price, confirm, watch, stop.
-// A plain reference on top of device-flow.js.
-import { deviceFlow, phones, timeLeft } from "./device-flow.js";
-import { appNeeds, costFacts, otherFacts } from "./routing-choice.js";
+// The Devices page. With nothing running it is the box. With a device running
+// the box becomes a line at the top and the screen takes the page.
+import { deviceFlow, timeLeft } from "./device-flow.js";
+import { costFacts } from "./routing-choice.js";
+import { askBox } from "./box.js";
 import { playRecording } from "./history.js";
 
-export function devices(body, { ask, esc, toast, task }) {
+export function whyList(f, esc) {
+  return `<p>${[f.why, ...f.failedOver].map(esc).join("<br>")}</p>
+  <ul class="facts"><li><span>Expected cost</span><span>${esc(f.expected)}</span></li><li><span>Reserved at most</span><span>${esc(f.most)}</span></li></ul>
+  ${f.others.length ? `<h3>Other providers</h3><ul class="facts">${f.others.map((o) => `<li><span>${esc(o.provider)}<small>${esc(o.note)}</small></span><span>${esc(o.expected)}</span></li>`).join("")}</ul>` : ""}`;
+}
+
+// share gets { flow, focus, watch } so the box opened from the top line uses
+// the same devices. watch(fn) calls fn after every change.
+export function devices(body, { ask, esc, toast, task, pages, share }) {
   const root = document.createElement("div");
   root.className = "devices";
-  root.innerHTML = `<div data-running></div><div data-recordings></div><section data-choose hidden>
-  <h2>What do you need?</h2>
-  <div class="inline">${[...Object.entries(phones), ["linux", "Linux machine"], ["mac", "Mac"]].map(([os, name]) => `<button type="button" class="outline" data-os="${os}" aria-pressed="false">${name}</button>`).join("")}</div>
-  <details data-app hidden><summary>Installing your own app?</summary>
-  <label>Your app runs on<select name="app"><option value="unsure">Not sure</option><option value="x86">Any phone</option><option value="arm">ARM phones only</option></select></label>
-  <label><input name="play" type="checkbox"> It needs Google Play</label></details>
-  <div data-price aria-live="polite"></div></section>`;
+  root.innerHTML = `<h1 class="hide">Devices</h1><div data-trouble hidden></div><div class="arrive" hidden><p class="after" hidden></p></div><div class="running"></div><div data-task></div>`;
   body.append(root);
   const find = (s) => root.querySelector(s);
-  const running = find("[data-running]"),
-    price = find("[data-price]"),
-    choose = find("[data-choose]"),
-    app = find("[data-app]");
-  let os,
-    asked = 0;
-  const facts = (f) =>
-    `<p>${esc(f.why)}</p><details><summary>Compare</summary><ul>${f.others.map((o) => `<li>${esc(o.provider)} · ${esc(o.expected)} · ${esc(o.note)}</li>`).join("") || "<li>No other options</li>"}</ul></details>`;
+  const arrive = find(".arrive"),
+    after = find(".after"),
+    trouble = find("[data-trouble]"),
+    running = find(".running"),
+    extra = find("[data-task]");
+  const panes = new Map();
+  const watchers = new Set();
+  let mode,
+    closed = false,
+    focusOn,
+    slow = false;
 
-  async function showPrice() {
-    const mine = ++asked;
-    const phone = Object.hasOwn(phones, os);
-    app.hidden = os !== "android";
-    price.textContent = "";
-    if (os === "mac") {
-      price.innerHTML =
-        '<p>Your agent starts Macs on your own Namespace account.</p><a href="#connections">Connect Namespace</a>';
-      return;
-    }
-    const android =
-      os === "android"
-        ? appNeeds(find("[name=app]").value, find("[name=play]").checked)
-        : undefined;
-    price.textContent = "Finding the best price…";
-    try {
-      if (!phone) {
-        // Linux can be priced here. Only an agent can start it.
-        const { decision, offers } = await flow.plan(os);
-        if (mine !== asked) return;
-        price.innerHTML = decision
-          ? `<p>${esc(costFacts(decision).expected)} for 5 minutes with ${esc(costFacts(decision).provider)}</p>${facts(costFacts(decision))}<p>Your agent starts Linux machines. Connect it with this address:</p><code>https://devices.mcpbox.dev/mcp</code>`
-          : `<p>Nothing can run this right now.</p><ul>${offers
-              .map(otherFacts)
-              .map((o) => `<li>${esc(o.provider)} · ${esc(o.note)}</li>`)
-              .join("")}</ul>`;
-        return;
-      }
-      const quote = await flow.quote(os, android);
-      if (mine !== asked) return;
-      const f = costFacts(quote.decision, quote.maxCents);
-      price.innerHTML = `<h3>${phones[os]} · 5 minutes</h3><p><strong>${esc(f.expected || f.most)}</strong> expected · ${esc(f.most)} reserved</p>${facts(f)}<button class="primary">Start ${phones[os]}</button>`;
-      const start = price.querySelector(".primary");
-      start.onclick = async () => {
-        start.disabled = true;
-        start.textContent = "Starting…";
-        try {
-          await flow.launch(quote);
-          select();
-        } catch (e) {
-          // The price may have moved. Ask again before anything is booked.
-          toast(e.message);
-          if (mine === asked) showPrice();
-        }
-      };
-    } catch (e) {
-      if (mine === asked) price.textContent = e.message;
-    }
-  }
-  function select(next) {
-    os = next;
-    for (const b of root.querySelectorAll("[data-os]"))
-      b.setAttribute("aria-pressed", String(b.dataset.os === os));
-    if (os) showPrice();
-    else {
-      asked++;
-      price.textContent = "";
-      app.hidden = true;
-    }
-  }
-  choose.onclick = (e) => {
-    const b = e.target.closest("[data-os]");
-    if (b) select(b.dataset.os);
-  };
-  app.onchange = () => showPrice();
-
-  function card(d) {
-    const pane = document.createElement("section");
-    pane.className = "deviceView";
-    const f = d.decision ? costFacts(d.decision) : undefined;
-    pane.innerHTML = `<h2>${esc(d.name)}</h2><p><span data-until="${d.until}">${timeLeft(d.until)}</span> left${f ? ` · ${esc(f.expected)}` : ""}${d.paused ? " · Agent paused" : ""}</p>
-    <button class="primary" data-stop>Stop</button>
-    ${d.canRecord ? `<button class="outline" data-record>${d.recording ? "Save recording" : "Record"}</button>` : ""}
-    ${f ? `<details><summary>Why ${esc(f.provider)}</summary>${facts(f)}</details>` : ""}`;
-    pane.querySelector("[data-stop]").onclick = () => flow.stop(d);
-    const record = pane.querySelector("[data-record]");
-    if (record) record.onclick = () => flow.toggleRecording(d);
-    const screen = flow.screen(d);
-    if (!screen) {
-      pane.append(
-        d.ready ? "This device has no screen." : `Status: ${d.state}`,
-      );
-      return pane;
-    }
-    const note = document.createElement("p");
-    const control = document.createElement("button");
-    control.className = "outline";
-    control.onclick = () => screen.toggleControl();
-    const capture = document.createElement("button");
-    capture.className = "outline";
-    capture.onclick = () => screen.toggleCapture();
-    const type = document.createElement("form");
-    type.innerHTML =
-      '<input required maxlength="256" aria-label="Text to type" placeholder="Type on the device" autocomplete="off"><button class="outline">Type</button>';
-    type.onsubmit = async (e) => {
-      e.preventDefault();
-      if (await screen.type(type.firstChild.value)) type.reset();
-    };
-    screen.onchange = () => {
-      const mine = screen.status === "controlling";
-      note.textContent = {
-        connecting: "Connecting…",
-        watching: "Watching. The screen refreshes every 3 seconds.",
-        controlling: "You are in control. Your agent is paused.",
-        paused: "Screen paused. Trying again…",
-      }[screen.status];
-      control.textContent = mine ? "Give back control" : "Take control";
-      control.hidden = !screen.controllable;
-      type.hidden = !(mine && screen.canType);
-      capture.hidden = !screen.canCapture;
-      capture.textContent = screen.capturing ? "Save recording" : "Record";
-    };
-    screen.onchange();
-    pane.append(screen.canvas, note, control, capture, type);
-    return pane;
-  }
   const flow = deviceFlow({
     toast,
     selectedTask: task,
     onChange(state) {
-      choose.hidden = !!task || state.phase === "error" || !state.canStart;
-      if (state.phase === "error") {
-        running.innerHTML = `<p role="alert">${esc(state.error)}</p><button class="outline">Try again</button>`;
-        running.querySelector("button").onclick = () => flow.refresh();
-        return;
-      }
-      running.replaceChildren(...state.devices.map(card));
-      if (!state.devices.length && !state.canStart)
-        running.textContent = "Your account can watch devices, not start them.";
-      if (!task) return;
-      if (!state.tasks.length && !state.clips.length)
-        running.textContent = "Task unavailable.";
-      const list = find("[data-recordings]");
-      list.innerHTML = `<a href="/studio-api/ui/dashboard#live">All devices</a>${state.clips.map((c, i) => `<button class="outline" data-clip="${i}">Play recording</button>`).join("")}`;
-      list.onclick = (e) => {
-        const i = e.target.closest("[data-clip]")?.dataset.clip;
-        if (i !== undefined) playRecording(ask, state.clips[i]);
-      };
+      box.update(state);
+      for (const fn of watchers) fn(state);
+      settle();
     },
   });
+  const show = (lease) => {
+    focusOn = lease;
+    settle();
+  };
+  const box = askBox({
+    flow,
+    pages,
+    esc,
+    toast,
+    started: show,
+    opened: show,
+    changed: () => settle(),
+  });
+  arrive.prepend(box.root);
+
+  function wanted({ phase, devices }) {
+    if (task) return "watch";
+    // Never pull a price or typed words away from someone.
+    if (mode === "ask" && box.busy() && phase !== "error") return "ask";
+    if (devices.length) return "watch";
+    if (phase === "error") return "trouble";
+    return phase === "ready" || slow ? "ask" : undefined;
+  }
+  // The change between box and screen is one short movement.
+  function settle() {
+    const next = wanted(flow.state);
+    if (
+      mode &&
+      next !== mode &&
+      !document.hidden &&
+      document.startViewTransition &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      const move = document.startViewTransition(draw);
+      move.ready.catch(() => {});
+      move.finished.catch(() => {});
+    } else draw();
+  }
+  function draw() {
+    if (closed) return;
+    const { state } = flow;
+    const next = wanted(state),
+      moved = next !== mode;
+    mode = next;
+    document.body.classList.toggle("asking", mode === "ask");
+    arrive.hidden = mode !== "ask";
+    trouble.hidden = state.phase !== "error" || mode === "ask";
+    if (state.phase === "error" && !trouble.children.length) {
+      trouble.innerHTML = `<div class="trouble" role="alert"><h2>Your devices did not load</h2><p>${esc(state.error)}</p></div><button type="button" class="primary">Try again</button>`;
+      trouble.querySelector("button").onclick = () => flow.refresh();
+    } else if (state.phase !== "error") trouble.replaceChildren();
+
+    const stopped = [...panes.values()].filter(
+      (p) => !state.devices.some((d) => d.lease === p.lease),
+    );
+    for (const pane of stopped) {
+      pane.root.remove();
+      panes.delete(pane.lease);
+      after.innerHTML = `${esc(pane.name)} stopped. <a href="#history">See its last screen</a>`;
+    }
+    for (const d of state.devices) {
+      const pane = panes.get(d.lease) ?? devicePane(d);
+      pane.update(d, state.phase === "error");
+    }
+    after.hidden = !after.children.length || panes.size > 0;
+    running.classList.toggle("several", panes.size > 1);
+    running.hidden = mode === "ask";
+    if (task) drawTask(state);
+    const pane = panes.get(focusOn);
+    if (pane && mode === "watch") {
+      focusOn = undefined;
+      pane.root.focus({ preventScroll: panes.size < 2 });
+    } else if (moved && mode === "ask" && idle()) box.focus();
+  }
+  // A phone would open its keyboard over the rows.
+  const idle = () =>
+    matchMedia("(hover: hover) and (pointer: fine)").matches &&
+    !document.querySelector("dialog[open]") &&
+    (document.activeElement === document.body ||
+      root.contains(document.activeElement));
+
+  function drawTask({ phase, tasks, clips, devices }) {
+    if (phase !== "ready") return;
+    extra.innerHTML = `<div class="page"><h2>${esc(tasks[0]?.goal ?? "Task unavailable")}</h2><p>${devices.length ? "" : tasks.length ? "Nothing is running in this task." : "It may be finished or belong to another account."}</p>
+      <div class="list">${clips.map((c, i) => `<button type="button" class="row" data-clip="${i}"><span>Play recording</span></button>`).join("")}</div><a href="/studio-api/ui/dashboard#live">All devices</a></div>`;
+    extra.onclick = (e) => {
+      const i = e.target.closest("[data-clip]")?.dataset.clip;
+      if (i !== undefined) playRecording(ask, clips[i]);
+    };
+  }
+
+  // One pane per device. It is updated, never rebuilt, so typed text stays.
+  function devicePane(first) {
+    const pane = document.createElement("section");
+    pane.className = "device";
+    pane.tabIndex = -1;
+    pane.setAttribute("aria-label", first.name);
+    pane.innerHTML = `<header class="deviceLine"><h2><i class="dot"></i>${esc(first.name)}</h2><span class="left"><span data-left></span></span><span data-cost></span><button type="button" class="stop">Stop</button></header>
+    <div class="screen"><p data-note role="status"></p></div>
+    <div class="quiet"><button type="button" data-control aria-label="Take control">Take control</button><form hidden><input required maxlength="256" aria-label="Text to type" placeholder="Type on the device" autocomplete="off"><button>Type</button></form><button type="button" data-record></button><button type="button" data-why></button></div>`;
+    const get = (s) => pane.querySelector(s);
+    const stop = get(".stop"),
+      note = get("[data-note]"),
+      control = get("[data-control]"),
+      record = get("[data-record]"),
+      why = get("[data-why]"),
+      type = get("form"),
+      stage = get(".screen");
+    let device = first,
+      screen,
+      lost = false;
+    // The key is shown beside the word, not part of its name.
+    const word = (button, text, key) => {
+      const html =
+        esc(text) + (key ? `<kbd aria-hidden="true">${key}</kbd>` : "");
+      if (button.dataset.html === html) return;
+      button.dataset.html = html;
+      button.innerHTML = html;
+      button.setAttribute("aria-label", text);
+    };
+    function paint() {
+      const status = screen?.status;
+      const mine = status === "controlling";
+      pane.classList.toggle("mine", mine);
+      note.textContent = lost
+        ? "Lost contact with this device."
+        : screen
+          ? {
+              connecting: "Connecting…",
+              watching: device.paused ? "The agent is paused." : "",
+              controlling: "You are in control. The agent is paused.",
+              paused: "The screen paused. Trying again…",
+            }[status]
+          : device.ready
+            ? "This device has no screen to show."
+            : device.state === "cleanup"
+              ? "Stopping…"
+              : device.state === "Expired"
+                ? "Time is up. Stopping…"
+                : "Starting…";
+      stage.classList.toggle("empty", !screen || status === "connecting");
+      control.hidden = !screen?.controllable;
+      word(
+        control,
+        mine ? "Give back control" : "Take control",
+        mine ? "" : "T",
+      );
+      type.hidden = !(mine && screen.canType);
+      const saves = device.recording || screen?.capturing;
+      record.hidden = lost || !(device.canRecord || screen?.canCapture);
+      word(record, saves ? "Save recording" : "Record", mine ? "" : "R");
+    }
+    control.onclick = () => screen?.toggleControl();
+    record.onclick = () =>
+      device.canRecord ? flow.toggleRecording(device) : screen?.toggleCapture();
+    stop.onclick = async () => {
+      stop.disabled = true;
+      stop.textContent = "Stopping…";
+      await flow.stop(device);
+      stop.disabled = false;
+      stop.textContent = "Stop";
+    };
+    why.onclick = () => {
+      const f = costFacts(device.decision);
+      ask("Why " + f.provider, whyList(f, esc));
+    };
+    type.onsubmit = async (e) => {
+      e.preventDefault();
+      if (await screen.type(type.firstChild.value)) type.reset();
+    };
+    const self = {
+      root: pane,
+      lease: first.lease,
+      name: first.name,
+      update(d, error) {
+        device = d;
+        lost = error;
+        get("[data-left]").dataset.until = d.until;
+        get("[data-left]").textContent = timeLeft(d.until);
+        const f = d.decision && costFacts(d.decision);
+        get("[data-cost]").textContent = f ? f.expected : "";
+        why.hidden = !f;
+        if (f) word(why, "Why " + f.provider);
+        stop.hidden = !d.canStop;
+        const next = error ? undefined : flow.screen(d);
+        if (next !== screen) {
+          screen = next;
+          if (screen) {
+            screen.onchange = paint;
+            screen.canvas.setAttribute("role", "img");
+            screen.canvas.setAttribute("aria-label", d.name + " screen");
+            stage.prepend(screen.canvas);
+          }
+        }
+        paint();
+      },
+      key(k) {
+        if (screen?.status === "controlling") return;
+        const button = { t: control, r: record }[k];
+        if (button && !button.hidden) button.click();
+      },
+    };
+    panes.set(first.lease, self);
+    running.append(pane);
+    return self;
+  }
+  // Single keys, only when it is clear which device they mean.
+  const keys = (e) => {
+    if (
+      panes.size !== 1 ||
+      mode !== "watch" ||
+      e.repeat ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.target.closest?.("input, select, textarea, video") ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    [...panes.values()][0].key(e.key.toLowerCase());
+  };
+  addEventListener("keydown", keys);
   const clock = setInterval(() => {
-    for (const node of root.querySelectorAll("[data-until]"))
+    for (const node of running.querySelectorAll("[data-until]"))
       node.textContent = timeLeft(Number(node.dataset.until));
   }, 1000);
+  const wait = setTimeout(() => {
+    slow = true;
+    if (!mode) draw();
+  }, 700);
+  share?.({
+    flow,
+    asking: () => mode === "ask",
+    focus: () => box.focus(),
+    show,
+    watch(fn) {
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+  });
   return () => {
+    closed = true;
     clearInterval(clock);
+    clearTimeout(wait);
+    removeEventListener("keydown", keys);
+    document.body.classList.remove("asking");
+    box.close();
+    share?.(undefined);
     flow.close();
   };
 }
