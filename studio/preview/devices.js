@@ -16,6 +16,7 @@ const steps = {
 const about = (price) => (/^\$/.test(price) ? "About " + price : price);
 const back =
   '<button type="button" class="back" data-view="main">Back</button>';
+const cost = (f) => `${f.expected}, ${f.most.replace(/^U/, "u")}`;
 const arrow = (d) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 // The server's reason without the price, which stands right above it.
@@ -33,6 +34,7 @@ export function devices(body, { ask, esc, toast, task }) {
   <button type="button" class="edge prev" hidden>${arrow("M14 5l-7 7 7 7")}</button>
   <button type="button" class="edge next" hidden>${arrow("M10 5l7 7-7 7")}</button>
   <p class="after" hidden>Stopped. <a href="#history">See its last screen</a></p>
+  <section class="rest" aria-label="Also running" hidden></section>
   <section class="bar" aria-label="Running device" hidden>
     <div class="status"><i class="dot"></i><b data-name></b><button type="button" class="link" data-show></button><span><span data-left></span><span data-cost></span></span></div>
     <div class="tools" id="deviceTools"><span class="note" role="status"></span>
@@ -49,6 +51,7 @@ export function devices(body, { ask, esc, toast, task }) {
     nav = find(".where"),
     bar = find(".bar"),
     after = find(".after"),
+    also = find(".rest"),
     more = find(".more"),
     small = matchMedia("(max-width: 700px)"),
     typing = find("form");
@@ -75,6 +78,8 @@ export function devices(body, { ask, esc, toast, task }) {
     !slot.device && runs().some((s) => idleKey(s.os) === slot.key)
       ? "Another " + nameOf(slot)
       : nameOf(slot);
+  const brief = (slot) =>
+    label(slot).startsWith("Another") ? "Another" : nameOf(slot).split(" ")[0];
   const current = () => slots.find((s) => s.key === now);
   const runs = () => slots.filter((s) => s.device);
   // The bottom line belongs to the device in the middle, or else to one that is
@@ -297,9 +302,40 @@ export function devices(body, { ask, esc, toast, task }) {
     draw(slot);
   }
 
+  // Every other running device keeps its time, cost and Stop in sight.
+  function drawAlso(list) {
+    also.hidden = !list.length;
+    root.style.setProperty("--rest", list.length * 48 + "px");
+    for (const row of [...also.children])
+      if (!list.some((s) => s.key === row.dataset.key)) row.remove();
+    for (const { key, device: d } of list) {
+      let row = [...also.children].find((r) => r.dataset.key === key);
+      if (!row) {
+        row = document.createElement("div");
+        row.dataset.key = key;
+        row.innerHTML = `<i class="dot"></i><button type="button" class="link"></button><span></span><button type="button" class="link">Stop</button>`;
+        also.append(row);
+      }
+      const [, show, facts, stop] = row.children;
+      show.textContent = d.name;
+      show.setAttribute("aria-label", "Show " + d.name);
+      show.onclick = () => go(key);
+      row.dataset.until = d.until;
+      row.dataset.cost = d.decision ? "  " + cost(costFacts(d.decision)) : "";
+      facts.textContent = `${timeLeft(d.until)} left${row.dataset.cost}`;
+      stop.hidden = !d.canStop;
+      stop.setAttribute("aria-label", "Stop " + d.name);
+      stop.onclick = () => {
+        stop.disabled = true;
+        flow.stop(d).finally(() => (stop.disabled = false));
+      };
+    }
+  }
+
   // The one line at the bottom. It is updated in place, so typed text stays.
   function line() {
     const slot = barSlot();
+    drawAlso(runs().filter((s) => s !== slot));
     bar.hidden = !slot;
     root.classList.toggle("hasBar", !!slot);
     if (!slot) return (shown = undefined);
@@ -333,7 +369,7 @@ export function devices(body, { ask, esc, toast, task }) {
       "Show " + d.name,
     );
     set("[data-left]", timeLeft(d.until) + " left");
-    set("[data-cost]", f?.expected ?? "", !!f);
+    set("[data-cost]", f ? cost(f) : "", !!f);
     const note = mine
       ? "You are in control. Your agent is paused."
       : live?.status === "paused"
@@ -358,7 +394,10 @@ export function devices(body, { ask, esc, toast, task }) {
     );
     set("[data-why]", "Why " + (f?.provider ?? ""), centred && !!f);
     more.hidden = !centred;
-    bar.querySelector("[data-stop]").hidden = !d.canStop;
+    const stop = bar.querySelector("[data-stop]");
+    stop.hidden = !d.canStop;
+    // Beside another device's Start, Stop says what it stops.
+    stop.textContent = centred ? "Stop" : "Stop " + d.name;
   }
   function expand(on) {
     bar.classList.toggle("open", on);
@@ -430,10 +469,12 @@ export function devices(body, { ask, esc, toast, task }) {
         );
     });
   }
-  // Names when they fit beside the menu, dots when they do not.
+  // Full names when they fit beside the menu, short ones when they do not.
   function squeeze() {
-    nav.classList.remove("dots");
-    nav.classList.toggle("dots", nav.offsetWidth > stage.clientWidth - 300);
+    nav.classList.remove("short");
+    nav.classList.toggle("short", nav.offsetWidth > stage.clientWidth - 300);
+    const here = nav.querySelector("[aria-current]");
+    if (here) nav.scrollLeft = here.offsetLeft - 60;
   }
   function go(key) {
     if (!slots.some((s) => s.key === key) || key === now) return;
@@ -461,7 +502,7 @@ export function devices(body, { ask, esc, toast, task }) {
     const html = slots
       .map(
         (s) =>
-          `<button type="button" data-key="${esc(s.key)}" ${s.key === now ? 'aria-current="true"' : ""} ${s.device ? `class="on" aria-label="${esc(nameOf(s))}, running"` : ""}><span>${esc(label(s))}</span></button>`,
+          `<button type="button" data-key="${esc(s.key)}" ${s.key === now ? 'aria-current="true"' : ""} ${s.device ? `class="on" aria-label="${esc(nameOf(s))}, running"` : ""}><span>${esc(label(s))}</span><span class="brief" aria-hidden="true">${esc(brief(s))}</span></button>`,
       )
       .join("");
     if (nav.dataset.html === html) return;
@@ -652,6 +693,8 @@ export function devices(body, { ask, esc, toast, task }) {
   const clock = setInterval(() => {
     const d = barSlot()?.device;
     if (d) find("[data-left]").textContent = timeLeft(d.until) + " left";
+    for (const row of also.children)
+      row.children[2].textContent = `${timeLeft(Number(row.dataset.until))} left${row.dataset.cost}`;
   }, 1000);
   return () => {
     clearInterval(clock);
