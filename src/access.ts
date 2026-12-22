@@ -9,7 +9,17 @@ export type Caller = {
   role: "owner" | "admin" | "member" | "team";
   // Has connected their own Namespace account, so may use that Mac alone.
   personal?: boolean;
+  // Signed in through a linked app instead of a WorkOS token.
+  link?: { id: string; scopes: ReadonlySet<LinkScope> };
 };
+export const linkScopes = [
+  "devices",
+  "replays",
+  "control",
+  "spend",
+  "host",
+] as const;
+export type LinkScope = (typeof linkScopes)[number];
 const free = new Set<Command>(["device_plan", "task_create", "task_status"]);
 const execution = new Set<Command>([
   "task_run",

@@ -32,10 +32,23 @@ export type OS = z.infer<typeof os>;
 export type Kind = z.infer<typeof kind>;
 export type Model = z.infer<typeof model>;
 export type Capability = z.infer<typeof capability>;
+export const browser = z.enum([
+  "chromium",
+  "firefox",
+  "webkit",
+  "pixel",
+  "iphone",
+  "compact",
+]);
+export type Browser = z.infer<typeof browser>;
 export type Target = {
   os: OS;
   kind: Kind;
   model?: Model;
+  // Which browser a Linux container runs. A phone-sized window is still Linux.
+  browser?: Browser;
+  // One exact device of a linked computer.
+  device?: string;
   capabilities: Capability[];
 };
 
@@ -123,6 +136,15 @@ export interface Provider {
   // Billed to the signed-in person's own account and present only in their
   // registry. Never metered against the shared budget.
   personal?: boolean;
+  // Costs nothing to anyone: the self-hosted runner or the person's own
+  // computer. The paid switches do not stop it. The emergency stop does.
+  free?: boolean;
+  // Who may see and book it. Without this everyone in the registry may.
+  allows?(owner: string): boolean;
+  // Called once after a verified release. The video belongs to that lease.
+  replay?(
+    id: string,
+  ): Promise<{ data: Buffer; mime: "video/webm" | "video/mp4" } | undefined>;
   budgetRemainingCents?(): number;
   noteBudgetDenial?(allocation: string, cents: number): void;
   acquire(input: {

@@ -52,6 +52,13 @@ export type Lease = {
     | "released";
   releasedAt?: number;
   humanPaused?: boolean;
+  // Costs nothing to anyone (see Provider.free).
+  free?: true;
+  startedAt?: number;
+  // One short sentence for a person: why this device.
+  reason?: string;
+  endReason?: "released" | "idle" | "expired" | "failed" | "cancelled";
+  replay?: "recording" | "saving" | "ready" | "none";
 };
 export function closed(l: Pick<Lease, "state">) {
   return (
