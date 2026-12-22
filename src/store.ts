@@ -45,6 +45,8 @@ export type Lease = {
   actualCents?: number;
   lastActivityAt?: number;
   recording?: boolean;
+  // A background command on an own Mac, and when its time limit ends.
+  command?: { job: string; until: number };
   state:
     | "checking"
     | "unbooked"

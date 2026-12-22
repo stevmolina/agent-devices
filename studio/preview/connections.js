@@ -129,7 +129,7 @@ export function connections(body, ask, toast) {
     const stored = status.connected || status.needsKey;
     root.innerHTML = `<div class="row"><h2>Cloud Macs from Namespace</h2><span class="badge ${live ? "live" : ""}">${label}</span></div>
     <p>Connect your own Namespace account so your agents can use a real cloud Mac: run commands, copy files, click, type and take screenshots.</p>
-    <p>Namespace bills you, about $0.06 a minute. Shiply's shared budget is not used. Each booking lasts 15 minutes at most.</p>
+    <p>Namespace bills you, about $0.06 a minute. Shiply's shared budget is not used. Each booking lasts 120 minutes at most.</p>
     <p>Only you can see or use your Macs.</p>
     ${status.macs ? '<p>A Mac is running. <a href="#live">Stop it in Devices</a> before you disconnect. Not there? Ask the agent that booked it to stop it.</p>' : ""}
     ${stored ? '<div class="inline"><button type="button" class="outline" id="replaceKey" aria-expanded="false" aria-controls="connectSteps">Replace key</button><button type="button" class="outline danger" id="disconnect">Disconnect</button></div>' : ""}

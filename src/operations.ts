@@ -124,6 +124,8 @@ function recoveryOf(l: Lease): { recovery: FailoverRecovery } | {} {
 function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
   return {
+    // Lets a caller who lost the reply to exec-start poll its command.
+    ...(l.command ? { job: l.command.job } : {}),
     lease: id,
     key: alias?.key ?? l.key,
     provider,
@@ -626,8 +628,14 @@ export class Operations {
       if ("action" in args) {
         const a = args.action;
         const own = this.ownMac(t, l);
-        // Moving files by path is only for a Mac on the person's own account.
-        if (a.type === "upload" || a.type === "download")
+        // Moving files by path and background commands are only for a Mac on
+        // the person's own account.
+        if (
+          a.type === "upload" ||
+          a.type === "download" ||
+          a.type === "exec-start" ||
+          a.type === "exec-status"
+        )
           requireThat(own, "UNSUPPORTED_ACTION");
         if (member && !own) {
           requireThat(
@@ -678,6 +686,19 @@ export class Operations {
               this.db.save(t);
             }
           }
+          // One at a time, or the sweeper would lose track of the first.
+          if (a.type === "exec-start" && l.command)
+            requireThat(!(await this.commandRunning(t, l)), "COMMAND_RUNNING");
+          let started: string | undefined;
+          if (a.type === "exec-start") {
+            // Saved before it is sent. A lost reply or a restart must not
+            // leave a running command that the sweeper does not know about.
+            // A minute more, for the Mac to stop it and write its exit code.
+            started = randomUUID();
+            const until = Date.now() + ((a.minutes ?? 3) + 1) * 60_000;
+            l.command = { job: started, until };
+            this.db.save(t);
+          }
           const result = await this.act(
             t,
             l,
@@ -692,8 +713,18 @@ export class Operations {
                       data: Buffer.from(a.base64, "base64"),
                       append: a.append,
                     }
-                  : a,
+                  : a.type === "exec-start"
+                    ? { ...a, job: started! }
+                    : a,
           );
+          if (
+            a.type === "exec-status" &&
+            result.exitCode !== undefined &&
+            l.command?.job === a.job
+          ) {
+            delete l.command;
+            this.db.save(t);
+          }
           if (
             a.type === "record" &&
             (a.state === "stop" || l.target.os === "android")
@@ -704,6 +735,7 @@ export class Operations {
           return {
             text: result.text,
             exitCode: result.exitCode,
+            job: result.job,
             base64: result.data?.toString("base64"),
             // A tap on their own Mac uses these pixels.
             ...(own && a.type === "screen" ? imageSize(result.data) : {}),
@@ -1555,6 +1587,31 @@ export class Operations {
       (l.free ? !l.humanPaused && !this.controller(l.id) : !this.hasViewer(l))
     );
   }
+  // Whether the background command still runs. A Mac that cannot be asked
+  // counts as running until the command's own time limit.
+  private async commandRunning(t: Task, l: Lease) {
+    const command = l.command;
+    if (!command || Date.now() >= command.until) return false;
+    try {
+      const { exitCode } = await this.act(t, l, {
+        type: "exec-status",
+        job: command.job,
+      });
+      return exitCode === undefined;
+    } catch (e) {
+      // The Mac answered and has no such job, so it never started.
+      return !(e instanceof Fault && e.message === "UNKNOWN_JOB");
+    }
+  }
+  // A running command is activity. One that just ended gets a fresh idle
+  // period, so its result can still be read.
+  private async keepForCommand(t: Task, l: Lease) {
+    if (!l.command || Date.now() >= l.command.until) return false;
+    if (!(await this.commandRunning(t, l))) delete l.command;
+    l.lastActivityAt = Date.now();
+    this.db.save(t);
+    return true;
+  }
   async sweep() {
     await Promise.all(
       this.db.active().map(async (t) => {
@@ -1572,7 +1629,14 @@ export class Operations {
                   : this.idle(l, now)
                     ? "idle"
                     : undefined;
-            if (reason) await this.release(t, l, reason);
+            if (!reason) continue;
+            // A running command keeps an idle Mac, never one past its booked
+            // end. Asking the Mac takes time, so check that end again.
+            if (reason === "idle" && (await this.keepForCommand(t, l))) {
+              if (l.until <= Date.now()) await this.release(t, l, "expired");
+              continue;
+            }
+            await this.release(t, l, reason);
           }
         });
       }),

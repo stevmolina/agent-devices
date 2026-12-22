@@ -136,7 +136,7 @@ test("acquire dispatches first, labels by allocation, and arms the Mac", async (
 test("acquire refuses what it cannot serve before touching Namespace", async (t) => {
   const { account, provider } = setup(t);
   const base = { key: allocation, dispatch: () => undefined };
-  for (const minutes of [0, 16, 1.5, NaN])
+  for (const minutes of [0, 121, 1.5, NaN])
     await assert.rejects(provider.acquire({ ...base, target, minutes }));
   await assert.rejects(
     provider.acquire({ key: allocation, target, minutes: 5 }),

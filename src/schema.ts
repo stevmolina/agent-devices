@@ -9,6 +9,8 @@ import {
   kind,
   model,
   os,
+  OWN_MAC_COMMAND_MINUTES,
+  OWN_MAC_MINUTES,
   validTargetModel,
 } from "./provider.js";
 import { platforms } from "./goal.js";
@@ -56,7 +58,8 @@ const routing = {
     .regex(/^[A-Za-z0-9_.-]{1,128}$/)
     .optional(),
 };
-const minutes = z.int().min(1).max(15);
+// Only a person's own Mac goes past 15. Routing enforces that per provider.
+const minutes = z.int().min(1).max(OWN_MAC_MINUTES);
 const coordinate = z.int().min(0).max(16000);
 const filename = z
   .string()
@@ -84,6 +87,12 @@ const action = z.discriminatedUnion("type", [
     word: z.string().regex(/^[A-Za-z]{1,24}$/),
   }),
   z.strictObject({ type: z.literal("exec"), cmd: z.string().min(1).max(8192) }),
+  z.strictObject({
+    type: z.literal("exec-start"),
+    cmd: z.string().min(1).max(8192),
+    minutes: z.int().min(1).max(OWN_MAC_COMMAND_MINUTES).optional(),
+  }),
+  z.strictObject({ type: z.literal("exec-status"), job: z.uuid() }),
   z.strictObject({
     type: z.literal("write"),
     path: filename,

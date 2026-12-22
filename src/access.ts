@@ -115,7 +115,11 @@ export function guidance(
     );
   if (error === "COMMAND_TIMEOUT")
     return step(
-      "The command ran past 3 minutes. Run it in the background with nohup, write its output to a log file, and poll that log with short commands.",
+      "The command ran past 3 minutes. Start it with exec-start and minutes up to 30, then poll exec-status with the returned job.",
+    );
+  if (error === "COMMAND_RUNNING")
+    return step(
+      "A background command is still running on this Mac. Poll exec-status with its job until exitCode appears.",
     );
   if (error === "BUSY")
     return step(

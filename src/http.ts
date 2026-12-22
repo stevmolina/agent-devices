@@ -51,7 +51,7 @@ const descriptions: Record<Command, string> = {
     "Report a stage of a device_start task. passed starts the next stage, app_defect books nothing more, infrastructure tries another device, at most twice. The current device is released first.",
 };
 const ownMacs =
-  " On your own connected Mac (macos vm), exec runs a shell command in the ~/shiply folder, and upload and download move files by path.";
+  " On your own connected Mac (macos vm), exec runs a shell command in the ~/shiply folder, and upload and download move files by path. exec stops after 3 minutes. For a build, use exec-start with minutes up to 30, then poll exec-status with its job until exitCode appears. A booking can last up to 120 minutes.";
 const connectHint =
   "Connect your own Namespace account in Studio, Connections, to use a cloud Mac.";
 const safe = (e: unknown) =>
