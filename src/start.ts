@@ -16,7 +16,7 @@ import { Links } from "./links.js";
 import { alertSender } from "./spending.js";
 import { workOS } from "./auth.js";
 import { computer } from "./computer.js";
-import { serverConfig } from "./config.js";
+import { browserSessionConfig, serverConfig } from "./config.js";
 import { http } from "./http.js";
 import { installedLimrun } from "./limrun.js";
 import { instabox } from "./instabox.js";
@@ -95,15 +95,15 @@ async function main() {
   } else providers.push(offline());
   // The free Linux browser, for the owner and the admins only. http() tells it
   // each caller's current role, so a removed admin loses it on the next call.
-  const linux =
-    env.SHIPLY_SESSION_SOCKET && !fleet
-      ? linuxFromSocket(env.SHIPLY_SESSION_SOCKET, {
-          // Pages may not reach this server through its own public names.
-          blocked: [origin, env.STUDIO_ORIGIN ?? ""]
-            .flatMap((url) => URL.parse(url)?.hostname ?? [])
-            .concat((env.SHIPLY_TUNNEL_BLOCK ?? "").split(",").filter(Boolean)),
-        })
-      : undefined;
+  const browserSession = !fleet && browserSessionConfig(env, Boolean(owner));
+  const linux = browserSession
+    ? linuxFromSocket(browserSession.socket, {
+        // Pages may not reach this server through its own public names.
+        blocked: [origin, env.STUDIO_ORIGIN ?? ""]
+          .flatMap((url) => URL.parse(url)?.hostname ?? [])
+          .concat(browserSession.blocked),
+      })
+    : undefined;
   if (linux) {
     if (owner) linux.permit(owner);
     providers.push(linux);
