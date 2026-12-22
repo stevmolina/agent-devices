@@ -18,6 +18,7 @@ export function devices(body, { ask, esc, toast, task }) {
   root.className = "devices";
   root.innerHTML = `<h1 class="unseen">Devices</h1>
   <div class="notice" role="status"></div>
+  <div class="pinned" role="region" aria-label="Running devices" hidden></div>
   <div data-running></div>
   <div data-message></div>
   <section data-list hidden>
@@ -84,8 +85,10 @@ export function devices(body, { ask, esc, toast, task }) {
   const loadPrices = () => [...rows.values()].forEach(loadPrice);
 
   // ---- An open row ----
+  // The price stands right beside it, so the reason leaves it out.
+  const short = (why) => why.replace(/: about .*?(?=\.(?:\s|$))/, "");
   const whyHtml = (f) =>
-    `<p class="why">${esc(f.why)}</p>${f.failedOver.map((x) => `<p>${esc(x)}</p>`).join("")}`;
+    `<p class="why">${esc(short(f.why))}</p>${f.failedOver.map((x) => `<p>${esc(x)}</p>`).join("")}`;
   const moneyHtml = (f) =>
     `<dl class="facts"><div><dt>Expected</dt><dd>${esc(f.expected || "Unknown")}</dd></div><div><dt>Most reserved</dt><dd>${esc(f.most)}</dd></div></dl>`;
   const othersHtml = (others) =>
@@ -273,6 +276,28 @@ export function devices(body, { ask, esc, toast, task }) {
 
   // ---- Running devices ----
   const cards = new Map();
+  // When a device's Stop is scrolled away, a slim line at the bottom takes over.
+  const pinned = find(".pinned");
+  const seen = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries)
+      target.pin.hidden = isIntersecting;
+    pinned.hidden = ![...pinned.children].some((p) => !p.hidden);
+  });
+  function pinFor(stop) {
+    const pin = document.createElement("div");
+    pin.hidden = true;
+    pin.innerHTML = `<b></b><span data-left></span><span data-cost></span><button type="button" class="stop">Stop</button>`;
+    pin.lastChild.onclick = () => stop.click();
+    stop.pin = pin;
+    pinned.append(pin);
+    seen.observe(stop);
+    return pin;
+  }
+  function unpin(card) {
+    seen.unobserve(card.stop);
+    card.pin.remove();
+    pinned.hidden = ![...pinned.children].some((p) => !p.hidden);
+  }
   function arrive(lease) {
     const card = cards.get(lease);
     if (!card) return;
@@ -304,6 +329,10 @@ export function devices(body, { ask, esc, toast, task }) {
       reason = find(".reason");
     let device = d,
       screen;
+    card.stop = stop;
+    card.pin = pinFor(stop);
+    card.pin.firstChild.textContent = d.name;
+    card.pin.lastChild.setAttribute("aria-label", "Stop " + d.name);
     stop.onclick = async () => {
       stop.disabled = true;
       stop.textContent = "Stopping…";
@@ -361,6 +390,10 @@ export function devices(body, { ask, esc, toast, task }) {
         ? `<div><dt>Cost</dt><dd>${esc(f.expected)}</dd></div><div><dt>Most reserved</dt><dd>${esc(f.most)}</dd></div>`
         : "";
       if (facts.source !== html) facts.innerHTML = facts.source = html;
+      card.pin.querySelector("[data-cost]").textContent = f
+        ? `${f.expected}, ${f.most.replace(/^U/, "u")}`
+        : "";
+      card.stop.hidden = card.pin.lastChild.hidden = !next.canStop;
       why.hidden = !f;
       if (f) {
         why.textContent = "Why " + f.provider;
@@ -391,16 +424,18 @@ export function devices(body, { ask, esc, toast, task }) {
     window.scrollTo({ top: 0 });
   }
   function tick() {
-    for (const { pane, until } of cards.values()) {
+    for (const { pane, pin, until } of cards.values()) {
       const node = pane.querySelector("[data-until]");
       const text = timeLeft(until);
       if (node.textContent !== text) node.textContent = text;
+      pin.querySelector("[data-left]").textContent = text + " left";
     }
   }
   function drawRunning(devices) {
     const sorted = [...devices].sort((a, b) => b.until - a.until);
     for (const [lease, card] of cards)
       if (!sorted.some((d) => d.lease === lease)) {
+        unpin(card);
         card.pane.remove();
         cards.delete(lease);
       }
@@ -469,6 +504,7 @@ export function devices(body, { ask, esc, toast, task }) {
   const clock = setInterval(tick, 1000);
   return () => {
     clearInterval(clock);
+    seen.disconnect();
     flow.close();
   };
 }

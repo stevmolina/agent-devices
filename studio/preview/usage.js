@@ -86,7 +86,7 @@ export function usage(body, { cloud, active, esc, toast, onExport }) {
       );
       big(
         tasks.length,
-        tasks.length === 1 ? "device task" : "device tasks",
+        tasks.length === 1 ? "device started" : "devices started",
         running.length
           ? `${cents ? "About " + money(cents) + " running" : "Running"} now`
           : "Nothing running now",
