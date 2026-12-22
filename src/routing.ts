@@ -69,6 +69,34 @@ export type Offer = {
   reliability?: number;
 };
 
+// Why one offer was chosen, for agents and Studio. Cents here may be
+// fractional. Never holds rates, credentials or another tenant's offers.
+export type Decision = {
+  provider: string;
+  kind: "new" | "reuse";
+  strategy: (typeof routingStrategies)[number];
+  // One plain sentence.
+  summary: string;
+  // Expected extra cost of this task, and the most that is reserved for it.
+  expectedCents: number;
+  reservationCents: number;
+  // The working time every offer was priced for.
+  basis: { seconds: number; source: "caller" | "history" | "booked" };
+  // Against the cheapest other offer that could also have run the task.
+  // Negative when a faster or pinned choice costs more.
+  savings: { cents: number; percent: number; versus: string } | null;
+  alternatives: {
+    provider: string;
+    kind: string;
+    expectedCents: number | null;
+    reservationCents: number | null;
+    // Why it was not usable. Null means it was usable but ranked lower.
+    reason: string | null;
+  }[];
+  // Providers that refused before creating anything, oldest first.
+  failedOver?: { provider: string; error: string }[];
+};
+
 export function rateKey(provider: string, target: Target) {
   return `${provider}/${target.os}/${target.kind}`;
 }

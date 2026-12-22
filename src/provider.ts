@@ -32,16 +32,31 @@ export type OS = z.infer<typeof os>;
 export type Kind = z.infer<typeof kind>;
 export type Model = z.infer<typeof model>;
 export type Capability = z.infer<typeof capability>;
+// What an Android app needs. Declared by the caller, never guessed.
+// nativeAbis lists the processor builds inside the APK (its lib/ folders).
+// An empty list means the app has no native code and runs anywhere.
+export const androidNeeds = z.strictObject({
+  nativeAbis: z
+    .array(z.enum(["x86_64", "x86", "arm64-v8a", "armeabi-v7a"]))
+    .max(4),
+  playServices: z.boolean(),
+});
+export type AndroidNeeds = z.infer<typeof androidNeeds>;
 export type Target = {
   os: OS;
   kind: Kind;
   model?: Model;
   capabilities: Capability[];
+  // On a request only.
+  android?: AndroidNeeds;
+  // On a provider's target only: what this Android cannot do.
+  limits?: { abis: AndroidNeeds["nativeAbis"]; playServices: boolean };
 };
 
 function modelsFor({ os, kind }: Pick<Target, "os" | "kind">) {
   if (os === "ios" && kind === "simulator") return iosModels;
-  if (os === "android" && kind === "emulator") return androidModels;
+  if (os === "android" && (kind === "emulator" || kind === "container"))
+    return androidModels;
   return [];
 }
 
@@ -60,6 +75,34 @@ export function targetMatches(requested: Target, available: Target): boolean {
     requested.kind === available.kind &&
     normalizedModel(requested) === normalizedModel(available)
   );
+}
+
+// Why this target cannot do the request, or null. An Android container can
+// stand in for an emulator only when the caller said what the app needs.
+export function mismatch(requested: Target, available: Target): string | null {
+  const container =
+    requested.os === "android" &&
+    requested.kind === "emulator" &&
+    available.kind === "container";
+  if (
+    requested.os !== available.os ||
+    (requested.kind !== available.kind && !container)
+  )
+    return "wrong OS or kind";
+  if (normalizedModel(requested) !== normalizedModel(available))
+    return "wrong model";
+  const { limits } = available;
+  if (!limits) return null;
+  const needs = requested.android;
+  if (!needs) return container ? "app needs not declared" : null;
+  if (needs.playServices && !limits.playServices)
+    return "app needs Google Play services";
+  if (
+    needs.nativeAbis.length &&
+    !needs.nativeAbis.some((abi) => limits.abis.includes(abi))
+  )
+    return "app has no build for this processor";
+  return null;
 }
 
 export function normalizedModel(target: Target) {
@@ -115,6 +158,12 @@ export interface Provider {
     target: Target,
     ownAllocation?: string,
   ): "available" | "saturated" | "unavailable" | "unknown";
+  // Free read-only check of capacity and access, run before planning. It must
+  // cache, never throw, and only feed availability(). Never creates anything.
+  refresh?(): Promise<void>;
+  // The provider deletes every machine by itself soon after the booked end,
+  // so one that cannot be found long after that end is certainly gone.
+  selfDeletes?: boolean;
   rate?(target: Target): Rate | undefined;
   metrics?(target: Target): { startupMs?: number; reliability?: number };
   observe?(target: Target, startupMs: number, success: boolean): void;
