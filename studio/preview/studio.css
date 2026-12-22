@@ -416,7 +416,7 @@ select {
 .devices:not([data-phase="loading"]) .wait {
   display: none;
 }
-.devices > .view {
+.oneview {
   flex: 1;
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr) 304px;
@@ -1824,7 +1824,7 @@ dialog::backdrop {
   :root {
     --edge-space: 32px;
   }
-  .devices > .view {
+  .oneview {
     grid-template-columns: 220px minmax(0, 1fr) 288px;
     gap: 28px;
   }
@@ -1905,7 +1905,7 @@ dialog::backdrop {
   .devices {
     padding-bottom: calc(var(--buy) + env(safe-area-inset-bottom));
   }
-  .devices > .view {
+  .oneview {
     display: flex;
     flex-direction: column;
     gap: 24px;

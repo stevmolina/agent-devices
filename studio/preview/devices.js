@@ -38,7 +38,7 @@ export function devices(body, { ask, esc, toast, task }) {
     .join("");
   root.innerHTML = `<p class="wait" role="status">Loading…</p>
   <div class="others" hidden></div>
-  <div class="view">
+  <div class="oneview">
     <div class="lead">
       <div data-for="shop"><h1 class="hush">Choose a device</h1>
         <div class="words" role="group" aria-label="Device">${Object.entries(
