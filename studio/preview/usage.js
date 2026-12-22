@@ -80,7 +80,9 @@ export function drawUsage(body, { cloud, previews, reports, esc, toast }) {
           ? "Nothing running now"
           : known.length
             ? `About ${money(cents)} running now`
-            : `${running.length} running now, cost unknown`,
+            : running.every((d) => d.own)
+              ? `${running.length} running now, free`
+              : `${running.length} running now, cost unknown`,
       );
       devices.innerHTML = list(
         "Devices",
@@ -90,7 +92,11 @@ export function drawUsage(body, { cloud, previews, reports, esc, toast }) {
             return line(
               esc(d.name),
               `<span data-until="${Number(d.until)}">${timeLeft(d.until)}</span> left`,
-              f ? `${esc(f.expected)}<small>${esc(f.most)}</small>` : "Unknown",
+              f
+                ? `${esc(f.expected)}<small>${esc(f.most)}</small>`
+                : d.own
+                  ? "Free"
+                  : "Unknown",
             );
           }),
           ...state.frames.map((f) =>

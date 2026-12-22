@@ -1,4 +1,5 @@
 import { connections } from "./connections.js";
+import { linkedApps, linkCode } from "./links.js";
 import { linux } from "./linux.js";
 import { viewerSelection, watchLinux } from "./beta-viewer.js";
 import { devices } from "./devices.js";
@@ -138,6 +139,7 @@ const sheet = $("sheet"),
 let account, active, route, toastTimer, run, loaded;
 const requested = () =>
   location.hash.slice(1) ||
+  (cloud && linkCode() ? "connections" : "") ||
   (cloud ? "live" : local || demo ? "sandboxes" : "qa");
 const showError = (e) =>
   e.name === "QuotaExceededError"
@@ -1153,8 +1155,13 @@ function hooks() {
 let huerta;
 const views = {
   connections() {
-    heading("Accounts you own that your agents can use.");
-    stopMonitors = connections($("body"), ask, toast);
+    heading("Apps and accounts connected to yours.");
+    const stopLinks = linkedApps($("body"), ask, toast);
+    const stopAccounts = connections($("body"), ask, toast);
+    stopMonitors = () => {
+      stopLinks();
+      stopAccounts();
+    };
   },
   linux() {
     heading("Check a website in six Linux browsers. Private beta.");
@@ -1323,6 +1330,7 @@ async function boot() {
         )
           params.set("view", "live");
         if (selection.id) params.set(selection.kind, selection.id);
+        if (linkCode()) params.set("link", linkCode());
         return location.replace(
           "/studio-api/login" + (params.size ? "?" + params : ""),
         );

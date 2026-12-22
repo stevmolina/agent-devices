@@ -1063,6 +1063,49 @@ details.panel {
 .formgrid {
   max-width: 440px;
 }
+/* Linked apps: the request to connect one, and the list. */
+.linked {
+  overflow-wrap: anywhere;
+}
+.linked h2:focus {
+  outline: none;
+}
+.linked :is(h2, h3, p) {
+  margin: 0;
+}
+.linked h3 {
+  min-width: 0;
+}
+.linked ul {
+  padding-left: 20px;
+  color: var(--grey);
+  list-style: disc;
+}
+.linked li + li {
+  margin-top: 4px;
+}
+.linked article {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.linked button {
+  min-width: 44px;
+}
+.linked .linkCode {
+  color: var(--ink);
+  font:
+    600 40px/1.2 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+#section .panel:is(.linked, .connection, .formgrid) + .panel {
+  margin-top: 64px;
+}
 .empty {
   padding: 40px 0;
 }
@@ -1544,6 +1587,7 @@ dialog::backdrop {
 
 /* Connections -------------------------------------------------------------- */
 .connection > .row {
+  flex-wrap: wrap;
   margin-bottom: 4px;
 }
 .connection p {

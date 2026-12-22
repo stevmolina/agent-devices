@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  browser,
   Fault,
   mismatch,
   normalizedModel,
@@ -37,6 +38,8 @@ export const rateSchema = z
 export type Rate = z.infer<typeof rateSchema>;
 export type RoutingOptions = {
   owner?: string;
+  // The signed-in person, for providers that only some may use.
+  actor?: string;
   minutes?: number;
   strategy?: (typeof routingStrategies)[number];
   expectedProvider?: string;
@@ -72,6 +75,7 @@ export type Offer = {
   reuseLease?: string;
   explanation: string;
   personal?: true;
+  free?: true;
   priceSource?: string;
   startupMs?: number;
   reliability?: number;
@@ -223,7 +227,7 @@ function nonnegative(value: number | undefined) {
 }
 
 export function quotePrice(
-  provider: Pick<Provider, "id" | "rate" | "metrics" | "metered">,
+  provider: Pick<Provider, "id" | "rate" | "metrics" | "metered" | "free">,
   target: Target,
   minutes: number,
   idleSeconds = 0,
@@ -253,6 +257,15 @@ export function quotePrice(
     quoted: [null, null],
     stale: false,
   };
+  if (provider.free)
+    return {
+      ...unpriced,
+      rate: undefined,
+      estimatedCents: 0,
+      reservationCents: 0,
+      expectedCents: 0,
+      quoted: [0, 0],
+    };
   const standard = defaultRate(provider.id, target);
   if (!rate || (provider.metered && !standard)) return unpriced;
   if (rate.validUntil !== undefined && rate.validUntil <= now)
@@ -325,7 +338,15 @@ function targetIdentity(target: Target) {
     target.kind,
     normalizedModel(target),
     [...new Set(target.capabilities)].sort(),
+    // Only when named, so older quotes keep their identity.
+    ...(target.browser || target.device
+      ? [target.browser ?? null, target.device ?? null]
+      : []),
   ];
+}
+
+function browserRank(target: Target) {
+  return target.browser ? browser.options.indexOf(target.browser) : 0;
 }
 
 function compare(x: string, y: string) {
@@ -389,6 +410,8 @@ export const personalReasons = {
 const notTheTarget = new Set([
   "wrong OS or kind",
   "wrong model",
+  "wrong browser",
+  "wrong device",
   "missing capability",
   "private device required",
   "app needs not declared",
@@ -452,21 +475,33 @@ export function planOffers(
   const now = Date.now();
   const work = workingTime(options).seconds;
   const offers: Offer[] = [];
-  const history = new Map<Offer, Starts>();
   for (const provider of providers.values()) {
     // Other tenants must not learn which private routes or models are configured.
     if (provider.id === "private" && !provider.privateOwner) continue;
     if (provider.privateOwner !== undefined && provider.privateOwner !== owner)
       continue;
+    if (
+      provider.allows &&
+      !(options.actor !== undefined && provider.allows(options.actor))
+    )
+      continue;
     // Closed offers never read the shared budget, so a broken budget cannot
     // stop a booking on the person's own account.
-    const closed = options.personalOnly !== undefined && !provider.personal;
+    const closed =
+      options.personalOnly !== undefined &&
+      !provider.personal &&
+      !provider.free;
     const remaining = closed ? undefined : provider.budgetRemainingCents?.();
     for (const target of provider.targets) {
       let reason: string | null = null;
       const unfit = mismatch(requested, target);
       if (closed) reason = options.personalOnly!;
-      else if (unfit === "wrong OS or kind" || unfit === "wrong model")
+      else if (
+        unfit === "wrong OS or kind" ||
+        unfit === "wrong browser" ||
+        unfit === "wrong device" ||
+        unfit === "wrong model"
+      )
         reason = unfit;
       else if (options.exclude?.includes(provider.id))
         reason = "refused this booking";
@@ -585,6 +620,7 @@ export function planOffers(
         expectedCents: reused ? 0 : price.expectedCents,
         quoteId,
         ...(provider.personal ? { personal: true as const } : {}),
+        ...(provider.free ? { free: true as const } : {}),
         ...(reused
           ? { reuseLease: reuse.lease, startupMs: 0 }
           : price.startupMs !== undefined
@@ -598,9 +634,11 @@ export function planOffers(
           reason ??
           (reused
             ? "Reuse the existing device with no additional reservation."
-            : `Estimated ${estimatedCents}¢ for ${minutes} min, reserving ${reservationCents}¢. ${strategyDetail[strategy ?? "cheapest"]}${availability === undefined ? " Live capacity has not been checked." : " Capacity is available."}${past.unreliable ? unreliableNote : ""}`),
+            : provider.free
+              ? "Free. Nothing is charged."
+              : `Estimated ${estimatedCents}¢ for ${minutes} min, reserving ${reservationCents}¢. ${strategyDetail[strategy ?? "cheapest"]}${availability === undefined ? " Live capacity has not been checked." : " Capacity is available."}${past.unreliable ? unreliableNote : ""}`),
       };
-      history.set(offer, past);
+      startsOf.set(offer, past);
       offers.push(offer);
     }
   }
@@ -613,23 +651,36 @@ export function planOffers(
       (offer.expectedCents ?? Infinity) < cheapest
     )
       offer.explanation = `${offer.reason}. ${needsHint}`;
-  return offers.sort((a, b) => {
-    if (Boolean(a.reason) !== Boolean(b.reason)) return a.reason ? 1 : -1;
-    if (Boolean(a.reuseLease) !== Boolean(b.reuseLease))
-      return a.reuseLease ? -1 : 1;
-    const aRank = rank(a, strategy, history.get(a)!);
-    const bRank = rank(b, strategy, history.get(b)!);
-    for (const [index, value] of aRank.entries()) {
-      if (value !== bRank[index]) return value < bRank[index] ? -1 : 1;
-    }
-    return (
-      compare(a.provider, b.provider) ||
-      compare(
-        JSON.stringify(targetIdentity(a.target)),
-        JSON.stringify(targetIdentity(b.target)),
-      )
-    );
-  });
+  return offers.sort((a, b) => compareOffers(a, b, strategy));
+}
+
+const startsOf = new WeakMap<Offer, Starts>();
+
+// The one ranking. device_start uses it too, across different kinds of device.
+export function compareOffers(
+  a: Offer,
+  b: Offer,
+  strategy?: RoutingOptions["strategy"],
+): number {
+  if (Boolean(a.reason) !== Boolean(b.reason)) return a.reason ? 1 : -1;
+  if (Boolean(a.reuseLease) !== Boolean(b.reuseLease))
+    return a.reuseLease ? -1 : 1;
+  // A free device comes before a paid one, however often either one starts.
+  if (Boolean(a.free) !== Boolean(b.free)) return a.free ? -1 : 1;
+  const aRank = rank(a, strategy, startsOf.get(a) ?? starts());
+  const bRank = rank(b, strategy, startsOf.get(b) ?? starts());
+  for (const [index, value] of aRank.entries()) {
+    if (value !== bRank[index]) return value < bRank[index] ? -1 : 1;
+  }
+  return (
+    compare(a.provider, b.provider) ||
+    // Chromium first.
+    browserRank(a.target) - browserRank(b.target) ||
+    compare(
+      JSON.stringify(targetIdentity(a.target)),
+      JSON.stringify(targetIdentity(b.target)),
+    )
+  );
 }
 
 export function selectOffer(
@@ -656,7 +707,9 @@ export function selectOffer(
     // (a changed quote, say) is reported by the generic codes below.
     !offers.some(
       (offer) =>
-        offer.personal && offer.reason && !notTheTarget.has(offer.reason),
+        (offer.personal || offer.free) &&
+        offer.reason &&
+        !notTheTarget.has(offer.reason),
     )
   )
     throw new Fault(personalReasons[closedBy]);
@@ -703,6 +756,7 @@ export function masked(offer: Offer): Offer {
 }
 
 const names: Record<string, string> = {
+  "shiply-linux": "Shiply Linux",
   instabox: "InstaBox",
   limrun: "Limrun",
   "agent-computer": "Agent Computer",

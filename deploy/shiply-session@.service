@@ -1,0 +1,15 @@
+[Unit]
+Description=Isolated Shiply leased browser
+
+[Service]
+User=ubuntu
+SupplementaryGroups=docker
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeMaxSec=1120
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ExecStart=/usr/bin/docker run --rm --pull=never -i --init --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=10001:10001 --pids-limit=384 --memory=1200m --memory-swap=1200m --cpus=1.5 --tmpfs=/tmp:rw,nosuid,nodev,size=512m --shm-size=256m --log-driver=none --entrypoint=timeout shiply-qa:beta -k 5 1100 node --import tsx scripts/session-worker.ts

@@ -364,7 +364,7 @@ export function devices(body, { ask, esc, toast, task }) {
     picture(pictureOf(d), "live", screen?.canvas);
     find("[data-title]").replaceChildren();
     money(
-      facts ? facts.expected + " expected" : "",
+      facts ? facts.expected + " expected" : d.own ? "Free" : "",
       facts ? facts.most + " reserved" : "",
     );
     note.replaceChildren();
@@ -446,7 +446,9 @@ export function devices(body, { ask, esc, toast, task }) {
         timeLeft(d.until) + " left";
       row.querySelector("[data-cost]").textContent = d.decision
         ? `${costFacts(d.decision).expected}, ${costFacts(d.decision).most.replace(/^U/, "u")}${d.paused ? ", agent paused" : ""}`
-        : "";
+        : d.own
+          ? "Free"
+          : "";
       const open = row.querySelector("[data-open]"),
         end = row.querySelector("[data-stop]");
       open.setAttribute("aria-label", "Open " + d.name);

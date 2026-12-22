@@ -7,6 +7,9 @@ export const phones = { android: "Android phone", ios: "iPhone simulator" };
 const cloudMac = (d) => d.os === "macos" && d.kind !== "sandbox";
 
 export function deviceName(d) {
+  // The server names free devices. A Linux browser is never called a phone.
+  if (d.own === true) return d.name;
+  if (d.os === "android" && d.kind === "container") return "Android container";
   if (cloudMac(d)) return "Cloud Mac";
   return (
     phones[d.os] ??

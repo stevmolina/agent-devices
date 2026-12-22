@@ -1,4 +1,4 @@
-import { connectionRequest } from "./sync.js";
+import { connectionRequest, policyRequest } from "./sync.js";
 
 // Each step was run against Namespace with exactly these grants.
 const tokenCommand = String.raw`nsc token create --name shiply --expires_in 7d \
@@ -51,11 +51,77 @@ function badgeFor(status) {
   return ["Connected since " + since, true];
 }
 
+const usd = (cents) => "$" + (cents / 100).toFixed(2);
+
+// Paid devices only. Free devices never count here.
+function spending(body, toast) {
+  const root = document.createElement("div");
+  root.className = "panel stack formgrid";
+  root.textContent = "Loading…";
+  body.append(root);
+  let closed = false;
+  const failed = "Could not reach Shiply. Try again.";
+  function render(p) {
+    root.innerHTML = `<div class="row"><h2>Spending</h2>${p.stopped ? '<span class="badge">New bookings stopped</span>' : ""}</div>
+    <p>Paid devices need your approval. With a limit above $0, bookings inside it need no approval. Free devices cost nothing.</p>
+    <p>Spent today ${usd(p.spentTodayCents)}. Spent this month ${usd(p.spentMonthCents)}.</p>
+    <form class="stack" id="limitForm">
+      <label>Daily limit (USD)<input type="number" id="dailyLimit" min="0" max="10000" step="0.01" required></label>
+      <label>Monthly limit (USD)<input type="number" id="monthlyLimit" min="0" max="10000" step="0.01" required></label>
+      <div><button class="primary">Save limits</button></div>
+    </form>
+    ${p.admin ? `<div><button type="button" class="outline danger" id="stopButton">${p.stopped ? "Allow new bookings" : "Stop all new bookings"}</button></div>` : ""}`;
+    const find = (id) => root.querySelector("#" + id);
+    find("dailyLimit").value = (p.dailyLimitCents / 100).toFixed(2);
+    find("monthlyLimit").value = (p.monthlyLimitCents / 100).toFixed(2);
+    const send = async (change, done) => {
+      try {
+        const next = await policyRequest(change);
+        if (closed) return;
+        render(next);
+        toast(done);
+      } catch {
+        toast(failed);
+      }
+    };
+    find("limitForm").onsubmit = (e) => {
+      e.preventDefault();
+      send(
+        {
+          dailyLimitCents: Math.round(Number(find("dailyLimit").value) * 100),
+          monthlyLimitCents: Math.round(
+            Number(find("monthlyLimit").value) * 100,
+          ),
+        },
+        "Limits saved",
+      );
+    };
+    if (p.admin)
+      find("stopButton").onclick = () =>
+        send(
+          { stopped: !p.stopped },
+          p.stopped ? "New bookings allowed" : "New bookings stopped",
+        );
+  }
+  policyRequest().then(
+    (p) => {
+      if (!closed) render(p);
+    },
+    () => {
+      if (!closed) root.textContent = "Spending is not available here.";
+    },
+  );
+  return () => {
+    closed = true;
+  };
+}
+
 export function connections(body, ask, toast) {
   const root = document.createElement("div");
   root.className = "panel stack connection";
   root.textContent = "Loading…";
   body.append(root);
+  const stopSpending = spending(body, toast);
   let closed = false;
 
   function render(status) {
@@ -146,5 +212,6 @@ export function connections(body, ask, toast) {
   );
   return () => {
     closed = true;
+    stopSpending();
   };
 }

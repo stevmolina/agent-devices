@@ -28,15 +28,15 @@ pnpm devices view "$DEVICES_VIEW_LINKS"
 
 Open the private loopback URL printed in the terminal. Treat it as a temporary key. WorkOS authentication stays in the CLI. Close the viewer with Ctrl+C. The existing lease owner remains responsible for release. Screen polling uses device actions and can contend with another action on that task. The authorized account must have device_act access.
 
-| Frame | Required session |
-| --- | --- |
-| mac | macOS VM with a display |
-| thinkpad | Linux VM with screen access |
-| dell | Windows VM if provisioned by a compatible adapter |
-| iphone, se | iOS iPhone simulator |
-| ipad | iOS iPad simulator |
-| galaxy, pixel | Android phone emulator |
-| tab | Android tablet emulator |
+| Frame         | Required session                                  |
+| ------------- | ------------------------------------------------- |
+| mac           | macOS VM with a display                           |
+| thinkpad      | Linux VM with screen access                       |
+| dell          | Windows VM if provisioned by a compatible adapter |
+| iphone, se    | iOS iPhone simulator                              |
+| ipad          | iOS iPad simulator                                |
+| galaxy, pixel | Android phone emulator                            |
+| tab           | Android tablet emulator                           |
 
 Frames are visual labels. The backend reports a device family, without guaranteeing a particular retail model. Each visible screen requests a fresh PNG or JPEG three seconds after the last response. The viewer checks the latest lease, expiry, OS, model, kind and capabilities. A changed lease requires a new link. A missing or invalid frame never displays the sample store. Local fixture frames are text and will be rejected.
 
