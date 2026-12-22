@@ -185,8 +185,10 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await click("Android phone");
   const confirm = page.getByRole("button", { name: /^Start/ });
   await confirm.waitFor();
-  assert.equal(stats.acquired, 0);
   await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
+  assert.equal(stats.acquired, 0);
+  await click("Confirm and start");
 
   const watching = page.locator("canvas[width]").first();
   await watching.waitFor();
@@ -234,13 +236,32 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   const canvases = page.locator("canvas[width]");
   await click("iPhone simulator");
   await confirm.waitFor();
-  assert.equal(stats.acquired, 0);
   await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
+  assert.equal(stats.acquired, 0);
+  await click("Confirm and start");
   await canvases.first().waitFor();
   assert.equal(stats.acquired, 1);
 
+  // The first answer is lost. Trying again must send the same key.
+  const keys: string[] = [];
+  await page.route("**/studio-api/live*", async (route) => {
+    const body = route.request().postDataJSON?.();
+    if (body?.op !== "launch") return route.continue();
+    keys.push(body.key);
+    if (keys.length > 1) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
   await click("Another device");
   await confirm.click();
+  await click("Confirm and start");
+  await page.locator("#sheet .error:not([hidden])").waitFor();
+  await click("Confirm and start");
+  await page.locator("#sheet").waitFor({ state: "hidden" });
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert.equal(stats.acquired, 2);
   await canvases.nth(1).waitFor();
   await page.reload();
   await canvases.nth(1).waitFor();
@@ -253,6 +274,11 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await page.waitForFunction(
     () => document.querySelectorAll("canvas[width]").length === 0,
   );
+  // Start now sits where Stop was. Pressing it again must not book.
+  await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
+  assert.equal(stats.acquired, 2);
+  await page.keyboard.press("Escape");
   await page.goto("/studio-api/ui/dashboard#history");
   await page.locator(".saved canvas").nth(1).waitFor();
   // The saved sample screens live with the tests and fit a phone.

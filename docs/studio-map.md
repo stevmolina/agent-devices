@@ -20,7 +20,7 @@ What a person comes to do, and where it lives. Four places, every old page still
 
 ## Always visible
 
-- Before a start: expected cost, the most that can be reserved, 5 minutes, one confirm button.
+- Before a start: expected cost, the most that can be reserved, 5 minutes and Start. Start opens a confirmation with the same cost. Only that second press books.
 - While running: time left, cost, Stop.
 
 ## Words

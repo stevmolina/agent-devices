@@ -140,6 +140,10 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
         !!canvas.captureStream,
       capturing: false,
       onchange: undefined,
+      // True while this tab holds control, even if a frame fails.
+      get mine() {
+        return mine;
+      },
       request: () => inFlight,
       toggleControl: () =>
         perform(async () => {

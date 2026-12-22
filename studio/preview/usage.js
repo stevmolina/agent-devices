@@ -75,7 +75,7 @@ export function drawUsage(body, { cloud, previews, reports, esc, toast }) {
       );
       const cents = known.reduce((n, d) => n + d.decision.expectedCents, 0);
       say(
-        count(state.tasks.length, "device") + " started",
+        count(state.tasks.length, "task") + " so far",
         !running.length
           ? "Nothing running now"
           : known.length

@@ -271,7 +271,9 @@ export function devices(body, { ask, esc, toast, task }) {
         f.most + " reserved",
       );
       explain(f);
-      const start = button("Start", "Start " + name, () => launch(quote, mine));
+      const start = button("Start", "Start " + name, () =>
+        confirmStart(quote, mine),
+      );
       start.disabled = false;
     } catch (e) {
       if (mine !== asked) return;
@@ -293,24 +295,48 @@ export function devices(body, { ask, esc, toast, task }) {
       others: offers.map(otherFacts),
     });
   }
-  async function launch(quote, mine) {
-    const b = action.firstChild;
-    b.disabled = true;
-    b.textContent = "Starting…";
-    b.setAttribute("aria-label", "Starting " + kinds[os].name);
-    device.dataset.mode = "dark";
-    caption("Starting…");
-    try {
-      const next = await flow.launch(quote);
-      if (mine !== asked) return;
-      if (flow.state.devices.some((d) => d.lease === next)) show(next);
-      else choose(os);
-      find("[data-name]").focus({ preventScroll: true });
-    } catch (e) {
-      // The price may have moved. Ask again before anything is booked.
-      toast(e.message);
-      if (mine === asked) choose(os);
-    }
+  // The only place that books. Start opens it. Nothing is paid until this
+  // second, separate press, so a late tap on Stop can never buy a device.
+  function confirmStart(quote, mine) {
+    const f = costFacts(quote.decision, quote.maxCents);
+    const sheet = document.getElementById("sheet");
+    let busy = false,
+      failed = false,
+      started = false;
+    ask(
+      `Start ${kinds[os].name}?`,
+      `<p class="cost"><b>${esc(f.expected ? f.expected + " expected" : f.most + " reserved")}</b>${f.expected ? `<br>${esc(f.most)} reserved` : ""}</p><p>5 minutes. Stop it when you finish.</p>`,
+      "Confirm and start",
+      async () => {
+        busy = true;
+        try {
+          // A retry sends the same key, so the server books at most once.
+          const next = await flow.launch(quote);
+          started = true;
+          if (mine !== asked) return;
+          if (flow.state.devices.some((d) => d.lease === next)) show(next);
+          else choose(os);
+        } catch (e) {
+          failed = true;
+          if (!sheet.open) {
+            toast(e.message);
+            if (mine === asked) choose(os);
+          }
+          throw e;
+        } finally {
+          busy = false;
+        }
+      },
+    );
+    sheet.addEventListener(
+      "close",
+      () => {
+        if (started) find("[data-name]").focus({ preventScroll: true });
+        // The price may have moved. Ask again before anything is booked.
+        else if (failed && !busy && mine === asked) choose(os);
+      },
+      { once: true },
+    );
   }
   function choose(next) {
     os = next;
@@ -382,15 +408,15 @@ export function devices(body, { ask, esc, toast, task }) {
     reason.onclick = () => why(facts);
     function update() {
       if (current?.lease !== d.lease) return;
-      const mine = screen?.status === "controlling";
+      const mine = !!screen?.mine;
       let [dark, grey] = screen
         ? words[screen.status]
         : d.ready
           ? ["Running", "This device has no screen."]
-          : ({ acquiring: ["Starting", "One moment."] }[d.state] ?? [
-              "Not ready",
-              "Status: " + d.state + ".",
-            ]);
+          : ({
+              ready: ["Running", "Its screen is not shown here."],
+              acquiring: ["Starting", "One moment."],
+            }[d.state] ?? ["Not ready", "Status: " + d.state + "."]);
       if (current.paused && !mine && screen?.status === "watching")
         grey = "Your agent is paused.";
       const status = find("[data-status]"),
@@ -444,11 +470,16 @@ export function devices(body, { ask, esc, toast, task }) {
       row.querySelector("[data-until]").dataset.until = d.until;
       row.querySelector("[data-until]").textContent =
         timeLeft(d.until) + " left";
-      row.querySelector("[data-cost]").textContent = d.decision
-        ? `${costFacts(d.decision).expected}, ${costFacts(d.decision).most.replace(/^U/, "u")}${d.paused ? ", agent paused" : ""}`
-        : d.own
-          ? "Free"
-          : "";
+      row.querySelector("[data-cost]").textContent = [
+        d.decision
+          ? `${costFacts(d.decision).expected}, ${costFacts(d.decision).most.replace(/^U/, "u")}`
+          : d.own
+            ? "Free"
+            : "",
+        d.paused ? "agent paused" : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
       const open = row.querySelector("[data-open]"),
         end = row.querySelector("[data-stop]");
       open.setAttribute("aria-label", "Open " + d.name);
@@ -578,13 +609,7 @@ export function devices(body, { ask, esc, toast, task }) {
       if (!lease && (recovered || root.dataset.view === undefined))
         return choose(os);
       if (!lease && root.dataset.view === "shop" && !state.canStart) asked++;
-      const starting = root.dataset.view === "shop" && device.dataset.mode;
       draw();
-      // A poll must not wake the picture while a start is in flight.
-      if (starting === "dark" && root.dataset.view === "shop") {
-        device.dataset.mode = "dark";
-        caption("Starting…");
-      }
     },
   });
   const clock = setInterval(() => {
