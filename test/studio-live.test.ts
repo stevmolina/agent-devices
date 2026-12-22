@@ -2,6 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { fixture } from "./studio-fixture.js";
+import { studioDevice } from "../src/studio-live.js";
+import {
+  appNeeds,
+  chosenLine,
+  confirmHtml,
+  money,
+  savingText,
+} from "../studio/preview/routing-choice.js";
 import { chromium } from "playwright";
 
 test("Studio device bridge validates booking intent, identity, lease, expiration, retry and cleanup", async (t) => {
@@ -48,7 +56,14 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
   stats.disabled = false;
   const quote = await (await alice({ op: "quote" })).json();
   assert.equal(quote.maxCents, 0);
-  const launch = { ...quote, op: "launch", key: randomUUID(), confirmed: true };
+  const { quoteId, maxCents } = quote;
+  const launch = {
+    quoteId,
+    maxCents,
+    op: "launch",
+    key: randomUUID(),
+    confirmed: true,
+  };
   assert.equal((await alice({ ...launch, confirmed: false })).status, 400);
   assert.equal((await alice({ ...launch, maxCents: 50 })).status, 409);
   assert.equal((await bob(launch)).status, 403);
@@ -167,31 +182,33 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await page.goto("/dashboard#live");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
-  await page.locator(".cloudLaunch summary").click();
-  await click("Launch Android emulator");
-  await page.getByText("Launch Android emulator?").waitFor();
-  assert.equal(stats.acquired, 0);
-  await click("Confirm launch");
-
-  await page.getByText("Periodic snapshots · Watch only").waitFor();
+  // With booking off the page still shows the devices, but no way to start.
+  const confirm = page.getByRole("button", { name: /^Start/ });
+  stats.disabled = true;
   await page.reload();
-  await page.getByText("Periodic snapshots · Watch only").waitFor();
+  await page.getByText("You can't start devices right now").waitFor();
+  assert(await confirm.isDisabled());
+  stats.disabled = false;
+  await page.reload();
+  await click("Android phone");
+  await confirm.waitFor();
+  await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
+  assert.equal(stats.acquired, 0);
+  await click("Confirm and start");
+
+  const watching = page.locator("canvas[width]").first();
+  await watching.waitFor();
+  await page.reload();
+  await watching.waitFor();
   await click("Record");
   await page.getByText("Save recording").waitFor();
-  await click("Stop and release");
+  await click("Stop");
+  // Leaving earlier would cut off the recording that is saved first.
+  await page.locator("#toast", { hasText: "Device stopped" }).waitFor();
+  await page.goto("/dashboard#history");
   await page.locator(".saved canvas").first().waitFor();
-  await page.route("**/studio-api/live", async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    await route.fulfill({ response, json: { ...json, frames: [] } });
-  });
-  await page.reload();
-  await page.locator(".humboldt img").first().waitFor();
-  assert.equal(await page.locator(".studioSessions video").count(), 0);
-  assert.equal(await page.getByText("My devices · 0").count(), 0);
-  assert.equal(await page.locator(".humboldt img").count(), 3);
-  assert.equal(await page.locator(".phonePicker").isVisible(), false);
-  await click("Replay");
+  await page.getByRole("button", { name: /^Play/ }).first().click();
   await page.waitForFunction(
     () =>
       document.querySelector<HTMLVideoElement>("#sheet video")!.readyState >= 2,
@@ -222,7 +239,58 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await page.goto("/studio-api/ui/dashboard#live");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
+  const confirm = page.getByRole("button", { name: /^Start/ });
+  const canvases = page.locator("canvas[width]");
+  await click("iPhone simulator");
+  await confirm.waitFor();
+  await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
+  assert.equal(stats.acquired, 0);
+  await click("Confirm and start");
+  await canvases.first().waitFor();
+  assert.equal(stats.acquired, 1);
+
+  // The first answer is lost. Trying again must send the same key.
+  const keys: string[] = [];
+  await page.route("**/studio-api/live*", async (route) => {
+    const body = route.request().postDataJSON?.();
+    if (body?.op !== "launch") return route.continue();
+    keys.push(body.key);
+    if (keys.length > 1) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  await click("Another device");
+  await confirm.click();
+  await click("Confirm and start");
+  await page.locator("#sheet .error:not([hidden])").waitFor();
+  await click("Confirm and start");
+  await page.locator("#sheet").waitFor({ state: "hidden" });
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert.equal(stats.acquired, 2);
+  await canvases.nth(1).waitFor();
+  await page.reload();
+  await canvases.nth(1).waitFor();
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await stop.first().click();
+  await page.waitForFunction(
+    () => document.querySelectorAll("canvas[width]").length === 1,
+  );
+  await stop.first().click();
+  await page.waitForFunction(
+    () => document.querySelectorAll("canvas[width]").length === 0,
+  );
+  // Start now sits where Stop was. Pressing it again must not book.
+  await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
+  assert.equal(stats.acquired, 2);
+  await page.keyboard.press("Escape");
+  await page.goto("/studio-api/ui/dashboard#history");
+  await page.locator(".saved canvas").nth(1).waitFor();
+  // The saved sample screens live with the tests and fit a phone.
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/studio-api/ui/dashboard#linux");
   await page.waitForFunction(() => {
     const images = Array.from(
       document.querySelectorAll<HTMLImageElement>(".humboldt img"),
@@ -237,33 +305,170 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   });
   await click("Enlarge Android screenshot");
   await page.locator("#sheet .humboldtZoom").waitFor();
-  await page.locator("#dismiss").click();
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.locator(".cloudLaunch summary").click();
-  await click("Launch iPhone simulator");
-  await page.getByText("Launch iPhone simulator?").waitFor();
-  assert.equal(stats.acquired, 0);
-  await click("Confirm launch");
-
-  await page.getByText("Periodic snapshots · Watch only").waitFor();
-  await page.locator(".cloudLaunch summary").click();
-  await click("Launch Android emulator");
-  await click("Confirm launch");
-  await page.getByText("My devices · 2").waitFor();
-  await page.reload();
-  await page.locator(".deviceView canvas").nth(1).waitFor();
-  await page.getByRole("button", { name: "Stop and release" }).first().click();
-  await page.getByText("My devices · 1").waitFor();
-
-  await page
-    .getByText("iPhone Studio session", { exact: false })
-    .first()
-    .waitFor();
-  await click("Stop and release");
-  await page.locator(".saved canvas").first().waitFor();
-  await page.reload();
-  await page.locator(".saved canvas").nth(1).waitFor();
-  assert.equal(await page.locator(".humboldt img").count(), 3);
   assert.equal(stats.acquired, 2);
   assert.equal(stats.released, 2);
+});
+
+// A signed-in Studio caller for the fixture's sample users.
+async function signIn(base: string, code: string) {
+  const begin = await fetch(base + "/studio-api/login", { redirect: "manual" });
+  const state = new URL(begin.headers.get("location")!).searchParams.get(
+    "state",
+  );
+  const end = await fetch(
+    base + "/studio-api/callback?code=" + code + "&state=" + state,
+    {
+      redirect: "manual",
+      headers: { cookie: begin.headers.get("set-cookie")!.split(";")[0] },
+    },
+  );
+  const cookie = end.headers.getSetCookie().at(-1)!.split(";")[0];
+  const workspace = await fetch(base + "/studio-api/workspace", {
+    headers: { cookie },
+  });
+  const { binding } = await workspace.json();
+  return (action?: unknown) =>
+    fetch(base + "/studio-api/live", {
+      method: action ? "POST" : "GET",
+      headers: {
+        cookie,
+        Origin: base,
+        "Content-Type": "application/json",
+        "X-Studio": binding,
+      },
+      body: JSON.stringify(action),
+    });
+}
+const examples = () => fixture(0, [], undefined, undefined, undefined, true);
+const x86 = { nativeAbis: ["x86_64"], playServices: false };
+
+test("Studio compares providers without booking anything", async (t) => {
+  const { base, stats, close, ops } = await examples();
+  t.after(close);
+  const calls = t.mock.method(ops, "call");
+  const alice = await signIn(base, "alice"),
+    bob = await signIn(base, "bob");
+  const reply = await alice({ op: "plan", os: "android", android: x86 });
+  assert.equal(reply.status, 200);
+  const { decision, offers } = await reply.json();
+  assert.equal(decision.provider, "instabox");
+  assert.deepEqual(Object.keys(offers[0]).sort(), [
+    "expectedCents",
+    "kind",
+    "provider",
+    "reason",
+    "reservationCents",
+  ]);
+  const unsure = await (await alice({ op: "plan", os: "android" })).json();
+  assert.equal(unsure.decision.provider, "limrun");
+  const linux = await (await alice({ op: "plan", os: "linux" })).json();
+  assert.ok(linux.offers.some((o: any) => o.provider === "agent-computer"));
+  // Nothing selectable is an answer, not an error.
+  const none = await alice({
+    op: "plan",
+    os: "ios",
+    minutes: 15,
+  });
+  assert.equal(none.status, 200);
+  assert.equal(
+    (await alice({ op: "plan", os: "android", minutes: 16 })).status,
+    400,
+  );
+  assert.equal(
+    (await alice({ op: "plan", os: "ios", android: x86 })).status,
+    400,
+  );
+  assert.equal(
+    (await alice({ op: "quote", os: "ios", android: x86 })).status,
+    400,
+  );
+  const before = calls.mock.callCount();
+  assert.equal((await bob({ op: "plan", os: "android" })).status, 403);
+  stats.disabled = true;
+  assert.equal((await alice({ op: "plan", os: "android" })).status, 403);
+  stats.disabled = false;
+  assert.equal(calls.mock.callCount(), before);
+  assert.ok(
+    calls.mock.calls.every((c) =>
+      (c.arguments as unknown[]).includes("device_plan"),
+    ),
+  );
+  assert.equal(stats.acquired, 0);
+  assert.deepEqual((await (await alice()).json()).tasks, []);
+});
+
+test("Studio books the choice it quoted and lists why", async (t) => {
+  const { base, stats, close, ops } = await examples();
+  t.after(close);
+  const calls = t.mock.method(ops, "call");
+  const alice = await signIn(base, "alice");
+  const { quoteId, maxCents, decision } = await (
+    await alice({ op: "quote", android: x86 })
+  ).json();
+  assert.equal(decision.provider, "instabox");
+  assert.ok(decision.summary);
+  const launched = await alice({
+    op: "launch",
+    android: x86,
+    quoteId,
+    maxCents,
+    confirmed: true,
+    key: randomUUID(),
+  });
+  assert.equal(launched.status, 200);
+  const { task, lease } = await launched.json();
+  const sent = calls.mock.calls
+    .map((c) => JSON.stringify(c.arguments))
+    .filter((c) => /device_(plan|acquire)/.test(c));
+  assert.ok(sent.some((c) => c.includes("device_acquire")));
+  assert.ok(sent.every((c) => c.includes('"nativeAbis":["x86_64"]')));
+  const [row] = (await (await alice()).json()).tasks[0].leases;
+  assert.equal(row.decision.provider, "instabox");
+  assert.equal(row.kind, "container");
+  assert.equal(row.watchable, true);
+  assert.equal((await alice({ task, lease, op: "screen" })).status, 200);
+  assert.equal((await alice({ task, lease, op: "stop" })).status, 200);
+  assert.equal(stats.released, 1);
+});
+
+test("An Android container counts as a phone", () => {
+  assert.ok(studioDevice({ os: "android", kind: "container" }));
+  assert.ok(!studioDevice({ os: "ios", kind: "container" }));
+});
+
+test("Provider costs and savings are worded without false zeros", () => {
+  assert.equal(money(0), "Free");
+  assert.equal(money(0.3), "$0.003");
+  assert.equal(money(0.004), "$0.00004");
+  assert.equal(money(6), "$0.060");
+  assert.equal(money(30), "$0.30");
+  assert.equal(money(125), "$1.25");
+  assert.equal(money(null), "Unknown");
+  assert.equal(
+    savingText({ cents: 30, versus: "limrun" }),
+    "saves $0.30 vs Limrun",
+  );
+  assert.equal(
+    savingText({ cents: -12, versus: "namespace" }),
+    "costs $0.12 more than Namespace",
+  );
+  assert.equal(savingText({ cents: 0, versus: "other" }), "same cost as other");
+  assert.equal(savingText(null), "");
+  assert.equal(
+    chosenLine({
+      provider: "instabox",
+      expectedCents: 0.3,
+      savings: { cents: 30, versus: "limrun" },
+    }),
+    "Chosen: InstaBox · about $0.003 expected · saves $0.30 vs Limrun",
+  );
+  assert.match(
+    confirmHtml(null, 0, 5, (v: string) => v),
+    /nothing reserved/,
+  );
+  assert.equal(appNeeds("unsure", true), undefined);
+  assert.deepEqual(appNeeds("arm", true), {
+    nativeAbis: ["arm64-v8a"],
+    playServices: true,
+  });
 });

@@ -36,7 +36,7 @@ const MAX_NOTE = 1024;
 // One ranged read is a chain of 64 KiB round trips, so run several at once.
 const CHUNK = 1024 * 1024;
 const PARALLEL = 8;
-const capabilities: Capability[] = [
+export const namespaceCapabilities: readonly Capability[] = [
   "exec",
   "files",
   "screen",
@@ -854,13 +854,15 @@ export function namespace(
     personal: true,
     maxMinutes: OWN_MAC_MINUTES,
     accountTag: tag,
-    targets: [{ os: "macos", kind: "vm", capabilities }],
+    targets: [
+      { os: "macos", kind: "vm", capabilities: [...namespaceCapabilities] },
+    ],
 
     async acquire({ target, key: allocation, minutes, dispatch }) {
       requireThat(
         target.os === "macos" &&
           target.kind === "vm" &&
-          target.capabilities.every((c) => capabilities.includes(c)),
+          target.capabilities.every((c) => namespaceCapabilities.includes(c)),
         "UNSUPPORTED_TARGET",
       );
       requireThat(

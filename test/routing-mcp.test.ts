@@ -92,6 +92,21 @@ test("planning and booking through Streamable HTTP MCP", async (t) => {
   assert.equal(choice.provider, "Value");
   assert.equal(choice.estimatedCents, 7);
   assert.equal(creates, 0);
+  assert.equal(typeof plan.summary, "string");
+  assert.match(
+    plan.summary as string,
+    /^Preflight: Value \(linux vm\) for 3 minutes/,
+  );
+  assert.match(
+    plan.summary as string,
+    /estimated \$0\.070 total, \$0\.070 reservation if booked/,
+  );
+  assert.match(
+    plan.summary as string,
+    /cheapest that fits|only provider|ranked|best balance/,
+  );
+  assert.ok(plan.decision, "structured decision is preserved");
+  assert.ok(plan.selected && plan.offers, "structured fields are preserved");
   await show(
     "Agent Devices   /   MCP on localhost",
     "Simulated providers and USD prices   |   Linux VM   |   Files   |   3 min",
@@ -114,6 +129,12 @@ test("planning and booking through Streamable HTTP MCP", async (t) => {
   );
   const limited = await call("device_plan", { ...request, maxCents: 5 });
   assert.equal(limited.selected, null);
+  assert.equal(limited.decision, null);
+  assert.match(limited.summary as string, /^No device matches for 3 minutes\./);
+  assert.match(
+    limited.summary as string,
+    /reservation exceeds your cost limit/,
+  );
   assert.equal(creates, 0);
   await show(
     "Budget $0.05   " +

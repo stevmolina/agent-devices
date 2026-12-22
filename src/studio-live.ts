@@ -3,16 +3,26 @@ import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { closed, type Store } from "./store.js";
-import { requireThat } from "./provider.js";
+import { androidNeeds, requireThat } from "./provider.js";
+import { deviceName, safeGoal, where } from "./sessions.js";
 import type { Command } from "./schema.js";
+import type { Offer } from "./routing.js";
 
 const pair = { task: z.uuid(), lease: z.uuid() };
 const os = z.enum(["android", "ios"]).default("android");
+const android = androidNeeds.optional();
 const request = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("quote"), os }),
+  z.strictObject({
+    op: z.literal("plan"),
+    os: z.enum(["android", "ios", "linux"]),
+    minutes: z.int().min(1).max(15).default(5),
+    android,
+  }),
+  z.strictObject({ op: z.literal("quote"), os, android }),
   z.strictObject({
     op: z.literal("launch"),
     os,
+    android,
     confirmed: z.literal(true),
     quoteId: z.string().regex(/^[a-f0-9]{64}$/),
     maxCents: z.int().nonnegative(),
@@ -44,6 +54,7 @@ const request = z.discriminatedUnion("op", [
 type Access = {
   subject: string;
   view?: (args: unknown) => Promise<any>;
+  ownView?: (args: unknown) => Promise<any>;
   book: boolean;
   execute: boolean;
   run: (name: Command, args: unknown) => Promise<any>;
@@ -52,14 +63,26 @@ const targets = {
   android: { os: "android", kind: "emulator", model: "phone" },
   ios: { os: "ios", kind: "simulator", model: "iphone" },
 };
+// What "plan" may price. Linux is compared here but never launched.
+const planTargets = {
+  android: { ...targets.android, capabilities: ["screen", "tap"] },
+  ios: { ...targets.ios, capabilities: ["screen", "tap"] },
+  linux: { os: "linux", kind: "vm", capabilities: ["files"] },
+};
 export function studioDevice(target: { os: string; kind: string }) {
   return (
+    (target.os === "android" && target.kind === "container") ||
     (target.kind === "vm" &&
       ["macos", "linux", "windows"].includes(target.os)) ||
     Object.values(targets).some(
       (t) => t.os === target.os && t.kind === target.kind,
     )
   );
+}
+// A free Linux browser or a device on their own computer. The person who
+// booked it may watch and control it.
+function ownDevice(l: Parameters<typeof where>[0]) {
+  return where(l) !== "cloud";
 }
 const MB = 1024 * 1024;
 export function studioLive(
@@ -99,14 +122,11 @@ export function studioLive(
     res.type(String(frame.kind)).end(frame.body);
   });
   router.get("/", (_req, res) => {
-    const { subject, book, execute } = res.locals.access as Access;
+    const { subject, book, execute, view, ownView } = res.locals
+      .access as Access;
     const tasks = store.owned(subject).map((t) => ({
       task: t.id,
-      goal: /(?:password|token|api[_ -]?key|secret|bearer|https?:\/\/|sk-|gh[pousr]_)/i.test(
-        t.goal,
-      )
-        ? "Private task"
-        : t.goal,
+      goal: safeGoal(t.goal),
       revision: t.revision,
       next: t.next,
       leases: t.leases
@@ -116,14 +136,23 @@ export function studioLive(
           os: l.target.os,
           kind: l.target.kind,
           paused: !!l.humanPaused,
+          name: deviceName(l),
+          own: ownDevice(l),
           watchable:
             !l.privateOwner &&
-            studioDevice(l.target) &&
+            (ownDevice(l) || studioDevice(l.target)) &&
             l.target.capabilities.includes("screen"),
           controllable:
             !l.privateOwner &&
-            !!res.locals.access.view &&
+            !!(ownDevice(l) ? ownView : view) &&
             l.target.capabilities.includes("tap"),
+          ...(l.decision ? { decision: l.decision } : {}),
+          ...(l.usedSeconds !== undefined
+            ? { usedSeconds: l.usedSeconds }
+            : {}),
+          ...(l.measuredCents !== undefined
+            ? { measuredCents: l.measuredCents }
+            : {}),
           state:
             l.until <= Date.now() && l.state === "ready" ? "Expired" : l.state,
           until: l.until,
@@ -137,7 +166,10 @@ export function studioLive(
       .prepare(
         "SELECT r.task,r.lease,r.id,c.created FROM replays r JOIN clips c ON c.scope=r.scope AND c.id=r.id WHERE r.scope=? ORDER BY c.created DESC",
       )
-      .all(res.locals.scope);
+      .all(res.locals.scope)
+      // The videos of free devices, the same ones an app plays.
+      .concat(store.replays(subject))
+      .sort((a, b) => Number(b.created) - Number(a.created));
     const active = new Set(
       tasks.flatMap((t) =>
         t.leases
@@ -169,19 +201,43 @@ export function studioLive(
     const { subject, book, execute, run } = res.locals.access as Access;
     const { token } = res.locals;
     if (!execute) return res.sendStatus(403);
-    if (a.op === "quote" || a.op === "launch") {
+    if (a.op === "plan" || a.op === "quote" || a.op === "launch") {
       if (!book) return res.sendStatus(403);
-      const target = {
-        ...targets[a.os],
-        capabilities: ["screen", "tap"],
-        minutes: 5,
-      };
-      const { selected } = await run("device_plan", target);
+      if (a.android && a.os !== "android") return res.sendStatus(400);
+      const needs = a.android ? { android: a.android } : {};
+      if (a.op === "plan") {
+        const { offers, decision } = await run("device_plan", {
+          ...planTargets[a.os],
+          ...needs,
+          minutes: a.minutes,
+        });
+        return res.json({
+          decision: decision ?? null,
+          offers: (offers as Offer[])
+            .filter(
+              (o) =>
+                o.reason !== "wrong OS or kind" && o.reason !== "wrong model",
+            )
+            .map((o) => ({
+              provider: o.provider,
+              kind: o.target.kind,
+              expectedCents: o.expectedCents,
+              reservationCents: o.reservationCents,
+              reason: o.reason,
+            })),
+        });
+      }
+      const target = { ...planTargets[a.os], ...needs, minutes: 5 };
+      const { selected, decision } = await run("device_plan", target);
       if (!selected || selected.reservationCents == null)
         return res.sendStatus(409);
       const { quoteId, reservationCents } = selected;
       if (a.op === "quote")
-        return res.json({ quoteId, maxCents: reservationCents });
+        return res.json({
+          quoteId,
+          maxCents: reservationCents,
+          decision: decision ?? null,
+        });
       if (a.quoteId !== quoteId || a.maxCents !== reservationCents)
         return res.sendStatus(409);
       const { task } = await run("task_create", {
@@ -203,7 +259,11 @@ export function studioLive(
     const current = store.get(subject, task).leases.at(-1);
     if (!current || current.id !== lease) return res.sendStatus(404);
     // A viewer may only drive the Mac on their own account.
-    if (res.locals.member.role === "viewer" && !current.personal)
+    if (
+      res.locals.member.role === "viewer" &&
+      !current.personal &&
+      !current.free
+    )
       return res.sendStatus(403);
     if (a.op === "stop") {
       const { state, releaseNote } = await run("device_release", {
@@ -212,10 +272,14 @@ export function studioLive(
       });
       return res.json({ state, releaseNote });
     }
-    if (!studioDevice(current.target) || current.privateOwner)
+    if (
+      !(ownDevice(current) || studioDevice(current.target)) ||
+      current.privateOwner
+    )
       return res.sendStatus(409);
     if ("tab" in a) {
-      const { view } = res.locals.access as Access;
+      const access = res.locals.access as Access;
+      const view = ownDevice(current) ? access.ownView : access.view;
       if (!view || !valid(token)) return res.sendStatus(403);
       for (const [id, g] of grants)
         if (g.until <= Date.now() || !valid(g.token)) grants.delete(id);

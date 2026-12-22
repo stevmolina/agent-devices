@@ -1,3 +1,4 @@
+import { namespaceCapabilities } from "./namespace.js";
 import { change } from "./qa/beta.js";
 import { guidance, permitted, privileged, type Caller } from "./access.js";
 import { digest, scopedSubject } from "./store.js";
@@ -7,19 +8,27 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { verifiedEmail } from "./auth.js";
 import { Fault, requireThat } from "./provider.js";
 import { guided } from "./guided.js";
-import { schemas, type Command } from "./schema.js";
+import { schemas, sessionCommands, type Command } from "./schema.js";
+import { approve, sessionCall, type StartContext } from "./sessions-start.js";
+import { decide, masked, preflightSummary } from "./routing.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 import type { Connections } from "./connections.js";
+import { Events } from "./events.js";
+import type { HostFleet } from "./hosts.js";
+import { Sessions } from "./sessions.js";
+import { sessionRoutes } from "./session-routes.js";
+import { requireScope, type Links } from "./links.js";
+import { linkRoutes } from "./link-routes.js";
 const descriptions: Record<Command, string> = {
   device_plan:
-    "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, exclusions and USD estimates. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
+    "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, decision (why that one), exclusions and USD estimates. For Android, android (nativeAbis, playServices) opens cheaper containers. expectedSeconds sharpens the expected cost. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
   task_run:
     "Plan and run 1–8 steps on a new task, then verify release. Use a unique key. Live runs require explicit allowCharges. Set maxCents to cap the reservation. Only completed means success.",
   task_create: "Create a task. Reuse the same key for a retry.",
   task_status: "Read revision, next step, leases and release receipts.",
   device_acquire:
-    "Reuse this task’s compatible lease or book the cheapest eligible device by default. New member bookings require an approved maxCents. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries.",
+    "Reuse this task’s compatible lease or book the cheapest eligible device by default. New member bookings require an approved maxCents. May incur charges. Use quoteId to reject changes, maxCents to cap the reservation and the same key for retries. Takes android needs and expectedSeconds. The receipt's decision says why this provider was used.",
   device_act:
     "Run one supported action. For build-ios, marker writes main.swift and studio writes Offset.swift and Seed.swift. Both take a word. On the verified studio simulator, poster-png reads the latest exported frame as base64. An iPhone or iPad simulator also takes elements, info, install-url, launch, open-url, type, press-key, scroll and record. Elements, info and record stop return base64. On Android check input for type on a focused field and record for start and stop on the same lease. Stop returns a base64 MP4 up to 64 MiB. Use test data only.",
   task_checkpoint:
@@ -29,6 +38,17 @@ const descriptions: Record<Command, string> = {
   device_release: "Destroy a borrowed worker. Only released confirms cleanup.",
   inbox_read: "Read the synthetic test inbox if the owner allowed it.",
   artifact_read: "Read one private source file or screen by task and revision.",
+  session_list:
+    "List your own device sessions, active first then newest, at most 50. Each has the device, state, time limit, cost, who has control, and its replay.",
+  session_get: "Read one of your own device sessions by task and lease.",
+  device_list:
+    "List the devices you can use, provider connections and your spending limits. Books nothing.",
+  device_route:
+    "Read a goal and say which devices it needs, the choice, the reason and the cost. Books nothing. A browser is never an iPhone or Android device.",
+  device_start:
+    "Create the task, pick the device and book it. Free devices need nothing. A paid device needs the person's approval or their own spending limit, and you cannot approve it: show approval_required to the person. The same key never books twice. Release with device_release.",
+  device_next:
+    "Report a stage of a device_start task. passed starts the next stage, app_defect books nothing more, infrastructure tries another device, at most twice. The current device is released first.",
 };
 const ownMacs =
   " On your own connected Mac (macos vm), exec runs a shell command in the ~/shiply folder, and upload and download move files by path. exec stops after 3 minutes. For a build, use exec-start with minutes up to 30, then poll exec-status with its job until exitCode appears. A booking can last up to 120 minutes.";
@@ -36,6 +56,8 @@ const connectHint =
   "Connect your own Namespace account in Studio, Connections, to use a cloud Mac.";
 const safe = (e: unknown) =>
   e instanceof Fault ? e.message : "OPERATION_FAILED";
+const isSession = (name: Command): name is (typeof sessionCommands)[number] =>
+  (sessionCommands as readonly string[]).includes(name);
 const booksDevice = (name: Command) =>
   name === "device_acquire" || name === "task_resume" || name === "task_run";
 
@@ -46,7 +68,14 @@ export function http(
     resource: string;
     verify: (
       token: string,
-    ) => Promise<string | { subject: string; org?: string }>;
+    ) => Promise<
+      string | { subject: string; org?: string; link?: Caller["link"] }
+    >;
+    // Linked computers and the change feed behind the app routes.
+    hosts?: HostFleet;
+    events?: Events;
+    heartbeatMs?: number;
+    recheckMs?: number;
     executorEmails?: ReadonlySet<string>;
     executorOrg?: string;
     audit?: (event: Record<string, unknown>) => void;
@@ -63,12 +92,50 @@ export function http(
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
     connections?: Connections;
+    links?: Links;
+    // Every verified caller, with the role they have right now.
+    seen?: (caller: Caller) => void;
+    studioOrigin?: string;
   },
 ) {
   const app = express();
   const root = new URL(config.resource);
   async function authenticate(token: string): Promise<Caller> {
-    return resolveCaller(await config.verify(token), token);
+    if (config.links && token.startsWith("shl_")) return linked(token);
+    const identity = await config.verify(token);
+    const caller = await resolveCaller(identity, token);
+    if (typeof identity !== "string" && identity.link)
+      caller.link = identity.link;
+    config.seen?.(caller);
+    return caller;
+  }
+  const events = config.events ?? new Events();
+  if (ops.store)
+    ops.store.onChange = (owner, task, lease) => {
+      events.publish(owner, { type: "session", task, lease });
+      events.publish(owner, { type: "devices" });
+    };
+  const sessions = new Sessions(
+    ops,
+    config.hosts,
+    config.studio && ((task) => config.studio!.taskUrl(task)),
+  );
+  // A linked app acts as its person, with the role that person has now.
+  async function linked(token: string): Promise<Caller> {
+    const link = await config.links!.authenticate(token);
+    const caller = await resolveCaller(
+      { subject: link.subject, org: link.org || undefined },
+      "",
+      link.email,
+    );
+    if (
+      link.role === "viewer" ||
+      (link.role === "member" && privileged(caller))
+    )
+      caller.role = "team";
+    caller.link = { id: link.id, scopes: link.scopes };
+    config.seen?.(caller);
+    return caller;
   }
   async function resolveCaller(
     identity: string | { subject: string; org?: string },
@@ -76,8 +143,13 @@ export function http(
     verified?: string,
   ): Promise<Caller> {
     const caller = await identify(identity, token, verified);
-    // A connected account lets this person use their own Mac, nothing shared.
-    if (config.connections?.connected(caller.subject)) caller.personal = true;
+    // A connected account or a linked computer lets this person use their own
+    // devices, nothing shared.
+    if (
+      config.connections?.connected(caller.subject) ||
+      config.hosts?.has(caller.subject)
+    )
+      caller.personal = true;
     return caller;
   }
   async function identify(
@@ -144,6 +216,39 @@ export function http(
       ? guidance(caller, bookingsDisabled("device_acquire"), {}, safe(e))
       : {}),
   });
+  // Who is asking, and whether shared paid bookings are open to them.
+  const startContext = (caller: Caller): StartContext => {
+    let personalOnly: string | undefined =
+      caller.role === "team" && caller.personal
+        ? "member action restricted"
+        : undefined;
+    let paid = !bookingsDisabled("device_acquire");
+    if (config.budget || caller.role === "member")
+      try {
+        config.budget!.status();
+      } catch {
+        paid = false;
+      }
+    const member =
+      caller.role === "member" || (caller.role === "team" && caller.personal)
+        ? { budget: config.budget }
+        : undefined;
+    return {
+      // A team caller only ever reaches their own Mac.
+      ops:
+        caller.role === "team" || !permitted(caller, "device_act")
+          ? (config.restrictedOps ?? ops)
+          : ops,
+      owner: caller.subject,
+      member,
+      paid,
+      personalOnly,
+      connections: config.connections,
+      connectUrl: config.studioOrigin
+        ? config.studioOrigin + "/dashboard#connections"
+        : undefined,
+    };
+  };
   const dispatch = async (
     caller: Caller,
     name: Command,
@@ -152,6 +257,17 @@ export function http(
     studioView: boolean,
   ): Promise<Record<string, unknown>> => {
     requireThat(permitted(caller, name), "TEAM_ACCESS_RESTRICTED");
+    if (name === "session_list" || name === "session_get") {
+      requireScope(caller, "devices");
+      if (name === "session_get") {
+        const input = schemas.session_get.safeParse(args);
+        requireThat(input.success, "INVALID_INPUT");
+        return sessions.get(caller, input.data.task, input.data.lease);
+      }
+      const input = schemas.session_list.safeParse(args ?? {});
+      requireThat(input.success, "INVALID_INPUT");
+      return sessions.list(caller, input.data.limit);
+    }
     const run =
       name === "task_run" ? schemas.task_run.safeParse(args) : undefined;
     if (run) {
@@ -159,16 +275,32 @@ export function http(
       const prior = ops.priorRun(caller.subject, run.data);
       if (prior) return { ...prior, ...spending(caller) };
     }
+    if (name === "task_run")
+      requireThat(!ops.policy?.stopped(), "BOOKINGS_STOPPED");
+    if (isSession(name)) {
+      if (
+        !privileged(caller) &&
+        name === "device_start" &&
+        config.checkFreeTask
+      ) {
+        const input = schemas.device_start.safeParse(args);
+        if (input.success) config.checkFreeTask(caller.subject, input.data.key);
+      }
+      const result = await sessionCall(startContext(caller), name, args);
+      return { ...result, ...spending(caller) };
+    }
+    // Free devices stay open when the shared switches are off.
+    const free = ops.hasFree(caller.subject);
     // Someone with their own Mac keeps it when shared bookings are off or
     // the shared budget is broken. Only that Mac stays open to them.
     requireThat(
-      caller.personal || !bookingsDisabled(name),
+      caller.personal || free || !bookingsDisabled(name),
       "BOOKINGS_DISABLED",
     );
     let personalOnly: string | undefined =
       caller.role === "team" && caller.personal
         ? "member action restricted"
-        : caller.personal && bookingsDisabled("device_acquire")
+        : (caller.personal || free) && bookingsDisabled("device_acquire")
           ? "shared bookings are disabled"
           : undefined;
     if (!privileged(caller) && name === "task_create" && config.checkFreeTask) {
@@ -179,7 +311,7 @@ export function http(
       try {
         config.budget!.status();
       } catch {
-        requireThat(caller.personal, "BUDGET_UNAVAILABLE");
+        requireThat(caller.personal || free, "BUDGET_UNAVAILABLE");
         personalOnly ??= "shared budget unavailable";
       }
     } else if (caller.personal && config.budget && !personalOnly) {
@@ -214,6 +346,10 @@ export function http(
       freshOnly,
       studioView,
       personalOnly,
+      // A linked app never spends on a number it chose itself.
+      caller.link
+        ? { strict: true, paidOff: !!bookingsDisabled("device_acquire") }
+        : undefined,
     );
     // Both guided and direct commands pass here. A storage failure must
     // never replay a provider operation or prevent release.
@@ -249,27 +385,42 @@ export function http(
     }
     if (member && "offers" in result && result.offers) {
       const request = schemas.device_plan.parse(args);
-      result.offers = result.offers.map(
-        ({ priceSource, startupMs, reliability, ...o }) =>
-          // Their own Mac keeps its shell and its price details.
-          o.personal
-            ? { ...o, priceSource, startupMs, reliability }
-            : {
-                ...o,
-                target: {
-                  ...o.target,
-                  capabilities: o.target.capabilities.filter(
-                    (c) => c !== "exec",
-                  ),
-                },
-                reason:
-                  o.reason ??
-                  (request.capabilities.includes("exec")
-                    ? "member action restricted"
-                    : null),
+      result.offers = result.offers.map((o) =>
+        // Their own Mac keeps its shell and its price details.
+        o.personal
+          ? o
+          : {
+              ...masked(o),
+              target: {
+                ...o.target,
+                capabilities: o.target.capabilities.filter((c) => c !== "exec"),
               },
+              reason:
+                o.reason ??
+                (request.capabilities.includes("exec")
+                  ? "member action restricted"
+                  : null),
+            },
       );
       result.selected = result.offers.find((o) => !o.reason) ?? null;
+      // Already worded for a member. Only the shell rule above can change it.
+      if ("decision" in result && request.capabilities.includes("exec")) {
+        const basis = result.decision?.basis;
+        const again = decide(result.offers, result.selected, {
+          ...request,
+          typicalSeconds:
+            basis?.source === "history" ? basis.seconds : undefined,
+        });
+        // A reused device keeps its comparison with a new booking.
+        if (again?.kind !== "reuse") result.decision = again;
+      }
+      if ("summary" in result)
+        result.summary = preflightSummary(
+          result.offers,
+          result.selected,
+          request,
+          result.decision ?? null,
+        );
     }
     // Someone with no Namespace account yet can be told how to get a Mac.
     const hint =
@@ -277,7 +428,10 @@ export function http(
       !caller.personal &&
       name === "device_plan" &&
       "offers" in result &&
-      (({ os, kind }) => os === "macos" && kind === "vm")(
+      (({ os, kind, capabilities }) =>
+        os === "macos" &&
+        kind === "vm" &&
+        capabilities.every((c) => namespaceCapabilities.includes(c)))(
         schemas.device_plan.parse(args),
       )
         ? { connect: connectHint }
@@ -311,8 +465,15 @@ export function http(
           "device_acquire",
           "task_resume",
           "device_release",
+          "device_start",
+          "device_next",
         ].includes(name)
       ) {
+        if (result.session && typeof result.task === "string")
+          result.session = {
+            ...(result.session as object),
+            viewerUrl: config.studio.taskUrl(result.task),
+          };
         const task = result.task ?? (args as { task?: string })?.task;
         if (typeof task === "string")
           return { ...result, viewerUrl: config.studio.taskUrl(task) };
@@ -350,14 +511,21 @@ export function http(
             "",
             member.email,
           );
+          // The server's owner and admins, whatever their workspace role.
+          const admin = privileged(caller);
           if (
             member.role === "viewer" ||
             (member.role === "member" && privileged(caller))
           )
             caller.role = "team";
+          config.seen?.(caller);
           return {
             subject: caller.subject,
             execute: permitted(caller, "device_act"),
+            // Their own free devices, for the person who booked them.
+            ownView: (request: unknown) =>
+              ops.view(caller.subject, true, request),
+            admin,
             view:
               privileged(caller) && caller.account === config.allowedOwner
                 ? (request: unknown) => ops.view(caller.subject, true, request)
@@ -398,6 +566,7 @@ export function http(
       resource_name: "Agent Devices",
     });
   });
+  if (config.links) app.use("/link", linkRoutes(config.links));
   if (config.fleet)
     app.post("/runner", express.json({ limit: "12mb" }), (req, res) => {
       try {
@@ -419,19 +588,56 @@ export function http(
       )?.[1];
       if (!token) throw Error();
       res.locals.caller = await authenticate(token);
-    } catch {
+    } catch (e) {
+      const reason = safe(e);
+      // Not a 401: the app must keep its link while WorkOS does not answer.
+      if (reason === "IDENTITY_UNAVAILABLE") {
+        res.status(503).json({ error: reason });
+        return;
+      }
       res
         .set(
           "WWW-Authenticate",
           `Bearer resource_metadata="${root.origin + discovery}"`,
         )
         .status(401)
-        .json({ error: "UNAUTHORIZED" });
+        .json({
+          error:
+            reason === "LINK_REVOKED" || reason === "TOKEN_EXPIRED"
+              ? reason
+              : "UNAUTHORIZED",
+        });
       return;
     }
     next();
   });
+  app.use(
+    "/api/v1",
+    sessionRoutes({
+      ops,
+      sessions,
+      events,
+      hosts: config.hosts,
+      authenticate,
+      heartbeatMs: config.heartbeatMs,
+      recheckMs: config.recheckMs,
+    }),
+  );
   app.use(express.json({ limit: "256kb" }));
+  // These predate linked apps and have no scope, so no link reaches them.
+  app.use(["/viewer", "/api/v1/google"], (_req, res, next) => {
+    if (res.locals.caller.link)
+      return void res.status(403).json({ error: "SCOPE_REQUIRED" });
+    next();
+  });
+  const devices: express.RequestHandler = (_req, res, next) => {
+    try {
+      requireScope(res.locals.caller, "devices");
+    } catch (e) {
+      return void res.status(403).json({ error: safe(e) });
+    }
+    next();
+  };
   app.post("/viewer", async (req, res) => {
     const caller: Caller = res.locals.caller;
     try {
@@ -475,7 +681,27 @@ export function http(
       }
     });
   }
-  app.post("/api/v1/:operation", async (req, res) => {
+  // Only an app the person linked with the spend scope. Never an MCP tool.
+  app.post("/api/v1/spend/approve", (req, res) => {
+    const caller: Caller = res.locals.caller;
+    if (!caller.link?.scopes.has("spend")) return res.sendStatus(403);
+    let outcome = "OK";
+    try {
+      res.json(approve(startContext(caller), req.body));
+    } catch (e) {
+      outcome = safe(e);
+      res.status(e instanceof Fault ? 400 : 502).json(explain(caller, e));
+    } finally {
+      config.audit?.({
+        at: Date.now(),
+        subject: digest(caller.subject),
+        role: caller.role,
+        operation: "spend_approve",
+        outcome,
+      });
+    }
+  });
+  app.post("/api/v1/:operation", devices, async (req, res) => {
     try {
       res.json(
         await call(
@@ -490,7 +716,7 @@ export function http(
         .json(explain(res.locals.caller, e));
     }
   });
-  app.post("/mcp", async (req, res) => {
+  app.post("/mcp", devices, async (req, res) => {
     const server = new McpServer({ name: "agent-devices", version: "0.1.0" });
     const caller: Caller = res.locals.caller;
     const studio = config.studio;
@@ -530,9 +756,12 @@ export function http(
       )
         continue;
       const own = caller.personal && name === "device_act" ? ownMacs : "";
+      const paidOnly = ops.hasFree(caller.subject)
+        ? "Paid bookings"
+        : "Bookings";
       const description =
         bookingsDisabled(name) && !caller.personal
-          ? descriptions[name] + own + " Bookings are disabled on this server."
+          ? `${descriptions[name]}${own} ${paidOnly} are disabled on this server.`
           : descriptions[name] + own;
       server.registerTool(
         name,
@@ -549,11 +778,13 @@ export function http(
                   {
                     type: "image" as const,
                     data: base64,
-                    mimeType: "image/png",
+                    mimeType: base64.startsWith("/9j/")
+                      ? "image/jpeg"
+                      : "image/png",
                   },
                   {
                     type: "text" as const,
-                    text: `${width}x${height} PNG. tap, drag and scroll coordinates are pixels of this image.`,
+                    text: `${width}x${height} ${base64.startsWith("/9j/") ? "JPEG" : "PNG"}. tap, drag and scroll coordinates are pixels of this image.`,
                   },
                 ],
                 structuredContent: { width, height },

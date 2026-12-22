@@ -14,8 +14,34 @@ import {
   requireThat,
   type Target,
   type Action,
+  type Provider,
 } from "./provider.js";
-import { schemas, type Command, type Inputs } from "./schema.js";
+import type { Policy } from "./policy.js";
+import { ProviderHealth } from "./health.js";
+import {
+  decide,
+  defaultRate,
+  listedRate,
+  masked,
+  measuredPrice,
+  preflightSummary,
+  type Decision,
+  type Offer,
+  type RoutingOptions,
+} from "./routing.js";
+import {
+  buildFailoverRecovery,
+  recoveryFromFailedOver,
+  sanitizeRefusalError,
+  type FailoverRecovery,
+  type RefusalInput,
+} from "./recovery.js";
+import {
+  isSessionCommand,
+  schemas,
+  type Command,
+  type Inputs,
+} from "./schema.js";
 import {
   accountHash,
   closed,
@@ -50,12 +76,50 @@ const viewRequest = z.discriminatedUnion("op", [
   }),
 ]);
 
+// What a booking carries beyond its public input.
+export type Booking = {
+  // One sentence for a person: why this device.
+  reason?: string;
+  approval?: string;
+  // Paid devices need an approval or the person's own limit.
+  strict?: boolean;
+  // The shared switches are off, so nothing paid, not even an own account.
+  paidOff?: boolean;
+};
+const freeLeases = 3;
+
 // How long past its booking an own Mac is still looked for.
 const unverifiedMs = 30 * 60_000;
-function pngSize(data?: Buffer) {
-  return data && data.length >= 24
-    ? { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
-    : {};
+// PNG from a cloud Mac. A linked computer may also send JPEG.
+function imageSize(data?: Buffer) {
+  if (!data || data.length < 24) return {};
+  if (data.readUInt16BE(0) !== 0xffd8)
+    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+  for (let i = 2; i + 9 < data.length && data[i] === 0xff;) {
+    const marker = data[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc3)
+      return {
+        width: data.readUInt16BE(i + 7),
+        height: data.readUInt16BE(i + 5),
+      };
+    i += 2 + data.readUInt16BE(i + 2);
+  }
+  return {};
+}
+// The failover record booked with the lease, rebuilt from its decision
+// when only that survived. Nothing here adds provider detail.
+function recoveryOf(l: Lease): { recovery: FailoverRecovery } | {} {
+  // A refused lease took nothing over, whatever its decision recorded.
+  if (l.state === "unbooked" || l.state === "conflict") return {};
+  const stored = l.recovery;
+  const recovery =
+    stored ??
+    recoveryFromFailedOver(
+      l.decision?.failedOver,
+      l.provider,
+      l.reservationCents,
+    );
+  return recovery ? { recovery } : {};
 }
 function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
@@ -77,7 +141,47 @@ function receipt(l: Lease, alias?: LeaseAlias) {
     ...(alias ? { reused: true } : {}),
     ...(l.personal ? { personal: true } : {}),
     ...(l.releaseNote ? { releaseNote: l.releaseNote } : {}),
+    ...(!alias && l.usedSeconds !== undefined
+      ? { usedSeconds: l.usedSeconds }
+      : {}),
+    ...(!alias && l.measuredCents !== undefined
+      ? { measuredCents: l.measuredCents }
+      : {}),
+    ...decisionOf(alias ?? l),
+    ...(!alias && recoveryOf(l)),
   };
+}
+function decisionOf({ decision }: { decision?: Decision }) {
+  return decision ? { decision } : {};
+}
+// The decision for a choice, compared with what could also have run the task
+// had no provider or quote been named. It never changes a plan or a booking.
+function explainChoice(
+  plan: (options: RoutingOptions) => Offer[],
+  offers: Offer[] | undefined,
+  selected: Offer | undefined,
+  options: RoutingOptions,
+  member: boolean,
+) {
+  if (!selected) return null;
+  try {
+    const compared =
+      offers && !options.quoteId && !options.expectedProvider
+        ? offers
+        : plan({
+            ...options,
+            quoteId: undefined,
+            expectedProvider: undefined,
+            allocation: undefined,
+          });
+    return decide(
+      member ? compared.map(masked) : compared,
+      member ? masked(selected) : selected,
+      options,
+    );
+  } catch {
+    return null;
+  }
 }
 function status(t: Task) {
   return {
@@ -120,6 +224,9 @@ function validateSource(name: string, data: Buffer | undefined) {
   return data;
 }
 export class Operations {
+  // Personal limits and the emergency stop. Set once at start.
+  policy?: Policy;
+  health = new ProviderHealth();
   private viewers = new Map<
     string,
     {
@@ -142,6 +249,71 @@ export class Operations {
   activePeers() {
     this.prune();
     return new Map([...this.viewers].map(([id, s]) => [id, s.allocation]));
+  }
+  get store() {
+    return this.db;
+  }
+  controlled(lease: string) {
+    return !!this.controller(lease);
+  }
+  // A frame for a viewer. It never counts as activity and takes no turn.
+  async peek(owner: string, task: string, lease: string) {
+    const t = this.db.get(owner, task);
+    const l = current(t, lease);
+    return (await this.act(t, l, { type: "screen" })).data;
+  }
+  // The pause of an app controller ends by itself at this time.
+  pauseUntil(owner: string, task: string, lease: string, at: number) {
+    const t = this.db.get(owner, task);
+    const l = current(t, lease);
+    l.resumeAt = at;
+    this.db.save(t);
+  }
+  // The agent goes on after an app controller's control ran out.
+  unpause(owner: string, task: string, lease: string) {
+    const t = this.db.get(owner, task);
+    const l = current(t, lease);
+    requireThat(!this.controller(l.id), "BUSY");
+    if (!l.humanPaused) return;
+    requireThat(l.resumeAt, "DENIED");
+    this.resume(l);
+    this.db.save(t);
+  }
+  private resume(l: Lease) {
+    delete l.humanPaused;
+    delete l.resumeAt;
+    // The agent gets the whole idle time again.
+    if (l.free) l.lastActivityAt = Date.now();
+  }
+  private lapse(t: Task) {
+    for (const l of t.leases)
+      if (
+        l.resumeAt &&
+        l.resumeAt <= Date.now() &&
+        !closed(l) &&
+        !this.controller(l.id)
+      ) {
+        this.resume(l);
+        this.db.save(t);
+      }
+  }
+  // One video per lease, sent by the computer that ran it.
+  async attachReplay(owner: string, task: string, lease: string, data: Buffer) {
+    const deadline = Date.now() + this.turnMs;
+    while (this.db.busy.has(task) && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 50));
+    const t = this.db.get(owner, task);
+    return this.lock(t, async () => {
+      const l = t.leases.find((l) => l.id === lease);
+      requireThat(l, "NOT_FOUND");
+      requireThat(!l.replayId, "REPLAY_EXISTS");
+      const id = this.db.saveReplay(owner, task, lease, data, "video/mp4");
+      requireThat(id, "REPLAY_LIMIT");
+      l.replayId = id;
+      l.replay = "ready";
+      this.db.save(t);
+      return id;
+    });
   }
   async view(owner: string, canControl: boolean, raw: unknown) {
     const q = viewRequest.parse(raw);
@@ -214,13 +386,14 @@ export class Operations {
       if (q.op === "take") {
         requireThat(!this.controller(l.id), "BUSY");
         l.humanPaused = true;
+        delete l.resumeAt;
         this.db.save(t);
         s.epoch = randomUUID();
         return { epoch: s.epoch };
       }
       requireThat("epoch" in q && q.epoch === s.epoch && s.epoch, "DENIED");
       if (q.op === "resume") {
-        delete l.humanPaused;
+        this.resume(l);
         this.db.save(t);
         delete s.epoch;
         return {};
@@ -244,14 +417,40 @@ export class Operations {
       return {};
     });
   }
+  // Keeps the video of a released lease. Answers whether it was saved.
+  onReplay?: (
+    task: Task,
+    lease: Lease,
+    video: { data: Buffer; mime: "video/webm" | "video/mp4" },
+  ) => unknown;
   constructor(
-    private db: Store,
+    readonly db: Store,
     private registry: (owner: string) => Registry,
     private catalog?:
-      Pick<Registry, "plan"> | ((owner: string) => Pick<Registry, "plan">),
+      | Pick<Registry, "plan" | "providers" | "bookingsDisabled">
+      | ((
+          owner: string,
+        ) => Pick<Registry, "plan" | "providers" | "bookingsDisabled">),
     private idleTimeoutMs = 180_000,
     private turnMs = 20_000,
   ) {}
+  // A person with no registry (a revoked grant) has no free device either.
+  hasFree(owner: string) {
+    try {
+      return this.registry(owner).hasFree(owner);
+    } catch {
+      return false;
+    }
+  }
+  // The registry used to plan and list devices for this person.
+  plans(
+    owner: string,
+  ): Pick<Registry, "plan" | "providers" | "bookingsDisabled"> &
+    Partial<Pick<Registry, "typicalSeconds" | "refresh">> {
+    return typeof this.catalog === "function"
+      ? this.catalog(owner)
+      : (this.catalog ?? this.registry(owner));
+  }
   // Read-only recovery must work even when new bookings are disabled or
   // the last reservation exhausted the budget. Do not adopt a manual lease.
   priorRun(owner: string, input: Inputs["task_run"]) {
@@ -259,7 +458,8 @@ export class Operations {
     if (!task) return;
     requireThat(task.goal === input.goal, "KEY_CONFLICT");
     if (!task.leases.length && !task.revision) return;
-    const lease = task.leases.find((l) => l.key === input.key);
+    // After a failover the last lease with the key is the one that counts.
+    const lease = task.leases.findLast((l) => l.key === input.key);
     return {
       task: task.id,
       state: "not_replayed",
@@ -277,6 +477,7 @@ export class Operations {
     freshOnly = false,
     studioView = false,
     personalOnly?: string,
+    booking?: Booking,
   ) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
     const input = schemas[name].safeParse(raw);
@@ -284,7 +485,13 @@ export class Operations {
     const args = { ...input.data, operation: name } as {
       [K in Command]: Inputs[K] & { operation: K };
     }[Command];
-    requireThat(args.operation !== "task_run", "INVALID_OPERATION");
+    requireThat(
+      args.operation !== "task_run" &&
+        !isSessionCommand(args) &&
+        args.operation !== "session_list" &&
+        args.operation !== "session_get",
+      "INVALID_OPERATION",
+    );
     if ("goal" in args) {
       const previous = this.db.find(owner, args.key);
       if (previous) {
@@ -305,42 +512,68 @@ export class Operations {
       this.db.save(task);
       return status(task);
     }
+    if (
+      args.operation === "device_plan" ||
+      args.operation === "device_acquire" ||
+      args.operation === "task_resume"
+    ) {
+      // Before the task is read and locked, so neither gains a wait.
+      const checks = this.capacity(owner, args.operation === "device_plan");
+      if (checks) await checks;
+    }
     if (args.operation === "device_plan") {
       const { task, ...options } = args;
       const t = task ? this.db.get(owner, task) : undefined;
       const busy = t && this.db.busy.has(t.id);
       const outstanding = t?.leases.some((l) => !closed(l));
-      const catalog =
-        typeof this.catalog === "function"
-          ? this.catalog(owner)
-          : (this.catalog ?? this.registry(owner));
+      const catalog = this.plans(owner);
       // A member may run commands only on their own Mac.
       const closedTo =
         personalOnly ??
         (member && args.capabilities.includes("exec") && this.hasPersonal(owner)
           ? "member action restricted"
           : undefined);
-      const offers = catalog
-        .plan(args, {
-          ...options,
-          owner: member ? undefined : owner,
-          reuse: t && !busy ? this.reusable(t, args.minutes ?? 5) : undefined,
-          personalOnly: closedTo,
-        })
-        .map((offer) =>
-          !offer.reason && (busy || (outstanding && !offer.reuseLease))
-            ? {
-                ...offer,
-                reason: busy ? "task busy" : "lease outstanding",
-                explanation: busy
-                  ? "The task is running an operation."
-                  : "Release the existing lease before booking a new device.",
-              }
-            : offer,
-        );
+      const routing = {
+        ...options,
+        owner: member ? undefined : owner,
+        actor: owner,
+        reuse: t && !busy ? this.reusable(t, args.minutes ?? 5) : undefined,
+        personalOnly: closedTo,
+        typicalSeconds: catalog.typicalSeconds?.(args),
+      };
+      const planned = catalog.plan(args, routing);
+      const offers = planned.map((offer) =>
+        !offer.reason && (busy || (outstanding && !offer.reuseLease))
+          ? {
+              ...offer,
+              reason: busy ? "task busy" : "lease outstanding",
+              explanation: busy
+                ? "The task is running an operation."
+                : "Release the existing lease before booking a new device.",
+            }
+          : offer,
+      );
+      const selected = offers.find((offer) => !offer.reason) ?? null;
+      // A reused device is compared with what a new booking would cost.
+      const decision = explainChoice(
+        (changed) => catalog.plan(args, changed),
+        selected?.reuseLease ? planned : offers,
+        selected ?? undefined,
+        routing,
+        !!member,
+      );
+      const shownOffers = member ? offers.map(masked) : offers;
+      const shownSelected = selected && member ? masked(selected) : selected;
       return {
         offers,
-        selected: offers.find((offer) => !offer.reason) ?? null,
+        selected,
+        decision,
+        summary: preflightSummary(
+          shownOffers,
+          shownSelected,
+          routing,
+          decision,
+        ),
       };
     }
     if (
@@ -367,13 +600,20 @@ export class Operations {
         args.operation === "device_acquire" ||
         args.operation === "task_resume"
       )
-        return this.book(t, args, member, personalOnly);
+        return this.book(t, args, member, personalOnly, booking);
       requireThat("lease" in args, "INVALID_INPUT");
       if (args.operation === "device_release") {
         const l = t.leases.find((l) => l.id === args.lease);
         requireThat(l, "NOT_FOUND");
-        return this.release(t, l);
+        return this.release(
+          t,
+          l,
+          l.state === "checking" || l.state === "pending"
+            ? "cancelled"
+            : "released",
+        );
       }
+      this.lapse(t);
       const l = current(t, args.lease);
       requireThat(
         !l.humanPaused ||
@@ -498,7 +738,7 @@ export class Operations {
             job: result.job,
             base64: result.data?.toString("base64"),
             // A tap on their own Mac uses these pixels.
-            ...(own && a.type === "screen" ? pngSize(result.data) : {}),
+            ...(own && a.type === "screen" ? imageSize(result.data) : {}),
           };
         });
       }
@@ -568,6 +808,15 @@ export class Operations {
       if (!line.length) this.db.turns.delete(task);
     }
   }
+  capacity(owner: string, planning: boolean) {
+    try {
+      const source = planning ? this.plans(owner) : this.registry(owner);
+      return source.refresh?.();
+    } catch {
+      // Whoever has no registry is refused where the registry is used.
+      return undefined;
+    }
+  }
   private async lock<R>(t: Task, run: () => Promise<R>) {
     requireThat(!this.db.busy.has(t.id), "BUSY");
     this.db.busy.add(t.id);
@@ -579,6 +828,10 @@ export class Operations {
   }
   private boundProvider(t: Task, l: Lease, cleanup = false) {
     const provider = this.registry(t.owner).get(l.provider);
+    requireThat(
+      cleanup || !provider.allows || provider.allows(t.owner),
+      "PROVIDER_UNAVAILABLE",
+    );
     requireThat(l.accountTag === provider.accountTag, "ACCOUNT_CHANGED");
     requireThat(!!l.personal === !!provider.personal, "ACCOUNT_CHANGED");
     if (!cleanup)
@@ -658,6 +911,7 @@ export class Operations {
     input: Inputs["device_acquire"] | Inputs["task_resume"],
     member?: { budget?: object },
     personalOnly?: string,
+    booking: Booking = {},
   ) {
     // A member may run commands only on their own Mac, so such a request
     // closes every shared offer instead of failing outright.
@@ -670,7 +924,8 @@ export class Operations {
       personalOnly ??= "member action restricted";
     }
     const fingerprint = digest(JSON.stringify(input));
-    for (const l of t.leases) {
+    // Newest first: after a failover several leases share the key.
+    for (const l of t.leases.toReversed()) {
       if (l.key === input.key) {
         requireThat(l.fingerprint === fingerprint, "KEY_CONFLICT");
         return receipt(l);
@@ -681,6 +936,8 @@ export class Operations {
         return receipt(l, alias);
       }
     }
+    // Retries above still answer. Nothing new is booked while stopped.
+    requireThat(!this.policy?.stopped(), "BOOKINGS_STOPPED");
     const reuse =
       "ifRevision" in input ? undefined : this.reusable(t, input.minutes);
     const outstanding = t.leases.some((l) => !closed(l));
@@ -720,72 +977,233 @@ export class Operations {
     const registry = this.registry(t.owner);
     if (registry.bookingsDisabled) {
       // Shared bookings are off, but the person's own account still works.
-      requireThat(registry.hasPersonal, "BOOKINGS_DISABLED");
+      requireThat(
+        registry.hasPersonal || registry.hasFree(t.owner),
+        "BOOKINGS_DISABLED",
+      );
       personalOnly ??= "shared bookings are disabled";
     }
-    const allocation = randomUUID();
-    const options = {
-      owner: member ? undefined : t.owner,
-      minutes: input.minutes,
-      strategy: input.strategy,
-      expectedProvider: input.expectedProvider,
-      maxCents: input.maxCents,
-      idleSeconds: input.idleSeconds,
-      quoteId: input.quoteId,
-      reuse,
-      allocation: outstanding ? undefined : allocation,
-      personalOnly,
-    };
-    const selected = registry.select(request, options);
-    if (selected.reuseLease) {
-      const l = current(t, selected.reuseLease);
-      const provider = this.boundProvider(t, l);
-      // A lease on the person's own account is outside the shared ledger.
-      if (member && !(l.personal && provider.personal))
-        requireThat(
-          !provider.privateOwner && billedTo(provider, member.budget),
-          "BUDGET_UNAVAILABLE",
-        );
-      requireThat(this.reusable(t, input.minutes), "LEASE_OUTSTANDING");
-      const alias = {
-        key: input.key,
-        fingerprint,
-        quoteId: selected.quoteId,
-        requestedQuoteId: input.quoteId,
+    const failed: NonNullable<Decision["failedOver"]> = [];
+    const refused: RefusalInput[] = [];
+    // Another provider is tried only when the caller named none.
+    const movable =
+      !input.expectedProvider && !input.quoteId && !registry.routeFor(request);
+    let cap = input.maxCents;
+    let first: { error: unknown; adapter: Provider } | undefined;
+    for (;;) {
+      const allocation = randomUUID();
+      const options = {
+        owner: member ? undefined : t.owner,
+        actor: t.owner,
+        minutes: input.minutes,
+        strategy: input.strategy,
+        expectedProvider: input.expectedProvider,
+        maxCents: cap,
+        idleSeconds: input.idleSeconds,
+        quoteId: input.quoteId,
+        expectedSeconds: input.expectedSeconds,
+        typicalSeconds: registry.typicalSeconds(request),
+        exclude: failed.map((f) => f.provider),
+        reuse,
+        allocation: outstanding ? undefined : allocation,
+        personalOnly,
       };
-      (l.aliases ??= []).push(alias);
-      l.lastActivityAt = Date.now();
-      this.db.save(t);
-      return receipt(l, alias);
+      let selected: Offer;
+      let adapter: Provider;
+      try {
+        selected = registry.select(request, options);
+        if (!selected.reuseLease) {
+          requireThat(!outstanding, "LEASE_OUTSTANDING");
+          adapter = registry.get(selected.provider);
+          // Whoever pays for the first choice pays for the next one, and a
+          // free device never moves on to a paid one.
+          requireThat(
+            !first ||
+              (!!adapter.personal === !!first.adapter.personal &&
+                !!adapter.free === !!first.adapter.free &&
+                adapter.privateOwner === first.adapter.privateOwner),
+            "ROUTE_CHANGED",
+          );
+          requireThat(
+            adapter.free ||
+              (!booking.paidOff &&
+                !(booking.strict && registry.bookingsDisabled)),
+            "BOOKINGS_DISABLED",
+          );
+          if (adapter.free) this.freeSlot(t.owner);
+          else {
+            if (member) this.memberBooking(t, input, member, adapter, selected);
+            // Atomic, and before anything can be created.
+            this.reserve(t.owner, allocation, input, selected, booking);
+          }
+        }
+      } catch (e) {
+        throw first ? first.error : e;
+      }
+      const decision = explainChoice(
+        (changed) => registry.plan(request, changed),
+        undefined,
+        selected,
+        options,
+        !!member,
+      );
+      if (selected.reuseLease) {
+        const l = current(t, selected.reuseLease);
+        const provider = this.boundProvider(t, l);
+        // A lease on the person's own account is outside the shared ledger.
+        if (member && !provider.free && !(l.personal && provider.personal))
+          requireThat(
+            !provider.privateOwner && billedTo(provider, member.budget),
+            "BUDGET_UNAVAILABLE",
+          );
+        requireThat(this.reusable(t, input.minutes), "LEASE_OUTSTANDING");
+        const alias = {
+          key: input.key,
+          fingerprint,
+          quoteId: selected.quoteId,
+          requestedQuoteId: input.quoteId,
+          ...decisionOf({ decision: decision ?? undefined }),
+        };
+        (l.aliases ??= []).push(alias);
+        l.lastActivityAt = Date.now();
+        this.db.save(t);
+        return receipt(l, alias);
+      }
+      const attempt: {
+        refused: boolean;
+        dispatched: boolean;
+        safety?: RefusalInput["safety"];
+      } = { refused: false, dispatched: false };
+      try {
+        const recovery = buildFailoverRecovery(
+          refused,
+          selected.provider,
+          selected.reservationCents,
+        );
+        return await this.create(
+          t,
+          request,
+          options,
+          input,
+          member,
+          selected,
+          adapter!,
+          allocation,
+          fingerprint,
+          files,
+          decision && failed.length
+            ? { ...decision, failedOver: [...failed] }
+            : decision,
+          attempt,
+          booking,
+          recovery,
+        );
+      } catch (e) {
+        if (!movable || !attempt.refused) throw e;
+        // The ledger keeps what was dispatched, so the cap covers the sum.
+        if (cap !== undefined && attempt.dispatched)
+          cap -= selected.reservationCents!;
+        first ??= { error: e, adapter: adapter! };
+        const safety = attempt.safety ?? "proven_no_creation";
+        const error = sanitizeRefusalError(e, safety);
+        failed.push({ provider: selected.provider, error });
+        refused.push({
+          provider: selected.provider,
+          error,
+          safety,
+          dispatched: attempt.dispatched,
+          reservationCents: attempt.dispatched ? selected.reservationCents : 0,
+        });
+        t = this.db.get(t.owner, t.id);
+      }
     }
-    requireThat(!outstanding, "LEASE_OUTSTANDING");
+  }
+  private freeSlot(owner: string) {
+    const mine = this.db
+      .active()
+      .filter((o) => accountHash(o.owner) === accountHash(owner))
+      .flatMap((o) => o.leases)
+      .filter((l) => l.free && !closed(l));
+    requireThat(mine.length < freeLeases, "FREE_LEASE_LIMIT");
+  }
+  private reserve(
+    owner: string,
+    allocation: string,
+    input: { minutes: number },
+    { provider, target, quoteId, reservationCents }: Offer,
+    booking: Booking,
+  ) {
+    requireThat(this.policy || !booking.strict, "SPENDING_APPROVAL_REQUIRED");
+    this.policy?.reserve(digest(owner), allocation, reservationCents ?? 0, {
+      strict: booking.strict,
+      approval: booking.approval,
+      binding: { quoteId, provider, target, minutes: input.minutes },
+    });
+  }
+  // Checked again for every provider a booking is tried on.
+  private memberBooking(
+    t: Task,
+    input: Inputs["device_acquire"] | Inputs["task_resume"],
+    member: { budget?: object },
+    adapter: Provider,
+    { reservationCents }: Offer,
+  ) {
+    // A new paid member booking needs a caller-approved ceiling. Retries
+    // and zero-cost lease reuse above do not create a new reservation.
+    requireThat(input.maxCents !== undefined, "COST_CAP_REQUIRED");
+    if (!adapter.personal)
+      requireThat(billedTo(adapter, member.budget), "BUDGET_UNAVAILABLE");
+    requireThat(
+      !adapter.privateOwner && reservationCents && reservationCents > 0,
+      "UNKNOWN_PRICE",
+    );
+    // The single writer persists checking before the first await, including
+    // while provider preflight is in progress. Uncertain cleanup holds the slot.
+    // Only shared leases count: a Mac on their own account has its own limits.
+    if (!adapter.personal)
+      requireThat(
+        !this.db
+          .active()
+          .some(
+            (other) =>
+              accountHash(other.owner) === accountHash(t.owner) &&
+              other.leases.some((x) => !closed(x) && !x.personal && !x.free),
+          ),
+        "MEMBER_LEASE_OUTSTANDING",
+      );
+  }
+  private async create(
+    t: Task,
+    request: Target,
+    options: RoutingOptions,
+    input: Inputs["device_acquire"] | Inputs["task_resume"],
+    member: { budget?: object } | undefined,
+    selected: Offer,
+    adapter: Provider,
+    allocation: string,
+    fingerprint: string,
+    files: Map<string, Buffer>,
+    decision: Decision | null,
+    attempt: {
+      refused: boolean;
+      dispatched: boolean;
+      safety?: RefusalInput["safety"];
+    },
+    booking: Booking,
+    recovery?: FailoverRecovery | null,
+  ) {
     const { provider, target, quoteId, estimatedCents, reservationCents } =
       selected;
-    const adapter = registry.get(provider);
-    if (member) {
-      // A new paid member booking needs a caller-approved ceiling. Retries
-      // and zero-cost lease reuse above do not create a new reservation.
-      requireThat(input.maxCents !== undefined, "COST_CAP_REQUIRED");
-      if (!adapter.personal)
-        requireThat(billedTo(adapter, member.budget), "BUDGET_UNAVAILABLE");
-      requireThat(
-        !adapter.privateOwner && reservationCents && reservationCents > 0,
-        "UNKNOWN_PRICE",
-      );
-      // The single writer persists checking before the first await, including
-      // while provider preflight is in progress. Uncertain cleanup holds the slot.
-      // Only shared leases count: a Mac on their own account has its own limits.
-      if (!adapter.personal)
-        requireThat(
-          !this.db
-            .active()
-            .some(
-              (other) =>
-                accountHash(other.owner) === accountHash(t.owner) &&
-                other.leases.some((x) => !closed(x) && !x.personal),
-            ),
-          "MEMBER_LEASE_OUTSTANDING",
-        );
+    requireThat(
+      !adapter.allows || adapter.allows(t.owner),
+      "PROVIDER_UNAVAILABLE",
+    );
+    const open = "open" in input ? input.open : undefined;
+    let rate: Lease["rate"];
+    try {
+      rate = listedRate(adapter, target);
+    } catch {
+      // Only used to price the finished lease.
     }
     const l: Lease = {
       id: randomUUID(),
@@ -793,7 +1211,7 @@ export class Operations {
       key: input.key,
       provider,
       target:
-        member && !adapter.personal
+        member && !adapter.free && !adapter.personal
           ? {
               ...target,
               capabilities: target.capabilities.filter((c) => c !== "exec"),
@@ -805,11 +1223,21 @@ export class Operations {
       accountTag: adapter.accountTag,
       privateOwner: adapter.privateOwner,
       ...(adapter.personal ? { personal: true as const } : {}),
+      ...(adapter.free ? { free: true as const } : {}),
+      ...(adapter.label?.(target) ? { label: adapter.label(target) } : {}),
       quoteId,
       requestedQuoteId: input.quoteId,
       estimatedCents,
       reservationCents,
+      startedAt: Date.now(),
+      ...(booking.reason ? { reason: booking.reason } : {}),
+      requestedKind: request.kind,
+      ...(rate ? { rate } : {}),
+      ...decisionOf({ decision: decision ?? undefined }),
+      ...(open ? { open } : {}),
+      ...(adapter.replay ? { replay: "recording" as const } : {}),
     };
+    if (recovery) l.recovery = recovery;
     t.leases.push(l);
     this.db.save(t);
     const started = Date.now();
@@ -824,9 +1252,12 @@ export class Operations {
         // A telemetry failure must not change the outcome of an allocation.
       }
     };
+    let created = false;
     const validateDispatch = () => {
+      attempt.dispatched = true;
       try {
         requireThat(Date.now() < l.until, "LEASE_EXPIRED");
+        requireThat(!this.policy?.stopped(), "BOOKINGS_STOPPED");
         this.boundProvider(t, l);
         const fresh = this.registry(t.owner).select(request, {
           ...options,
@@ -852,19 +1283,28 @@ export class Operations {
         validateDispatch,
         dispatch: () => {
           if (!adapter.metered) validateDispatch();
+          attempt.dispatched = true;
           l.state = "pending";
           this.db.save(t);
         },
         minutes: input.minutes,
+        ...(l.open ? { open: l.open } : {}),
       });
       requireThat(l.remote, "UNKNOWN_ALLOCATION");
+      created = true;
       // A crash during restore must trigger cleanup, never replay a half-finished action.
       l.state = "cleanup";
       this.db.save(t);
       l.state = "ready";
       l.lastActivityAt = Date.now();
+      l.readyAt = l.lastActivityAt;
+      l.startupMs = l.readyAt - started;
       ready(l);
+      l.startedAt = Date.now();
+      // A linked computer sends its video later.
+      l.replay = adapter.replay || provider === "host" ? "recording" : "none";
       observe(true);
+      this.health.worked(this.healthScope(t.owner, adapter));
       if ("ifRevision" in input) {
         await this.restore(t, l, files);
         this.touch(t, l);
@@ -874,10 +1314,29 @@ export class Operations {
       // Reload the last committed revision. Never publish in-memory changes after a failed commit.
       const saved = this.db.get(t.owner, t.id);
       const lease = saved.leases.at(-1)!;
+      // This lease did not take over, so it keeps no failover record.
+      delete lease.recovery;
+      if (!dispatchFailed || e !== dispatchFailure)
+        this.health.failed(this.healthScope(t.owner, adapter), e);
+      // Proof that nothing exists: the provider says so, or it failed before
+      // it ever asked to dispatch. Our own refusals are neither.
+      const preflight =
+        lease.state === "checking" &&
+        !attempt.dispatched &&
+        !(e instanceof BookingConflict) &&
+        !(e instanceof Fault && e.message === "BOOKINGS_DISABLED");
+      attempt.refused = !created && (e instanceof NotCreated || preflight);
+      if (attempt.refused)
+        attempt.safety = e instanceof NotCreated ? "not_created" : "preflight";
+      if (attempt.refused) observe(false);
       // The provider says it created nothing, so there is nothing to clean up.
       if (e instanceof NotCreated) {
         lease.state = "unbooked";
+        lease.endReason = "failed";
+        lease.endedAt = Date.now();
+        if (lease.replay) lease.replay = "none";
         this.db.save(saved);
+        this.policy?.refund(allocation);
         throw e;
       }
       if (
@@ -886,7 +1345,10 @@ export class Operations {
         (dispatchFailed && e === dispatchFailure)
       ) {
         lease.state = e instanceof BookingConflict ? "conflict" : "unbooked";
+        lease.endReason = "failed";
+        lease.endedAt = Date.now();
         this.db.save(saved);
+        if (lease.state === "unbooked") this.policy?.refund(allocation);
         if (lease.state === "unbooked" && e instanceof Fault) throw e;
         throw new Fault(
           lease.state === "conflict" ? "BOOKING_CONFLICT" : "PREFLIGHT_FAILED",
@@ -894,13 +1356,17 @@ export class Operations {
       }
       if (!startupObserved) observe(false);
       lease.remote ||= l.remote;
-      await this.release(saved, lease);
+      await this.release(saved, lease, "failed");
       if (lease.state !== "released")
         throw new Fault(
           lease.remote ? "CLEANUP_PENDING" : "UNKNOWN_ALLOCATION",
         );
       throw e instanceof Fault ? e : new Fault("PROVIDER_FAILED");
     }
+  }
+  // A person's own key fails for that person only.
+  healthScope(owner: string, p: { id: string; personal?: boolean }) {
+    return p.personal ? p.id + ":" + accountHash(owner) : p.id;
   }
   private async restore(t: Task, l: Lease, files: Map<string, Buffer>) {
     if (t.next === "files") {
@@ -951,18 +1417,27 @@ export class Operations {
       this.db.save(t, new Map([["screen", data]]));
     }
   }
-  private async release(t: Task, l: Lease) {
+  private async release(
+    t: Task,
+    l: Lease,
+    reason: NonNullable<Lease["endReason"]>,
+  ) {
     if (closed(l)) return receipt(l);
+    // The first reason stays when cleanup takes several tries.
+    l.endReason ??= reason;
     for (const [id, s] of this.viewers)
       if (s.lease === l.id) this.viewers.delete(id);
     if (l.state === "checking") {
       l.state = "unbooked";
+      l.endedAt = Date.now();
       this.db.save(t);
+      this.policy?.refund(l.allocation);
       return receipt(l);
     }
     l.state = "cleanup";
     this.db.save(t);
     let actualCents: (() => Promise<number | undefined>) | undefined;
+    let video: Provider["replay"];
     try {
       const p = this.boundProvider(t, l, true);
       const known = !!l.remote;
@@ -970,12 +1445,18 @@ export class Operations {
       if (l.remote && (await p.release(l.remote))) {
         l.state = "released";
         l.releasedAt = Date.now();
+        if (l.replay === "recording") l.replay = "saving";
+        if (p.replay && l.replay === "saving") {
+          const remote = l.remote;
+          video = () => p.replay!(remote);
+        }
+        this.measure(p, l);
         if (p.actualCents) {
           const remote = l.remote;
-          actualCents = () => p.actualCents!(remote);
+          actualCents = () => p.actualCents!(remote, l.until - 86_400_000);
         }
       } else if (
-        l.personal &&
+        (l.personal || p.selfDeletes) &&
         !known &&
         !l.remote &&
         p.reconcile &&
@@ -1010,6 +1491,7 @@ export class Operations {
       /* Otherwise keep the reservation until destruction is verified. */
     }
     this.db.save(t);
+    if (video) await this.keepReplay(t, l, video);
     if (actualCents) {
       let cents: number | undefined;
       const timeout = new AbortController();
@@ -1030,6 +1512,63 @@ export class Operations {
     }
     return receipt(l);
   }
+  private async keepReplay(
+    t: Task,
+    l: Lease,
+    video: NonNullable<Provider["replay"]>,
+  ) {
+    const timeout = new AbortController();
+    let id: string | null = null;
+    try {
+      const saved = await Promise.race([
+        video(l.remote!),
+        wait(20_000, undefined, { signal: timeout.signal }),
+      ]);
+      if (saved) {
+        const result = this.onReplay
+          ? await this.onReplay(t, l, saved)
+          : this.db.saveReplay(t.owner, t.id, l.id, saved.data, saved.mime);
+        if (typeof result === "string") id = result;
+      }
+    } catch {
+      // A missing video never changes the verified release.
+    } finally {
+      timeout.abort();
+    }
+    if (id) l.replayId = id;
+    l.replay = id ? "ready" : "none";
+    this.db.save(t);
+  }
+  private lost(t: Task, l: Lease) {
+    try {
+      return !!this.boundProvider(t, l, true).lost?.(l.allocation);
+    } catch {
+      return false;
+    }
+  }
+  private measure(p: Provider, l: Lease) {
+    if (l.readyAt === undefined || l.releasedAt === undefined) return;
+    // A late sweep must not count hours after the machine deleted itself.
+    const end = p.selfDeletes
+      ? Math.min(l.releasedAt, l.until + 300_000)
+      : l.releasedAt;
+    l.usedSeconds = Math.max(0, Math.round((end - l.readyAt) / 1000));
+    if (l.rate)
+      l.measuredCents = measuredPrice(
+        l.rate,
+        l.usedSeconds,
+        (l.startupMs ?? 0) / 1000,
+        l.rate.source === defaultRate(p.id, l.target)?.source,
+      );
+    try {
+      p.observeUse?.(
+        { ...l.target, kind: l.requestedKind ?? l.target.kind },
+        l.usedSeconds,
+      );
+    } catch {
+      // History never changes the outcome of a release.
+    }
+  }
   private hasViewer(l: Lease) {
     const operations: Operations & {
       activePeers?: () => ReadonlyMap<string, string>;
@@ -1043,7 +1582,9 @@ export class Operations {
       !l.recording &&
       l.lastActivityAt !== undefined &&
       now - l.lastActivityAt >= this.idleTimeoutMs &&
-      !this.hasViewer(l)
+      // On a free device only a person in control holds it open. Watching
+      // does not.
+      (l.free ? !l.humanPaused && !this.controller(l.id) : !this.hasViewer(l))
     );
   }
   // Whether the background command still runs. A Mac that cannot be asked
@@ -1076,17 +1617,26 @@ export class Operations {
       this.db.active().map(async (t) => {
         if (this.db.busy.has(t.id)) return;
         await this.lock(t, async () => {
+          this.lapse(t);
           for (const l of t.leases) {
-            const now = Date.now();
             if (closed(l)) continue;
-            // The booked end always applies, whatever is running.
-            if (l.state === "ready" && l.until > now) {
-              if (!this.idle(l, now)) continue;
-              // Asking the Mac takes time, so check the booked end again.
-              if ((await this.keepForCommand(t, l)) && l.until > Date.now())
-                continue;
+            const now = Date.now();
+            const reason =
+              l.until <= now
+                ? "expired"
+                : l.state !== "ready" || this.lost(t, l)
+                  ? "failed"
+                  : this.idle(l, now)
+                    ? "idle"
+                    : undefined;
+            if (!reason) continue;
+            // A running command keeps an idle Mac, never one past its booked
+            // end. Asking the Mac takes time, so check that end again.
+            if (reason === "idle" && (await this.keepForCommand(t, l))) {
+              if (l.until <= Date.now()) await this.release(t, l, "expired");
+              continue;
             }
-            await this.release(t, l);
+            await this.release(t, l, reason);
           }
         });
       }),

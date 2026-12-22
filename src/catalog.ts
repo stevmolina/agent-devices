@@ -1,6 +1,7 @@
 import { zeroCost } from "./config.js";
 import { z } from "zod";
 import type { Budget } from "./budget.js";
+import type { History } from "./history.js";
 import { Registry, requireThat, type Provider } from "./provider.js";
 import { rateSchema } from "./routing.js";
 import { metered, withRouting } from "./spending.js";
@@ -9,6 +10,7 @@ export function catalogs(
   providers: Provider[],
   env: NodeJS.ProcessEnv,
   budget?: Budget,
+  history?: History,
 ) {
   const routes = z
     .record(z.string(), z.string().min(1))
@@ -35,23 +37,27 @@ export function catalogs(
       provider = { ...provider, privateOwner: env.DEVICES_OWNER };
     }
     // Keep quotes and release available. Never call even preflight on the real adapter.
-    if (blocked)
+    // A free provider is never blocked or metered.
+    if (blocked && !provider.free)
       provider = {
         ...provider,
+        refresh: undefined,
         async acquire(): Promise<never> {
           requireThat(false, "BOOKINGS_DISABLED");
         },
       };
-    const priced = withRouting(provider, rates);
-    return budget ? metered(priced, budget) : priced;
+    const priced = withRouting(provider, rates, history);
+    return budget && !provider.free ? metered(priced, budget) : priced;
   });
   // Public planning must not disclose negotiated terms, private runners,
   // account activity, or how much the admins can still spend.
   const publicProviders = providers
-    .filter((p) => !p.privateOwner && p.id !== "private")
-    .map(({ id, targets }) => ({
+    .filter((p) => !p.privateOwner && !p.allows && p.id !== "private")
+    .map(({ id, targets, free, allows }) => ({
       id,
       targets,
+      free,
+      allows,
       async acquire(): Promise<never> {
         throw Error("Read only");
       },
@@ -62,24 +68,26 @@ export function catalogs(
         throw Error("Read only");
       },
     }));
-  const registry = new Registry(configured, routes, blocked);
-  const publicCatalog = new Registry(publicProviders, routes);
+  const registry = new Registry(configured, routes, blocked, history);
+  const publicCatalog = new Registry(publicProviders, routes, blocked);
   return {
     registry,
     publicCatalog,
     idleTimeoutMs,
-    // One person's registries. Their own provider is added last and is never
-    // metered or blocked, so shared limits and switches cannot reach it. With
-    // no own provider these are the shared registries themselves.
-    person(own: Provider | undefined) {
+    // One person's registries. Their own providers (their Namespace account,
+    // their linked computers) are added last and are never metered or blocked,
+    // so shared limits and switches cannot reach them. With no own provider
+    // these are the shared registries themselves.
+    person(...providers: (Provider | undefined)[]) {
+      const own = providers.filter((p): p is Provider => !!p);
       return {
-        registry: own
-          ? new Registry([...configured, own], routes, blocked)
+        registry: own.length
+          ? new Registry([...configured, ...own], routes, blocked, history)
           : registry,
-        restricted: own
-          ? new Registry([...publicProviders, own], routes)
+        restricted: own.length
+          ? new Registry([...publicProviders, ...own], routes, blocked)
           : publicCatalog,
-        alone: own ? new Registry([own], routes) : undefined,
+        alone: own.length ? new Registry(own, routes, blocked) : undefined,
       };
     },
   };

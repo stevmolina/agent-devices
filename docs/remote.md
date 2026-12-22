@@ -43,7 +43,7 @@ node -e 'console.log(require("node:crypto").createHash("sha256").update(process.
 Example configuration shape, with a placeholder hash.
 
 ```json
-{"android.emulator":"REPLACE_WITH_64_LOWERCASE_HEX_DIGITS"}
+{ "android.emulator": "REPLACE_WITH_64_LOWERCASE_HEX_DIGITS" }
 ```
 
 On the dedicated Mac allow Accessibility and Screen Recording for the runner process. Use one unlocked test display. For Android install adb, authorize the test device over USB or launch a local emulator, and pin ANDROID_SERIAL to its exact adb identifier. The runner checks device state and the Android emulator property. Never point it at a personal phone. Use Python 3.12 and synchronized clocks. Run from the checkout root with the private HTTPS origin, RUNNER_TOKEN and optional ANDROID_SERIAL already injected.

@@ -106,7 +106,7 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   if (proof) await a.screenshot({ path: proof + "/demo.png" });
   await hold();
   await login(first, "demo.one");
-  await a.goto("/dashboard");
+  await a.goto("/dashboard#sandboxes");
   await a.locator("#create").waitFor();
   await hold();
   await a.locator("#create").click();
@@ -115,7 +115,7 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   await a.locator("#canvas iframe").waitFor();
   await hold();
   await a.locator("#dismiss").click();
-  await a.locator('#rail a[href="#qa"]').click();
+  await a.goto("/dashboard#qa");
   a.once("dialog", (d) => d.accept());
   const saved = a.waitForResponse(
     (r) => r.url().endsWith(workspace) && r.request().method() === "PUT",
@@ -175,10 +175,12 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   await b.goto("/");
   await b.getByRole("button", { name: "Devices, 1 selected" }).waitFor();
   await b.getByRole("link", { name: "Dashboard" }).click();
+  await b.locator("#rail a").first().waitFor();
+  await b.goto("/dashboard#sandboxes");
   await b.getByText("Checkout · sync test", { exact: true }).waitFor();
   if (proof) await b.screenshot({ path: proof + "/synced.png" });
   await hold();
-  await b.locator('#rail a[href="#qa"]').click();
+  await b.goto("/dashboard#qa");
   await b
     .locator("#history option")
     .filter({ hasText: "QA sync test" })

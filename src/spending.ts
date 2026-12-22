@@ -1,4 +1,5 @@
 import { type Budget } from "./budget.js";
+import type { History } from "./history.js";
 import {
   normalizedModel,
   type Provider,
@@ -26,7 +27,10 @@ export function reserveCents(
 export function withRouting(
   provider: Provider,
   rates: Record<string, Rate> = {},
+  history?: History,
 ): Provider {
+  // A person's own account never enters or reads the shared history.
+  const shared = provider.personal ? undefined : history;
   const observations = new Map<
     string,
     { runs: number; successes: number; startupMs: number }
@@ -34,7 +38,9 @@ export function withRouting(
   function key(target: Target) {
     const base = rateKey(provider.id, target);
     const model = normalizedModel(target);
-    return model ? `${base}/${model}` : base;
+    return [base, model, target.browser, target.device]
+      .filter(Boolean)
+      .join("/");
   }
   return {
     ...provider,
@@ -50,6 +56,7 @@ export function withRouting(
     observe(target, startupMs, success) {
       provider.observe?.(target, startupMs, success);
       if (!Number.isFinite(startupMs) || startupMs < 0) return;
+      if (shared) return shared.start(provider.id, target, startupMs, success);
       const id = key(target);
       const previous = observations.get(id) ?? {
         runs: 0,
@@ -64,15 +71,28 @@ export function withRouting(
       }
       observations.set(id, previous);
     },
+    observeUse(target, seconds) {
+      provider.observeUse?.(target, seconds);
+      shared?.used(provider.id, target, seconds);
+    },
     metrics(target) {
-      const observed = observations.get(key(target));
       const supplied = provider.metrics?.(target);
+      if (shared) {
+        const past = shared.metrics(provider.id, target);
+        return {
+          ...supplied,
+          ...past,
+          ...(past.reliability === undefined ? {} : { runs: past.runs }),
+        };
+      }
+      const observed = observations.get(key(target));
       if (!observed) return supplied ?? {};
       return {
         startupMs: observed.successes
           ? observed.startupMs
           : supplied?.startupMs,
         reliability: observed.successes / observed.runs,
+        runs: observed.runs,
       };
     },
   };

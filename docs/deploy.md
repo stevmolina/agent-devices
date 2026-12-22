@@ -54,6 +54,10 @@ runtime settings. Change permissions by redeploying. Never share an account.
 
 Set `DEVICES_KEYS_SECRET` (`openssl rand -base64 32`) to let each person connect their own [Namespace account](namespace.md). Their stored keys go in `/data/connections.sqlite`. Back it up with the other databases.
 
+## Linked apps
+
+With `STUDIO_ORIGIN` set on a live server, people can [link an app](pokebots.md) and approve it in Studio. The app calls `/link/*` on the coordinator itself, so the UI proxy does not forward it. The links go in `/data/links.sqlite`, which holds hashes of the tokens only. Back it up with the other databases.
+
 Members cannot use a shell on shared devices. On their own connected Mac they can, and they can upload and download files. Team users and Studio viewers reach only their own Mac.
 
 ## Shared booking limits
@@ -63,6 +67,9 @@ only after approval and provide `DEVICES_SPENDING_WEBHOOK` from the private
 Doppler project. Use a dedicated T3 webhook for Steven. Keep the spending
 database at `/data/spending.sqlite` on the same persistent volume and back it
 up with the tasks. Never remove it to retry a failed deployment.
+`/data/routing.sqlite` only helps [ranking](routing.md#history). It is safe to lose.
+After a rollback, an older server answers a repeated booking key with the first
+lease. If that booking moved provider, read the final lease from `task_status`.
 
 The server reserves USD cents before the provider create call. All members, admins and
 providers share **$10 per UTC day and $50 per UTC calendar month**. Limits
@@ -71,12 +78,14 @@ cost even if the provider times out or the device is released early. Retrying
 the same operation key cannot book a second device. A refused request needs a
 new key when funds are available. Cleanup never requires spare budget.
 
-| Target | Reservation |
-| --- | --- |
-| Agent Computer standard Linux | $0.25 for the 55-minute provider deadline at the [E2B compute rate](https://e2b.dev/pricing) for 2 vCPU and 8 GiB, rounded up |
-| Limrun iOS simulator or Xcode | $0.12 × (requested minutes + 1) × 3 |
-| Limrun Android emulator | $0.06 × (requested minutes + 1) × 3 |
-| Full macOS VM or unpriced route on a shared account | Blocked before creation |
+| Target                             | Reservation                                                                                                                   |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Agent Computer standard Linux      | $0.25 for the 55-minute provider deadline at the [E2B compute rate](https://e2b.dev/pricing) for 2 vCPU and 8 GiB, rounded up |
+| Limrun iOS simulator or Xcode      | $0.12 × (requested minutes + 1) × 3                                                                                           |
+| Limrun Android emulator            | $0.06 × (requested minutes + 1) × 3                                                                                           |
+| InstaBox Linux or Android          | $0.10, or the price of the booking plus 300 seconds if higher ([list price](routing.md#prices-and-spending))                  |
+| Limrun macOS VM                    | $0.24 × (requested minutes + 1) × 3                                                                                           |
+| Unpriced route on a shared account | Blocked before creation                                                                                                       |
 
 [Limrun trial overage](https://limrun.com/pricing) covers the highest listed
 standard rates. Allow one rounding minute and up to three create attempts
@@ -92,6 +101,17 @@ private alerts at 50% and 80% and the first denial per day or month. Delivery
 retries every 30 seconds until T3 accepts the notice. T3 reads the latest
 aggregate alert on OVH. The private T3 client needs SSH access to OVH.
 No account details, user emails, task data or provider keys go in the notice.
+
+## Spending rules for each person
+
+Shiply keeps them in `policy.sqlite` in the data folder (mode 0600). Amounts are US cents, days and months are UTC.
+
+- Every person starts with a daily and monthly limit of 0 in each organization and in their personal sign-in. They change it in Studio, Connections, Spending. Approvals and usage follow the same sign-in scope.
+- A paid booking through `device_start` or a linked app needs the shared switches on, and either a one-use approval or the person's own limits, both above 0. An approval lasts 10 minutes, covers one booking and may pass the limit. Only a linked app with the `spend` scope can create it (`POST /api/v1/spend/approve`). No MCP tool can.
+- The older calls (`device_acquire`, `task_resume`, `task_run` with `maxCents`, without a linked app) work as before for a person who never saved a limit, including on their own connected Mac when shared bookings are off. A saved limit, even 0, applies to them too.
+- This covers every provider that is not free, including InstaBox and a person's own connected account. The amount is reserved before the create call and returned only when nothing was created.
+- To stop every new booking, an admin or the owner uses the stop button in Studio, or set `DEVICES_EMERGENCY_STOP=1` and redeploy. The variable cannot be undone from Studio. Release, status and replays keep working.
+- `DEVICES_ZERO_COST=1` or `DEVICES_ALLOW_BOOKINGS=0` stops new paid bookings through linked apps and `device_start`. Free devices stay open.
 
 ## Deploy on OVH
 
@@ -115,7 +135,8 @@ No account details, user emails, task data or provider keys go in the notice.
    `DEVICES_ALLOW_BOOKINGS=0`. The image sets `DEVICES_BIND=0.0.0.0` and
    `DEVICES_DATA=/data`. Inject `WORKOS_ISSUER`, `DEVICES_OWNER`,
    `COMPUTER_API_KEY` and `LIM_API_KEY` from agent-devices/prd in Doppler
-   into Dokploy runtime settings. Add the approved access settings above. Use an in-memory transfer to
+   into Dokploy runtime settings. Add `INSTABOX_API_KEY` the same way to turn
+   on [InstaBox](instabox.md). Add the approved access settings above. Use an in-memory transfer to
    `application.saveEnvironment` with createEnvFile false. Disable shell tracing.
    Never include credentials in build arguments, Docker context, logs or Git.
    The image pins the Node digest and installs Limrun from its own lockfile.

@@ -2,19 +2,26 @@ import { connect } from "node:net";
 import { isolated } from "./qa/isolated.js";
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
+import { Policy } from "./policy.js";
 import { privateFleet } from "./private.js";
+import { Events } from "./events.js";
+import { HostFleet } from "./hosts.js";
 import { googlePipes } from "./google.js";
 import { catalogs } from "./catalog.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Budget } from "./budget.js";
 import { Connections } from "./connections.js";
+import { Links } from "./links.js";
 import { alertSender } from "./spending.js";
 import { workOS } from "./auth.js";
 import { computer } from "./computer.js";
 import { serverConfig } from "./config.js";
 import { http } from "./http.js";
 import { installedLimrun } from "./limrun.js";
+import { instabox } from "./instabox.js";
+import { History } from "./history.js";
+import { linuxFromSocket } from "./linux-browser.js";
 import { offline } from "./offline.js";
 import { Operations } from "./operations.js";
 import { Fault, requireThat, type Provider } from "./provider.js";
@@ -75,6 +82,7 @@ async function main() {
         !teamEmails.size &&
         !adminEmails.size &&
         !env.LIM_API_KEY &&
+        !env.INSTABOX_API_KEY &&
         !env.COMPUTER_API_KEY &&
         !env.DEVICES_KEYS_SECRET,
       "PRIVATE_ONLY",
@@ -83,7 +91,23 @@ async function main() {
   } else if (live) {
     if (env.COMPUTER_API_KEY) providers.push(computer(env.COMPUTER_API_KEY));
     if (env.LIM_API_KEY) providers.push(await installedLimrun(env.LIM_API_KEY));
+    if (env.INSTABOX_API_KEY) providers.push(instabox(env.INSTABOX_API_KEY));
   } else providers.push(offline());
+  // The free Linux browser, for the owner and the admins only. http() tells it
+  // each caller's current role, so a removed admin loses it on the next call.
+  const linux =
+    env.SHIPLY_SESSION_SOCKET && !fleet
+      ? linuxFromSocket(env.SHIPLY_SESSION_SOCKET, {
+          // Pages may not reach this server through its own public names.
+          blocked: [origin, env.STUDIO_ORIGIN ?? ""]
+            .flatMap((url) => URL.parse(url)?.hostname ?? [])
+            .concat((env.SHIPLY_TUNNEL_BLOCK ?? "").split(",").filter(Boolean)),
+        })
+      : undefined;
+  if (linux) {
+    if (owner) linux.permit(owner);
+    providers.push(linux);
+  }
   // A rollback to private access must not reset the budget, prevent cleanup
   // of an existing admin's lease or strand an undelivered notice.
   const file = resolve(dataDir, "spending.sqlite");
@@ -111,67 +135,113 @@ async function main() {
           db,
         )
       : undefined;
-  const { registry, publicCatalog, idleTimeoutMs, person } = catalogs(
-    providers,
-    env,
-    budget,
-  );
+  // Only a ranking hint, so the server starts without it.
+  let history: History | undefined;
+  if (live)
+    try {
+      history = new History(resolve(dataDir, "routing.sqlite"));
+    } catch {
+      console.error("Routing history unavailable. Ranking without it.");
+    }
+  const { idleTimeoutMs, person } = catalogs(providers, env, budget, history);
+  const events = new Events();
+  const studioAuth =
+    live && env.STUDIO_ORIGIN
+      ? authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
+          owner,
+          teamEmails,
+          executorEmails,
+          executorOrg,
+          adminEmails,
+          publicAccess,
+        })
+      : undefined;
+  // Apps are approved in Studio, so links need it.
+  const links = studioAuth
+    ? new Links(resolve(dataDir, "links.sqlite"), {
+        origin: env.STUDIO_ORIGIN!,
+        person: studioAuth.person!,
+      })
+    : undefined;
+  // Linked computers. Never with a private fleet.
+  const hosts = fleet
+    ? undefined
+    : new HostFleet(
+        resolve(
+          dataDir,
+          live ? "live" : "fixture",
+          digest(issuer),
+          "hosts.sqlite",
+        ),
+        db,
+        events,
+        {},
+        (id) => links?.active(id) ?? false,
+      );
+  // A person's own providers: their Namespace account and their computers.
+  const mineOf = (subject: string) =>
+    person(connections?.provider(subject), hosts?.provider(subject));
 
   const ops = new Operations(
     db,
     (subject) => {
-      const mine = person(connections?.provider(subject));
+      const mine = mineOf(subject);
       // Only authorized callers reach the shared registry. Cleanup remains
       // possible for revoked admins, subject to the lease's provider
       // credential binding. Everyone keeps their own account.
-      if (!live || subject === owner || budget) return mine.registry;
+      if (!live || subject === owner || budget || linux?.allows(subject))
+        return mine.registry;
       requireThat(mine.alone, "PROVIDER_UNAVAILABLE");
       return mine.alone;
     },
-    connections
-      ? (subject) => person(connections.provider(subject)).registry
-      : registry,
+    (subject) => mineOf(subject).registry,
     idleTimeoutMs,
   );
   const restrictedOps = new Operations(
     db,
     (subject) => {
-      const mine = person(connections?.provider(subject)).alone;
+      const mine = mineOf(subject).alone;
       if (!mine) throw new Fault("PROVIDER_UNAVAILABLE");
       return mine;
     },
-    connections
-      ? (subject) => person(connections.provider(subject)).restricted
-      : publicCatalog,
+    (subject) => mineOf(subject).restricted,
   );
+  // Personal limits and the emergency stop.
+  const policy = new Policy(resolve(dataDir, "policy.sqlite"), env);
+  ops.policy = policy;
+  restrictedOps.policy = policy;
+  restrictedOps.health = ops.health;
   const audit = live
     ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
     : undefined;
+  const studio = studioAuth
+    ? studioApi(
+        env.STUDIO_ORIGIN!,
+        resolve(dataDir, "studio.sqlite"),
+        studioAuth,
+        db,
+        undefined,
+        env.SHIPLY_QA_SOCKET
+          ? (input, live) =>
+              isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
+          : undefined,
+        owner,
+        connections,
+        audit,
+        links,
+        policy,
+      )
+    : undefined;
   const app = http(ops, {
-    studio:
-      live && env.STUDIO_ORIGIN
-        ? studioApi(
-            env.STUDIO_ORIGIN,
-            resolve(dataDir, "studio.sqlite"),
-            authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
-              owner,
-              teamEmails,
-              executorEmails,
-              executorOrg,
-              adminEmails,
-              publicAccess,
-            }),
-            db,
-            undefined,
-            env.SHIPLY_QA_SOCKET
-              ? (input, live) =>
-                  isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
-              : undefined,
-            owner,
-            connections,
-            audit,
-          )
-        : undefined,
+    links,
+    studio,
+    seen(caller) {
+      studio?.seen(caller.subject, caller.account, caller.org);
+      linux?.permit(
+        caller.subject,
+        caller.role === "owner" || caller.role === "admin",
+      );
+    },
     fleet,
     google:
       live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY
@@ -179,6 +249,9 @@ async function main() {
         : undefined,
     budget,
     connections,
+    hosts,
+    events,
+    studioOrigin: env.STUDIO_ORIGIN,
     audit,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),

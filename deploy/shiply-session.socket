@@ -1,0 +1,13 @@
+[Unit]
+Description=Local Shiply leased browser socket
+
+[Socket]
+ListenStream=/run/shiply-qa/session.sock
+Accept=yes
+SocketUser=1000
+SocketMode=0600
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

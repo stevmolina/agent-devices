@@ -28,12 +28,12 @@ The developer should get an answer such as “Desktop kept both items. On the iO
 
 ### How to read a result
 
-| Cell | Meaning | Evidence to open |
-| --- | --- | --- |
-| Passed | Every required check matched. | Steps, expected and observed values, and full replay |
-| Failed | The app produced a different result. | First mismatch, timestamp, reproduction steps, and replay |
-| Blocked | Access, setup, or the provider prevented a verdict. | Reason, last completed step, and any partial recording |
-| Skipped | The case was deliberately excluded. | Reason and requested target |
+| Cell    | Meaning                                             | Evidence to open                                          |
+| ------- | --------------------------------------------------- | --------------------------------------------------------- |
+| Passed  | Every required check matched.                       | Steps, expected and observed values, and full replay      |
+| Failed  | The app produced a different result.                | First mismatch, timestamp, reproduction steps, and replay |
+| Blocked | Access, setup, or the provider prevented a verdict. | Reason, last completed step, and any partial recording    |
+| Skipped | The case was deliberately excluded.                 | Reason and requested target                               |
 
 Show queued and running work separately. Report missing video as incomplete evidence even when an assertion finished. Never count a blocked, skipped, or unexecuted check as a pass.
 
@@ -56,13 +56,13 @@ Use a sandbox store with a fixed catalog and disposable accounts. Let a judge pi
 
 **Required QA coverage.** Five cases across five environments produce 25 independently inspectable results. The following cases and targets are candidates pending team selection.
 
-| Case | Pass condition |
-| --- | --- |
-| Search | The chosen catalog item and price appear. |
-| Cart | Two units remain after reload. |
-| Coupon | The configured discount applies once, even after refresh. |
-| Checkout | The total equals quantity times unit price less the discount, in cents. |
-| Sign-in | A clean session opens the authorized test account and shows the expected identity. |
+| Case     | Pass condition                                                                     |
+| -------- | ---------------------------------------------------------------------------------- |
+| Search   | The chosen catalog item and price appear.                                          |
+| Cart     | Two units remain after reload.                                                     |
+| Coupon   | The configured discount applies once, even after refresh.                          |
+| Checkout | The total equals quantity times unit price less the discount, in cents.            |
+| Sign-in  | A clean session opens the authorized test account and shows the expected identity. |
 
 Candidate columns are desktop Chromium, Firefox, WebKit, mobile Chromium with a Pixel profile, and mobile WebKit with an iPhone profile. Label browser emulation explicitly. WebKit alone does not prove Safari compatibility. Replace a profile with a native target only when the same flow runs there.
 
@@ -70,13 +70,13 @@ Candidate columns are desktop Chromium, Firefox, WebKit, mobile Chromium with a 
 
 The agent requests capabilities such as building with Xcode, inspecting a screen, or tapping. Provider adapters translate those requests. Switching providers must preserve the task and report format. Reject unsupported requirements explicitly. Never substitute a simulator for requested hardware.
 
-| Target | Evidence as of 13 December |
-| --- | --- |
-| Linux VM | Agent Computer ran the source preparation step in the cloud. |
-| macOS | Limrun built the SwiftUI app with Xcode. A build worker alone proves no interactive desktop coverage. |
-| iOS | Limrun ran the native app on a simulator. The cloud run recovered a PNG after export. |
-| Android | Limrun emulator actions exist in the adapter. The store workflow remains unverified. |
-| Windows and physical phones | Future adapters. Hardware, signing, and account availability need separate verification. |
+| Target                      | Evidence as of 13 December                                                                            |
+| --------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Linux VM                    | Agent Computer ran the source preparation step in the cloud.                                          |
+| macOS                       | Limrun built the SwiftUI app with Xcode. A build worker alone proves no interactive desktop coverage. |
+| iOS                         | Limrun ran the native app on a simulator. The cloud run recovered a PNG after export.                 |
+| Android                     | Limrun emulator actions exist in the adapter. The store workflow remains unverified.                  |
+| Windows and physical phones | Future adapters. Hardware, signing, and account availability need separate verification.              |
 
 In public mode verified users can plan devices and execute their own private tasks. Members and admins can book under [shared reservation limits](deploy.md#shared-booking-limits). Bookings default to off. Planning checks configuration. The existing [Offset proof](offset.md) demonstrates a cloud handoff. The [offline inbox test](service.md) demonstrates revocation with synthetic data. Neither establishes a working store test grid, automatic app login, or a shared live viewer.
 
@@ -88,21 +88,21 @@ All 13 checks are required for the QA release. The smaller stage demo covers a s
 - **Implemented** means the capability exists and still needs the listed proof.
 - **Verified** means a reviewer can reproduce the check using the linked evidence in the stated environment. Recheck it when the relevant code or environment changes.
 
-| ID | Feature | Status | Pass condition and required evidence |
-| --- | --- | --- | --- |
-| R01 | MCP and CLI | Verified | Start a task over MCP and read it through the CLI with the same identity and artifacts. Run the [HTTP integration test](../test/http.test.ts) with simulated workers. |
-| R02 | Cross-platform execution | Verified | Show one task running across distinct operating systems. The [Offset cloud run](offset.md) covers Linux, macOS build, and iOS simulator only. |
-| R03 | Environment portability | Pending | Destroy the source worker. On a clean replacement, match the revision, file hashes, dependency versions, and next step. Attach both manifests and the release receipt. |
-| R04 | Automated app login | Pending | Open a clean session and sign in to a sandbox account without manual password entry. Show the expected identity and a redacted access log. Record any human challenge. |
-| R05 | Multidevice QA | Pending | Run five cases on five named environments. Attach 25 verdicts with actual device classes. Missing, blocked, or skipped cases leave coverage incomplete. |
-| R06 | Live viewer | Pending | Have a reviewer choose an input during the run and observe it on the live screen before completion. Link the timestamped session recording. |
-| R07 | Reports and replay | Pending | Open every case after device release. Show the full recording, steps, expected and actual values, and first error when present. |
-| R08 | Regression testing | Pending | Reproduce the seeded failure, then rerun on the fix with identical inputs and targets. Link both revisions and replays. |
-| R09 | User isolation | Pending | With two test owners, verify only the owner can read or control the session, files, and replay. Attach successful owner checks and denied cross-owner checks. |
-| R10 | Permission revocation | Pending | Revoke access mid-session. The next private action must fail immediately with zero new upstream calls. Show a retained-access control that succeeds and public work that continues. |
-| R11 | Secret protection | Pending | Use a unique synthetic credential. Inspect logs, recordings, checkpoints, reports, and exports. Attach a redacted scan summary and visual review showing zero disclosures. |
-| R12 | Recovery | Pending | Interrupt after a sandbox order is accepted but before acknowledgment. Resume and retry the same key. Show one order in the store and one booking per requested lease in provider records. |
-| R13 | Cost control and shutdown | Pending | Deny an over-budget plan before booking. Exercise completion, cancellation, timeout, and disconnect. Reconcile charges and release receipts against provider inventory. No worker may remain active. |
+| ID  | Feature                   | Status   | Pass condition and required evidence                                                                                                                                                                 |
+| --- | ------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R01 | MCP and CLI               | Verified | Start a task over MCP and read it through the CLI with the same identity and artifacts. Run the [HTTP integration test](../test/http.test.ts) with simulated workers.                                |
+| R02 | Cross-platform execution  | Verified | Show one task running across distinct operating systems. The [Offset cloud run](offset.md) covers Linux, macOS build, and iOS simulator only.                                                        |
+| R03 | Environment portability   | Pending  | Destroy the source worker. On a clean replacement, match the revision, file hashes, dependency versions, and next step. Attach both manifests and the release receipt.                               |
+| R04 | Automated app login       | Pending  | Open a clean session and sign in to a sandbox account without manual password entry. Show the expected identity and a redacted access log. Record any human challenge.                               |
+| R05 | Multidevice QA            | Pending  | Run five cases on five named environments. Attach 25 verdicts with actual device classes. Missing, blocked, or skipped cases leave coverage incomplete.                                              |
+| R06 | Live viewer               | Pending  | Have a reviewer choose an input during the run and observe it on the live screen before completion. Link the timestamped session recording.                                                          |
+| R07 | Reports and replay        | Pending  | Open every case after device release. Show the full recording, steps, expected and actual values, and first error when present.                                                                      |
+| R08 | Regression testing        | Pending  | Reproduce the seeded failure, then rerun on the fix with identical inputs and targets. Link both revisions and replays.                                                                              |
+| R09 | User isolation            | Pending  | With two test owners, verify only the owner can read or control the session, files, and replay. Attach successful owner checks and denied cross-owner checks.                                        |
+| R10 | Permission revocation     | Pending  | Revoke access mid-session. The next private action must fail immediately with zero new upstream calls. Show a retained-access control that succeeds and public work that continues.                  |
+| R11 | Secret protection         | Pending  | Use a unique synthetic credential. Inspect logs, recordings, checkpoints, reports, and exports. Attach a redacted scan summary and visual review showing zero disclosures.                           |
+| R12 | Recovery                  | Pending  | Interrupt after a sandbox order is accepted but before acknowledgment. Resume and retry the same key. Show one order in the store and one booking per requested lease in provider records.           |
+| R13 | Cost control and shutdown | Pending  | Deny an over-budget plan before booking. Exercise completion, cancellation, timeout, and disconnect. Reconcile charges and release receipts against provider inventory. No worker may remain active. |
 
 ### Quality and security release gates
 
