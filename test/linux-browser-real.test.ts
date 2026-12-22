@@ -10,7 +10,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Duplex } from "node:stream";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { chromium } from "playwright";
@@ -52,6 +52,62 @@ async function find(p: Provider, id: string, wanted: (e: Element) => unknown) {
   }
   throw Error("Element not found");
 }
+// A public site on a fake DNS. It can redirect anywhere.
+async function network(t: TestContext) {
+  const site = createServer((req, res) => {
+    const to = new URL(req.url!, "http://site.test").searchParams.get("to");
+    if (to) return void res.writeHead(302, { location: to }).end();
+    res.end("<title>Tunnelled</title><h1>Through the tunnel</h1>");
+  });
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  t.after(() => {
+    site.closeAllConnections();
+    site.close();
+  });
+  const dialled: string[] = [];
+  const resolved: string[] = [];
+  const p = linuxBrowser({
+    connect: child,
+    tunnel: {
+      async resolve(host) {
+        resolved.push(host);
+        if (host === "site.test") return ["93.184.216.34"];
+        if (host === "inside.test") return ["10.0.0.1"];
+        throw Error("offline test");
+      },
+      connect(address) {
+        dialled.push(address);
+        return connect((site.address() as { port: number }).port);
+      },
+    },
+  });
+  return { p, dialled, resolved };
+}
+
+// A private name, private literals and a public page that redirects to them.
+// The fake site answers every connection, so a leak would show its text.
+async function refused(p: Provider, id: string, dialled: string[]) {
+  const inward = [
+    "http://inside.test/",
+    "http://10.0.0.1/",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://100.100.100.100/",
+  ];
+  for (const url of [
+    ...inward,
+    ...inward.map((to) => "http://site.test/go?to=" + encodeURIComponent(to)),
+  ]) {
+    await p.act(id, { type: "open-url", url });
+    assert.doesNotMatch(
+      (await p.act(id, { type: "inspect" })).text!,
+      /Through the tunnel/,
+      url,
+    );
+  }
+  assert(dialled.every((a) => a === "93.184.216.34"));
+}
+
 async function tap(p: Provider, id: string, testId: string) {
   const e = await find(p, id, (e) => e.id === testId);
   await p.act(id, {
@@ -61,36 +117,21 @@ async function tap(p: Provider, id: string, testId: string) {
   });
 }
 
+async function waitForText(p: Provider, id: string, expected: RegExp) {
+  let page = "";
+  for (let attempt = 0; attempt < 20; attempt++) {
+    page = (await p.act(id, { type: "inspect" })).text!;
+    if (expected.test(page)) return;
+    await sleep(250);
+  }
+  assert.match(page, expected);
+}
+
 test(
   "books a room in Huerta, opens a site by tunnel and records it",
   { skip: !ready && "needs artifacts/huerta and Chromium", timeout: 120_000 },
   async (t) => {
-    const site = createServer((_, res) =>
-      res.end("<title>Tunnelled</title><h1>Through the tunnel</h1>"),
-    );
-    site.listen(0, "127.0.0.1");
-    await once(site, "listening");
-    t.after(() => {
-      site.closeAllConnections();
-      site.close();
-    });
-    const dialled: string[] = [];
-    const resolved: string[] = [];
-    const p = linuxBrowser({
-      connect: child,
-      tunnel: {
-        async resolve(host) {
-          resolved.push(host);
-          if (host === "site.test") return ["93.184.216.34"];
-          if (host === "inside.test") return ["10.0.0.1"];
-          throw Error("offline test");
-        },
-        connect(address) {
-          dialled.push(address);
-          return connect((site.address() as { port: number }).port);
-        },
-      },
-    });
+    const { p, dialled, resolved } = await network(t);
     const id = await p.acquire({
       target: {
         os: "linux",
@@ -109,17 +150,12 @@ test(
     const after = (await p.act(id, { type: "screen" })).data!;
     assert(!after.equals(before), "the frame did not change");
     await tap(p, id, "booking.confirm");
-    let page = "";
-    for (let i = 0; i < 20 && !/Reserva confirmada/.test(page); i++) {
-      await sleep(250);
-      page = (await p.act(id, { type: "inspect" })).text!;
-    }
+    await waitForText(p, id, /Reserva confirmada/);
     if (process.env.SHOT)
       await writeFile(
         process.env.SHOT,
         (await p.act(id, { type: "screen" })).data!,
       );
-    assert.match(page, /Reserva confirmada/);
     // The fixture is on loopback and never went to the dialer.
     assert(!resolved.includes("127.0.0.1") && !resolved.includes("localhost"));
     assert.deepEqual(dialled, []);
@@ -130,11 +166,7 @@ test(
       /Through the tunnel/,
     );
     assert(dialled.length && dialled.every((a) => a === "93.184.216.34"));
-    await p.act(id, { type: "open-url", url: "http://inside.test/" });
-    assert.doesNotMatch(
-      (await p.act(id, { type: "inspect" })).text!,
-      /Through the tunnel/,
-    );
+    await refused(p, id, dialled);
 
     assert.equal(await p.release(id), true);
     const video = await p.replay(id);
@@ -161,3 +193,44 @@ test(
     );
   },
 );
+
+for (const [profile, width] of [
+  ["chromium", 1280],
+  ["firefox", 1280],
+  ["webkit", 1280],
+  ["iphone", 390],
+  ["compact", 320],
+] as const)
+  test(
+    profile + " shows the fixture, uses the tunnel and records",
+    { skip: !ready && "needs artifacts/huerta and Chromium", timeout: 120_000 },
+    async (t) => {
+      const { p, dialled, resolved } = await network(t);
+      const id = await p.acquire({
+        target: {
+          os: "linux",
+          kind: "container",
+          browser: profile,
+          capabilities: [],
+        },
+        key: profile,
+        minutes: 2,
+      });
+      t.after(() => p.release(id));
+      const info = JSON.parse((await p.act(id, { type: "info" })).text!);
+      assert.equal(info.width, width);
+      await tap(p, id, "today.bookRoom");
+      await waitForText(p, id, /Sala Patio/);
+      // The fixture loaded over loopback, never through the dialer.
+      assert.deepEqual([dialled, resolved], [[], []]);
+      await p.act(id, { type: "open-url", url: "http://site.test/" });
+      assert.match(
+        (await p.act(id, { type: "inspect" })).text!,
+        /Through the tunnel/,
+      );
+      await refused(p, id, dialled);
+      await p.release(id);
+      const video = await p.replay(id);
+      assert.equal(video?.mime, "video/mp4");
+    },
+  );
