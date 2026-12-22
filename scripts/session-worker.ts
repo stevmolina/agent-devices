@@ -3,9 +3,10 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { access, mkdtemp, readFile, stat } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import express from "express";
@@ -33,8 +34,6 @@ import { proxy } from "../src/qa/tunnel.js";
 import { maxFrameBytes, record, records } from "../src/qa/watch.js";
 
 process.umask(0o077);
-// Loopback is the fixture inside this container. It must not use the tunnel.
-process.env.PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK = "1";
 
 const send = (message: FromWorker) => process.stdout.write(record(message));
 const stopping = Promise.withResolvers<void>();
@@ -117,10 +116,13 @@ const engine =
     : start.browser === "webkit" || start.browser === "iphone"
       ? webkit
       : chromium;
+// Only the fixture on loopback skips the tunnel. Chromium also skips it for
+// link-local addresses unless told not to, and the order of the rules counts.
+const direct = "127.0.0.1,localhost";
 const browser = await engine.launch({
   proxy: {
     server: "http://127.0.0.1:" + tunnel.port,
-    bypass: "127.0.0.1,localhost",
+    bypass: engine === chromium ? "<-loopback>," + direct : direct,
   },
 });
 const context = await browser.newContext({
@@ -150,9 +152,9 @@ async function go(target: Open) {
 }
 
 let last = "";
-let capturing: Promise<void> = Promise.resolve();
+let capturing: Promise<void> | undefined;
 function capture() {
-  return (capturing = capturing.then(async () => {
+  return (capturing ??= (async () => {
     // Skip a frame rather than queue behind a slow reader.
     if (gone || process.stdout.writableLength > 2 * maxFrameBytes) return;
     try {
@@ -173,7 +175,28 @@ function capture() {
     } catch {
       // A page that is navigating gives the next frame.
     }
+  })().finally(() => {
+    capturing = undefined;
   }));
+}
+
+async function captureAfterAction() {
+  await capturing;
+  await capture();
+}
+
+async function within<T>(work: Promise<T>, ms: number) {
+  const timer = new AbortController();
+  try {
+    return await Promise.race([
+      work,
+      sleep(ms, undefined, { signal: timer.signal }).then(() => {
+        throw Error("Too slow");
+      }),
+    ]);
+  } finally {
+    timer.abort();
+  }
 }
 
 async function elements(on: Page) {
@@ -338,18 +361,20 @@ const running = (async () => {
   command = ({ id, action }) => {
     queue = queue.then(async () => {
       try {
-        const text = await act(action);
-        await page
-          .evaluate(
+        // A page that hangs must not hold the commands behind this one.
+        const text = await within(act(action), 24_000);
+        await within(
+          page.evaluate(
             () =>
               new Promise<void>((done) =>
                 requestAnimationFrame(() =>
                   requestAnimationFrame(() => done()),
                 ),
               ),
-          )
-          .catch(() => {});
-        await capture();
+          ),
+          1000,
+        ).catch(() => {});
+        await captureAfterAction();
         send({ type: "ack", id, ...(text !== undefined && { text }) });
       } catch {
         send({ type: "ack", id, error: "The browser could not do that" });
@@ -424,6 +449,7 @@ if (!gone) {
   );
 }
 await browser.close().catch(() => {});
+await rm(dir, { recursive: true, force: true }).catch(() => {});
 tunnel.close();
 process.stdin.destroy();
 await reading;
