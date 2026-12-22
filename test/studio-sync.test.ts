@@ -175,7 +175,7 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   await b.goto("/");
   await b.getByRole("button", { name: "Devices, 1 selected" }).waitFor();
   await b.getByRole("link", { name: "Dashboard" }).click();
-  await b.locator("#rail a").first().waitFor();
+  await b.locator("#hamburger").waitFor();
   await b.goto("/dashboard#sandboxes");
   await b.getByText("Checkout · sync test", { exact: true }).waitFor();
   if (proof) await b.screenshot({ path: proof + "/synced.png" });
@@ -227,7 +227,7 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   await local.fill("[name=pass]", fixture);
   await local.fill("[name=confirm]", fixture);
   await local.click("#auth .primary");
-  await local.waitForSelector("#account");
+  await local.waitForSelector("#hamburger");
   const ciphertext = () =>
     local.evaluate(() =>
       localStorage.getItem("agent-studio.v1.import@example.test"),
@@ -235,6 +235,7 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   const original = await ciphertext();
   assert(original && !original.includes(fixture));
   await local.goto("/dashboard");
+  await local.click("#hamburger");
   await local.click("#account");
   assert.equal((await (await other.request.get(workspace)).json()).state, null);
   await local.click("#importLocal");
@@ -262,6 +263,7 @@ test("Studio: two sessions sync previews, device choices, reports and private re
   assert.equal((await second.request.get(clip)).status(), 403);
   removed = false;
   await b.keyboard.press("Escape");
+  await b.locator("#hamburger").click();
   await b.locator("#account").click();
   await b.locator("#lock").click();
   await b.waitForURL(base + "/");

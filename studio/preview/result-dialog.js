@@ -26,9 +26,9 @@ function collapsed() {
 }
 const expanded = {
   transform: "translate(0,0) scale(1)",
-  borderRadius: "18px",
+  borderRadius: "20px",
   opacity: 1,
-  backgroundColor: "#fff",
+  backgroundColor: "#ebe8e2",
 };
 export function openResult(trigger) {
   origin = trigger;
@@ -36,7 +36,7 @@ export function openResult(trigger) {
   dialog.scrollTop = 0;
   if (reduced.matches) return;
   dialog.animate([collapsed(), expanded], {
-    duration: 350,
+    duration: 240,
     easing: "cubic-bezier(.2,.82,.22,1)",
   });
   for (const [i, el] of [...$("content").children].entries()) {

@@ -3,6 +3,7 @@ import { linux } from "./linux.js";
 import { viewerSelection, watchLinux } from "./beta-viewer.js";
 import { devices } from "./devices.js";
 import { history as pastSessions } from "./history.js";
+import { usage as usagePage } from "./usage.js";
 import { gallery } from "./gallery.js";
 import { placeOf, places } from "./places.js";
 import {
@@ -149,7 +150,7 @@ function toast(text) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), 3600);
 }
 function ask(title, body, action, callback) {
-  sheet.innerHTML = `<form class="stack"><div class="row"><h2>${esc(title)}</h2><button type="button" aria-label="Close" id="dismiss">✕</button></div>${body}<p class="error" role="alert" hidden></p>${action ? `<div class="inline"><button class="primary">${esc(action)}</button></div>` : ""}</form>`;
+  sheet.innerHTML = `<form class="stack"><div class="row"><h2>${esc(title)}</h2><button type="button" aria-label="Close" id="dismiss">Close</button></div>${body}<p class="error" role="alert" hidden></p>${action ? `<div class="inline"><button class="primary">${esc(action)}</button></div>` : ""}</form>`;
   $("dismiss").onclick = () => sheet.close();
   sheet.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
@@ -228,9 +229,13 @@ function logout() {
   location.replace("/local");
 }
 function menu(open) {
+  const was = document.body.classList.contains("menu");
   document.body.classList.toggle("menu", open);
-  $("veil").hidden = !open;
+  $("rail").inert = !open;
+  $("workspace").inert = open;
   $("hamburger")?.setAttribute("aria-expanded", String(open));
+  if (open) $("rail").querySelector("nav a")?.focus();
+  else if (was) $("hamburger")?.focus({ preventScroll: true });
 }
 function jump() {
   ask(
@@ -260,36 +265,38 @@ function jump() {
   $("query").focus();
 }
 function shell() {
-  const brand =
-    '<a href="/" class="brand"><span class="mark" aria-hidden="true"></span>Shiply</a>';
-  $("top").innerHTML =
-    `<button id="hamburger" aria-label="Toggle navigation">${glyph("menu")}</button>${brand}
- <div class="crumb"><span>${esc(account?.workspace || "Personal workspace")}</span><span class="slash">/</span>${glyph("folder")}
- ${account ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">+ New project</option></select>` : "Demo project"}</div>
- ${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
- <button id="jump" aria-label="Jump to">${glyph("search")}Jump to…<kbd>⌘ K</kbd></button>
- ${account ? "" : '<a class="primary action" href="/dashboard">Sign in</a>'}`;
-  const link = (k, name, on) =>
-    `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" class="${on ? "active" : ""}" ${on ? 'aria-current="page"' : ""}>${name}</a>`;
   const here = placeOf(route);
   const shown = (place) => place.pages.filter((k) => Object.hasOwn(pages, k));
+  // Devices and past work do not belong to a project.
+  const inProject = account && ["tests", "settings"].includes(here.id);
+  $("top").innerHTML =
+    `<button id="hamburger" aria-expanded="false" aria-controls="rail"><span class="mark" aria-hidden="true"></span>Menu</button>
+ ${here.id === "history" ? '<span class="placeName">History</span>' : ""}
+ <div class="side">${demo ? '<a class="demoExit" href="/dashboard">Exit demo</a>' : ""}
+ ${inProject ? `<select id="projects" aria-label="Switch project">${account.projects.map((p, i) => `<option value="${i}" ${account.current === i ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="new">New project</option></select>` : ""}
+ ${account ? "" : '<a href="/dashboard">Sign in</a>'}</div>`;
+  const link = (k, name, on) =>
+    `<a href="${account || k === "qa" ? "" : "/dashboard"}#${k}" ${on ? 'aria-current="page"' : ""}>${name}</a>`;
   $("rail").innerHTML =
-    brand +
-    places
+    `<button id="closeMenu"><span class="mark" aria-hidden="true"></span>Close</button>
+    <nav aria-label="Main">${places
       .filter((place) => shown(place).length)
-      .map((place) => link(shown(place)[0], place.name, place === here))
-      .join("") +
-    `<div class="bottom">${account ? `<button id="account" aria-label="Profile"><span class="avatar">${esc(account.email[0].toUpperCase())}</span><span>${esc(account.email.split("@")[0])}</span></button>` : ""}</div>`;
+      .map((place) => {
+        const inside = shown(place);
+        return `<div>${link(inside[0], place.name, place === here)}${inside.length > 1 ? `<p>${inside.map((k) => link(k, pages[k][0], k === route)).join("")}</p>` : ""}</div>`;
+      })
+      .join("")}</nav>
+    <div class="bottom">${account ? `<button id="account" aria-label="Profile"><span class="avatar">${esc(account.email[0].toUpperCase())}</span><span>${esc(account.email)}</span></button>` : ""}<a href="/">About Shiply</a></div>`;
   const inside = shown(here);
   $("subnav").hidden = inside.length < 2;
   $("subnav").innerHTML = inside
     .map((k) => link(k, pages[k][0], k === route))
     .join("");
-  $("hamburger").onclick = () =>
-    menu(!document.body.classList.contains("menu"));
-  $("veil").onclick = () => menu(false);
+  // On a phone the row scrolls, so bring the current page into it.
+  const current = $("subnav").querySelector("[aria-current]");
+  if (current) $("subnav").scrollLeft = current.offsetLeft - 20;
+  $("hamburger").onclick = () => menu(true);
   $("rail").onclick = () => menu(false);
-  $("jump").onclick = jump;
   if (!account) return;
 
   $("account").onclick = () => {
@@ -327,6 +334,7 @@ function shell() {
       );
     $("lock").onclick = logout;
   };
+  if (!inProject) return;
   if (cloud && account.role === "viewer")
     $("projects").lastElementChild.disabled = true;
   $("projects").onchange = (e) => {
@@ -397,14 +405,17 @@ function draw() {
   }
   $("qa").hidden = route !== "qa";
   section.hidden = route === "qa";
-  document.body.classList.toggle("compare", cloud && route === "live");
   document.body.dataset.place = placeOf(route).id;
   section.dataset.page = route;
   section.innerHTML = "";
   if (route !== "qa") views[route]();
 }
+// Devices and History have no page around them, only a name for screen readers.
+function bare(name) {
+  section.innerHTML = `<h1 class="unseen">${name}</h1><div id="body"></div>`;
+}
 function heading(text, action, fn) {
-  section.innerHTML = `<div class="row title"><div><h1>${pages[route][0]}</h1><p>${text}</p></div>${action ? `<button class="primary action" id="create">${glyph("plus")}${action}</button>` : ""}</div><div id="body"></div>`;
+  section.innerHTML = `<div class="row title"><div><h1>${pages[route][0]}</h1>${text ? `<p>${text}</p>` : cloud ? "" : "<p></p>"}</div>${action ? `<button class="primary action" id="create">${action}</button>` : ""}</div><div id="body"></div>`;
   if (action) $("create").onclick = fn;
 }
 const badge = (v, on = false) =>
@@ -681,12 +692,10 @@ function renderActivity() {
     }),
   );
   $("activity").innerHTML =
-    `<div><div class="cap">Concurrency</div><div class="total">${open}<span> / ${active.max}</span></div><p>Open sandboxes</p></div>
+    `<div><div class="total">${open}<span> / ${active.max}</span></div><p>open now, of the most allowed</p></div>
  <div class="plot"><svg viewBox="0 -4 1000 110" preserveAspectRatio="none" role="img" aria-label="Local sandboxes over ${minutes} min, scale 0 to ${peak}, ${open} now">
- <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#416afb" stop-opacity=".16"/><stop offset="1" stop-color="#416afb" stop-opacity=".01"/></linearGradient></defs>
- <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="#8194a649" stroke-dasharray="3 4" />
- <path d="${path}V100H0Z" fill="url(#area)" />
- <path d="${path}" stroke="#3759ef" stroke-width="2" vector-effect="non-scaling-stroke" fill="none" />
+ <path d="M0 100H1000" class="base" vector-effect="non-scaling-stroke" />
+ <path d="${path}" class="trace" vector-effect="non-scaling-stroke" />
  </svg><div class="row">${labels.map((l) => `<span>${l}</span>`).join("")}</div></div>`;
   for (const el of section.querySelectorAll("[data-start]"))
     el.textContent = elapsed(Number(el.dataset.start), now);
@@ -809,29 +818,19 @@ function limits() {
   };
 }
 function usage() {
-  const logs = active.sandboxes;
-  const count = logs.filter((x) => !x.ended).length;
-  heading("Activity for the selected project.");
-  $("body").innerHTML =
-    `<div class="summaryline"><div class="panel"><p>Sandbox launches</p><strong>${logs.length}</strong></div><div class="panel"><p>Open sandboxes</p><strong>${count} / ${active.max}</strong><progress max="${active.max}" value="${count}"></progress></div><div class="panel"><p>Imported QA runs</p><strong>${active.report?.runs.length || 0}</strong></div></div><div class="panel"><h2>Launches by platform</h2>${
-      profiles
-        .map((p) => {
-          const n = logs.filter((s) => s.model === p.model).length;
-          return n
-            ? `<div class="row">${p.name}<b>${n}</b></div><progress value="${n}" max="${logs.length}"></progress>`
-            : "";
-        })
-        .join("") || "<p>No launches recorded.</p>"
-    }<button class="outline" id="usageExport">Export activity</button></div>`;
-  if (cloud) {
-    const panel = document.createElement("div");
-    $("body").prepend(panel);
-    stopMonitors = linux(panel, esc, true);
-  }
+  bare("Usage");
+  stopMonitors = usagePage($("body"), {
+    esc,
+    toast,
+    cloud,
+    project: active,
+    profiles,
+    report: active.report,
+  });
   $("usageExport").onclick = () =>
     download(
       "usage.json",
-      logs.map(({ id, model, started, ended }) => ({
+      active.sandboxes.map(({ id, model, started, ended }) => ({
         id,
         model,
         started,
@@ -1150,7 +1149,7 @@ const views = {
   },
   linux() {
     heading(
-      "Private beta · Linux browsers and web emulation. Native verification pending.",
+      "Checks a website in Linux browsers. iPhone and Android results here are simulated. Private beta.",
     );
     const body = $("body");
     const stop = linux(body, esc);
@@ -1167,13 +1166,14 @@ const views = {
     };
   },
   history() {
-    heading("Past devices, recordings and tasks.");
+    bare("History");
     stopMonitors = pastSessions($("body"), { ask, esc, toast });
   },
   live() {
     if (cloud) {
       const selection = viewerSelection();
-      heading("");
+      if (selection.kind === "run") heading("");
+      else bare("Devices");
       const body = $("body");
       if (selection.kind === "run")
         stopMonitors = watchLinux(body, ask, esc, selection);

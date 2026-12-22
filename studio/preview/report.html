@@ -4,19 +4,18 @@
     <link rel="icon" type="image/svg+xml" href="assets/shiply.svg" />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Shiply · Workspace</title>
+    <title>Shiply</title>
 
     <meta name="application-name" content="Shiply" />
     <meta property="og:site_name" content="Shiply" />
     <link rel="stylesheet" href="brand.css" />
     <link rel="stylesheet" href="device-frames.css" />
     <link rel="stylesheet" href="report.css" />
-    <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="studio.css" />
     <script type="module" src="workspace.js?v=private-viewer"></script>
   </head>
   <body>
-    <aside id="rail"></aside>
-    <button id="veil" aria-label="Close navigation" hidden></button>
+    <div id="rail" role="dialog" aria-label="Menu" inert></div>
     <div id="workspace">
       <header id="top"></header>
       <nav id="subnav" aria-label="In this section" hidden></nav>
@@ -24,7 +23,7 @@
       <main id="qa" hidden>
         <div class="row title">
           <div>
-            <h1>QA report</h1>
+            <h1>Test report</h1>
             <div id="source"></div>
           </div>
           <div class="tools">
@@ -37,7 +36,7 @@
               accept=".json,.webm,.mp4"
             />
             <select id="history" aria-label="Run history"></select
-            ><button class="primary" id="download">Export ↓</button>
+            ><button class="primary" id="download">Export</button>
           </div>
         </div>
         <p id="error" role="alert" hidden></p>
@@ -51,7 +50,7 @@
         </div>
         <div id="matrix"></div>
         <details>
-          <summary>Sessions & costs</summary>
+          <summary>Devices and costs</summary>
           <div id="sessions"></div>
         </details>
         <footer id="evidence"></footer>
@@ -64,7 +63,7 @@
     <dialog id="sheet"></dialog>
     <div id="toast" role="status" hidden></div>
     <dialog id="detail" aria-labelledby="caseTitle">
-      <button id="close" autofocus aria-label="Close">×</button>
+      <button id="close" autofocus aria-label="Close">Close</button>
       <div id="content"></div>
     </dialog>
   </body>

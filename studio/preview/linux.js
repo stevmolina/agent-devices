@@ -20,7 +20,7 @@ export function linux(root, esc, usage = false) {
       <p>Simulated after Linux passed</p><b>${data.simulatedMinutes} min · ${money(data.simulatedMinutes)}</b></article>`;
   }
   function showPlan(data) {
-    plan.innerHTML = `<div class="panel"><h2>Huerta Humboldt · Synthetic booking</h2>
+    plan.innerHTML = `<div class="panel"><h2>Sample booking, Huerta Humboldt</h2>
     <p>Six Linux browser profiles. File names guide routing only. No code is uploaded.</p>
     <label>Changed files<textarea rows="2" maxlength="4000">shared/native/booking.ts</textarea></label>
     <label><input type="checkbox" checked> iOS build ready</label>
@@ -88,7 +88,7 @@ export function linux(root, esc, usage = false) {
     message.textContent = running
       ? "Running Linux checks · You can return here later."
       : !data.enabled
-        ? "Preview only · Isolated runner disabled."
+        ? "Preview only. Runs are turned off here."
         : !data.canRun
           ? "Read-only access."
           : "";
