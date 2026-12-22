@@ -6,6 +6,8 @@ import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
 import { digest, scopedSubject, type Store } from "./store.js";
 import type { Connections } from "./connections.js";
 import { Fault } from "./provider.js";
+import { userCode, type Links } from "./links.js";
+import { studioLinkRoutes } from "./link-routes.js";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
@@ -42,6 +44,7 @@ export function studioApi(
   qaOwner?: string,
   connections?: Connections,
   audit?: (event: Record<string, unknown>) => void,
+  links?: Links,
 ) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
@@ -90,13 +93,20 @@ export function studioApi(
     res.sendFile("report.html", { root: studioRoot }),
   );
   router.use("/ui", studioAssets(false));
+  const linkCode = (value: unknown) =>
+    typeof value === "string" && userCode.test(value) ? value : undefined;
   router.get("/login", (req, res) => {
     const key = ["run", "task"].find(
       (k) => z.uuid().safeParse(req.query[k]).success,
     );
     const route = key ? key + "." + req.query[key] + "." : "";
+    const link = linkCode(req.query.link);
     const verifier =
-      (req.query.view === "live" ? "live." + route : "") + nonce();
+      (link
+        ? "link." + link + "."
+        : req.query.view === "live"
+          ? "live." + route
+          : "") + nonce();
     res.cookie(flow, verifier, { ...options, maxAge: 600000 });
     res.redirect(
       "https://api.workos.com/user_management/authorize?" +
@@ -146,7 +156,9 @@ export function studioApi(
       origin +
         (verifier.startsWith("live.")
           ? "/studio-api/ui/dashboard" + target + "#live"
-          : "/dashboard"),
+          : verifier.startsWith("link.") && linkCode(kind)
+            ? "/dashboard?link=" + kind + "#connections"
+            : "/dashboard"),
     );
   });
   const find = (token: string) =>
@@ -179,7 +191,8 @@ export function studioApi(
     // A viewer cannot change shared data. Their own Mac is theirs to connect
     // and control, and /live checks what they may do on it.
     const readOnly =
-      member.role === "viewer" && !/^\/(connections|live)(\/|$)/.test(req.path);
+      member.role === "viewer" &&
+      !/^\/(connections|links|live)(\/|$)/.test(req.path);
     if (
       req.method !== "GET" &&
       (readOnly || req.get("X-Studio") !== res.locals.binding)
@@ -218,6 +231,7 @@ export function studioApi(
       "/live",
       studioLive(store, db, (token) => !!find(token)),
     );
+  if (links) router.use("/links", studioLinkRoutes(links, audit));
   // The person is always the signed-in one, never a value from the request.
   const connectionSubject = (res: express.Response) => {
     const { subject, org } = res.locals.identity as Identity;
