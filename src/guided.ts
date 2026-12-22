@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  androidNeeds,
   Fault,
   kind,
   model,
@@ -45,12 +46,18 @@ export const guidedSchema = z
     os,
     kind,
     model: model.optional(),
+    android: androidNeeds.optional(),
+    expectedSeconds: z.int().min(1).max(900).optional(),
     minutes: z.int().min(1).max(15).default(5),
     maxCents: z.int().nonnegative().optional(),
     allowCharges: z.boolean().default(false),
     steps: z.array(step).min(1).max(8),
   })
   .refine(validTargetModel, { message: "Incompatible model", path: ["model"] })
+  .refine(({ os, android }) => !android || os === "android", {
+    message: "android needs require os android",
+    path: ["android"],
+  })
   .refine(
     ({ steps }) => {
       const recordings = steps.filter((s) => s.type === "record");
@@ -149,8 +156,12 @@ export async function guided(call: Call, input: Input) {
     capabilities,
     minutes,
     maxCents: input.maxCents,
+    ...(input.android ? { android: input.android } : {}),
+    ...(input.expectedSeconds
+      ? { expectedSeconds: input.expectedSeconds }
+      : {}),
   };
-  const { offers } = await call("device_plan", target);
+  const { offers, decision: planned } = await call("device_plan", target);
   const selected =
     Array.isArray(offers) && offers.find((o) => o.reason === null);
   if (!selected && Array.isArray(offers)) {
@@ -184,13 +195,17 @@ export async function guided(call: Call, input: Input) {
     if (status.leases.length || status.revision !== 0)
       return { task, state: "not_replayed" as const, results: [] };
 
+    // With an approved cap the booking may move to another provider if the
+    // first one refuses. Without one it stays pinned to the planned offer.
+    const pinned = input.maxCents === undefined || !input.allowCharges;
     const booked = await call("device_acquire", {
       ...target,
       task,
       key,
       maxCents: input.maxCents ?? selected.reservationCents,
-      quoteId: selected.quoteId,
-      expectedProvider: provider,
+      ...(pinned
+        ? { quoteId: selected.quoteId, expectedProvider: provider }
+        : {}),
     });
     const { lease } = booked;
     requireThat(
@@ -200,7 +215,7 @@ export async function guided(call: Call, input: Input) {
     const results: Record<string, unknown>[] = [];
     let error: string | undefined;
     try {
-      requireThat(booked.provider === provider, "ROUTE_CHANGED");
+      requireThat(!pinned || booked.provider === provider, "ROUTE_CHANGED");
       for (const action of steps) {
         const { type } = action;
         if (type === "checkpoint") {
@@ -232,7 +247,15 @@ export async function guided(call: Call, input: Input) {
       error = e instanceof Fault ? e.message : "OPERATION_FAILED";
     }
     const receipt = await release(call, task, lease);
-    const result = { task, lease, provider, results, release: receipt };
+    const result = {
+      task,
+      lease,
+      provider:
+        typeof booked.provider === "string" ? booked.provider : provider,
+      results,
+      release: receipt,
+      decision: booked.decision ?? planned ?? null,
+    };
     if (receipt.state !== "released")
       return {
         ...result,

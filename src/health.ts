@@ -11,11 +11,16 @@ export class ProviderHealth {
   >();
   constructor(private now: () => number = Date.now) {}
   failed(scope: string, error: unknown) {
-    if (error instanceof KeyRejected)
+    if (
+      error instanceof KeyRejected ||
+      (error instanceof Fault && error.message.endsWith("_KEY_REJECTED"))
+    )
       this.seen.set(scope, { state: "expired", at: this.now() });
     else if (
       !(error instanceof Fault) ||
-      /_UNAVAILABLE$|^PROVIDER_FAILED$/.test(error.message)
+      /_UNAVAILABLE$|_NOT_ALLOWED$|_BILLING$|^PROVIDER_FAILED$/.test(
+        error.message,
+      )
     )
       this.seen.set(scope, { state: "unreachable", at: this.now() });
   }

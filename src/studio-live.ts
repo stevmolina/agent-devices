@@ -3,16 +3,25 @@ import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { closed, type Store } from "./store.js";
-import { requireThat } from "./provider.js";
+import { androidNeeds, requireThat } from "./provider.js";
 import type { Command } from "./schema.js";
+import type { Offer } from "./routing.js";
 
 const pair = { task: z.uuid(), lease: z.uuid() };
 const os = z.enum(["android", "ios"]).default("android");
+const android = androidNeeds.optional();
 const request = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("quote"), os }),
+  z.strictObject({
+    op: z.literal("plan"),
+    os: z.enum(["android", "ios", "linux"]),
+    minutes: z.int().min(1).max(15).default(5),
+    android,
+  }),
+  z.strictObject({ op: z.literal("quote"), os, android }),
   z.strictObject({
     op: z.literal("launch"),
     os,
+    android,
     confirmed: z.literal(true),
     quoteId: z.string().regex(/^[a-f0-9]{64}$/),
     maxCents: z.int().nonnegative(),
@@ -52,8 +61,15 @@ const targets = {
   android: { os: "android", kind: "emulator", model: "phone" },
   ios: { os: "ios", kind: "simulator", model: "iphone" },
 };
+// What "plan" may price. Linux is compared here but never launched.
+const planTargets = {
+  android: { ...targets.android, capabilities: ["screen", "tap"] },
+  ios: { ...targets.ios, capabilities: ["screen", "tap"] },
+  linux: { os: "linux", kind: "vm", capabilities: ["files"] },
+};
 export function studioDevice(target: { os: string; kind: string }) {
   return (
+    (target.os === "android" && target.kind === "container") ||
     (target.kind === "vm" &&
       ["macos", "linux", "windows"].includes(target.os)) ||
     Object.values(targets).some(
@@ -124,6 +140,13 @@ export function studioLive(
             !l.privateOwner &&
             !!res.locals.access.view &&
             l.target.capabilities.includes("tap"),
+          ...(l.decision ? { decision: l.decision } : {}),
+          ...(l.usedSeconds !== undefined
+            ? { usedSeconds: l.usedSeconds }
+            : {}),
+          ...(l.measuredCents !== undefined
+            ? { measuredCents: l.measuredCents }
+            : {}),
           state:
             l.until <= Date.now() && l.state === "ready" ? "Expired" : l.state,
           until: l.until,
@@ -169,19 +192,43 @@ export function studioLive(
     const { subject, book, execute, run } = res.locals.access as Access;
     const { token } = res.locals;
     if (!execute) return res.sendStatus(403);
-    if (a.op === "quote" || a.op === "launch") {
+    if (a.op === "plan" || a.op === "quote" || a.op === "launch") {
       if (!book) return res.sendStatus(403);
-      const target = {
-        ...targets[a.os],
-        capabilities: ["screen", "tap"],
-        minutes: 5,
-      };
-      const { selected } = await run("device_plan", target);
+      if (a.android && a.os !== "android") return res.sendStatus(400);
+      const needs = a.android ? { android: a.android } : {};
+      if (a.op === "plan") {
+        const { offers, decision } = await run("device_plan", {
+          ...planTargets[a.os],
+          ...needs,
+          minutes: a.minutes,
+        });
+        return res.json({
+          decision: decision ?? null,
+          offers: (offers as Offer[])
+            .filter(
+              (o) =>
+                o.reason !== "wrong OS or kind" && o.reason !== "wrong model",
+            )
+            .map((o) => ({
+              provider: o.provider,
+              kind: o.target.kind,
+              expectedCents: o.expectedCents,
+              reservationCents: o.reservationCents,
+              reason: o.reason,
+            })),
+        });
+      }
+      const target = { ...planTargets[a.os], ...needs, minutes: 5 };
+      const { selected, decision } = await run("device_plan", target);
       if (!selected || selected.reservationCents == null)
         return res.sendStatus(409);
       const { quoteId, reservationCents } = selected;
       if (a.op === "quote")
-        return res.json({ quoteId, maxCents: reservationCents });
+        return res.json({
+          quoteId,
+          maxCents: reservationCents,
+          decision: decision ?? null,
+        });
       if (a.quoteId !== quoteId || a.maxCents !== reservationCents)
         return res.sendStatus(409);
       const { task } = await run("task_create", {

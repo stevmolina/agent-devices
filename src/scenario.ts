@@ -69,7 +69,7 @@ export async function scenario(
     async (lease) => {
       const b = await call("inbox_read", { lease });
       requireThat(
-        "decision" in b &&
+        "calls" in b &&
           (keep
             ? b.decision === "OK" && b.message === "B" && b.calls === 2
             : b.decision === "DENIED" && b.calls === 1),

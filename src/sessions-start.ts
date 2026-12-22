@@ -5,7 +5,6 @@ import { z } from "zod";
 import { readGoal, type Platform, type Reading, type Stage } from "./goal.js";
 import type { Operations } from "./operations.js";
 import {
-  browser as browsers,
   Fault,
   normalizedModel,
   requireThat,
@@ -13,7 +12,7 @@ import {
   type Provider,
   type Target,
 } from "./provider.js";
-import { quotePrice, type Offer } from "./routing.js";
+import { compareOffers, quotePrice, type Offer } from "./routing.js";
 import { schemas, type Inputs, type SessionCommand } from "./schema.js";
 import { accountHash, closed, digest, type Lease, type Task } from "./store.js";
 
@@ -56,6 +55,7 @@ const providerNames: Record<string, string> = {
   limrun: "Limrun",
   "agent-computer": "Agent Computer",
   namespace: "Namespace",
+  instabox: "InstaBox",
 };
 const osNames: Record<Target["os"], string> = {
   linux: "Linux",
@@ -155,6 +155,12 @@ type Candidate = {
   free: boolean;
 };
 
+// An Android container runs only some apps. The goal never says whether this
+// one does, and Shiply does not guess, so it is used only when it is named.
+const appNote = "Runs x86_64 apps without Google Play only. Name it to use it.";
+const usable = (t: Target, pinned?: string) =>
+  !t.limits || pinned !== undefined;
+
 // Every device that can do it, open or not.
 function eligible(
   ctx: StartContext,
@@ -168,6 +174,7 @@ function eligible(
     for (const target of provider.targets) {
       const id = deviceId(provider.id, target);
       if (!wanted(target) || (pinned !== undefined && id !== pinned)) continue;
+      if (!usable(target, pinned)) continue;
       // A private runner is only used when it is named.
       if (provider.id === "private" && pinned === undefined) continue;
       const asked = request(target);
@@ -196,27 +203,17 @@ function eligible(
   return found;
 }
 
-// Total added cost, then availability, then startup. Reuse of a lease this
-// task already holds is decided before this.
+// The ranking of device_plan, across kinds of device: free first, then
+// expected cost per successful start, then startup.
 function rank(list: Candidate[], paid: boolean) {
-  const key = (c: Candidate) => [
-    c.cost,
-    c.offer.estimatedCents ?? Infinity,
-    c.provider.availability?.(c.target) === "available" ? 0 : 1,
-    c.offer.startupMs ?? Infinity,
-    c.target.browser ? browsers.options.indexOf(c.target.browser) : 0,
-  ];
   return list
     .filter((c) => !c.offer.reason && (c.free || paid))
-    .sort((a, b) => {
-      const x = key(a),
-        y = key(b);
-      for (const [i, value] of x.entries())
-        if (value !== y[i]) return value < y[i] ? -1 : 1;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
+    .sort(
+      (a, b) =>
+        compareOffers(a.offer, b.offer) ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
 }
-
 function entry(c: Candidate) {
   return {
     ...describe(c.provider.id, c.target),
@@ -341,7 +338,11 @@ function policyView(ctx: StartContext) {
   };
 }
 
-export function deviceList(ctx: StartContext) {
+// The free capacity checks planning always runs first.
+const refresh = (ctx: StartContext) => ctx.ops.capacity(ctx.owner, true);
+
+export async function deviceList(ctx: StartContext) {
+  await refresh(ctx);
   const devices = new Map<string, Record<string, unknown>>();
   const paid = paidOn(ctx);
   for (const p of inventory(ctx)) {
@@ -363,10 +364,10 @@ export function deviceList(ctx: StartContext) {
       else if (capacity === "saturated") {
         availability = "busy";
         note = "In use.";
-      } else if (capacity === "unavailable") {
+      } else if (capacity === "unavailable" || capacity === "unknown") {
         availability = "offline";
         note = "Not answering.";
-      }
+      } else if (target.limits) note = appNote;
       const { provider, ...device } = describe(p.id, target);
       if (devices.has(device.id)) continue;
       devices.set(device.id, {
@@ -393,7 +394,11 @@ export function deviceList(ctx: StartContext) {
   };
 }
 
-export function deviceRoute(ctx: StartContext, input: Inputs["device_route"]) {
+export async function deviceRoute(
+  ctx: StartContext,
+  input: Inputs["device_route"],
+) {
+  await refresh(ctx);
   const read: Reading = readGoal(input.goal, input.platform);
   const minutes = input.minutes ?? defaultMinutes;
   // A named device is shown for the first stage it can do.
@@ -521,6 +526,7 @@ async function bookStage(
   id: string,
   { approval, ceiling }: { approval?: string; ceiling?: number | "free" },
 ): Promise<Answer> {
+  await refresh(ctx);
   let task = load(ctx, id);
   const s = task.start;
   const stage = s.stages[s.stage] as Stage;
