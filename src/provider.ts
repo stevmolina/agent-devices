@@ -32,6 +32,11 @@ export type OS = z.infer<typeof os>;
 export type Kind = z.infer<typeof kind>;
 export type Model = z.infer<typeof model>;
 export type Capability = z.infer<typeof capability>;
+// A booking lasts this long at most, unless its provider allows longer.
+export const MAX_MINUTES = 15;
+// What a person's own Mac allows: a booking, and a command in the background.
+export const OWN_MAC_MINUTES = 120;
+export const OWN_MAC_COMMAND_MINUTES = 30;
 export type Target = {
   os: OS;
   kind: Kind;
@@ -68,6 +73,9 @@ export function normalizedModel(target: Target) {
 
 export type Action =
   | { type: "exec"; cmd: string }
+  // Own-Mac only: a command that outlasts one request, polled by its job id.
+  | { type: "exec-start"; cmd: string; minutes?: number }
+  | { type: "exec-status"; job: string }
   | { type: "write"; path: string; data: Buffer }
   | { type: "read"; path: string }
   // Own-Mac only: any path on the Mac, up to 32 MiB.
@@ -103,7 +111,12 @@ export type Action =
       y: number;
     }
   | { type: "record"; state: "start" | "stop" };
-export type Result = { data?: Buffer; text?: string; exitCode?: number };
+export type Result = {
+  data?: Buffer;
+  text?: string;
+  exitCode?: number;
+  job?: string;
+};
 export interface Provider {
   id: string;
   targets: Target[];
@@ -123,6 +136,8 @@ export interface Provider {
   // Billed to the signed-in person's own account and present only in their
   // registry. Never metered against the shared budget.
   personal?: boolean;
+  // Longest booking it accepts, when over MAX_MINUTES.
+  maxMinutes?: number;
   budgetRemainingCents?(): number;
   noteBudgetDenial?(allocation: string, cents: number): void;
   acquire(input: {
@@ -155,6 +170,9 @@ export function requireThat(value: unknown, code: string): asserts value {
 }
 export function needs(a: Action): Capability {
   switch (a.type) {
+    case "exec-start":
+    case "exec-status":
+      return "exec";
     case "write":
     case "read":
     case "upload":

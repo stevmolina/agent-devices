@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  MAX_MINUTES,
+  OWN_MAC_MINUTES,
   Fault,
   normalizedModel,
   requireThat,
@@ -222,6 +224,7 @@ function rank(offer: Offer, strategy: RoutingOptions["strategy"]) {
 
 const budgetReason = "shared spending limit";
 const capReason = "reservation exceeds your cost limit";
+const durationReason = "booking is too long for this provider";
 const priceReason = "unknown price";
 const stalePriceReason = "stale price";
 
@@ -254,7 +257,7 @@ export function planOffers(
 ): Offer[] {
   const { minutes = 5, idleSeconds = 0, owner, strategy, reuse } = options;
   requireThat(
-    Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= 15,
+    Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= OWN_MAC_MINUTES,
     "INVALID_DURATION",
   );
   requireThat(
@@ -315,6 +318,8 @@ export function planOffers(
         provider.id !== options.expectedProvider
       )
         reason = "provider is pinned";
+      else if (minutes > (provider.maxMinutes ?? MAX_MINUTES))
+        reason = durationReason;
 
       const reused =
         !reason &&
@@ -446,6 +451,8 @@ export function selectOffer(
   }
   if (offers.some((offer) => offer.reason === capReason))
     throw new Fault("MAX_COST_EXCEEDED");
+  if (offers.some((offer) => offer.reason === durationReason))
+    throw new Fault("INVALID_DURATION");
   const closedBy = options.personalOnly as keyof typeof personalReasons;
   if (
     Object.hasOwn(personalReasons, closedBy) &&

@@ -11,6 +11,8 @@ import {
   requireThat,
   type Action,
   type Capability,
+  OWN_MAC_COMMAND_MINUTES,
+  OWN_MAC_MINUTES,
   type Provider,
   type Result,
 } from "./provider.js";
@@ -258,6 +260,11 @@ const TRIM = `for f in out err; do s=$(wc -c <"$1/$f"); if [ "$s" -gt ${MAX_OUTP
 // A detached root sleep, then the Mac powers itself off. Alive after two
 // seconds means sudo accepted it.
 const ARM = `nohup sudo -n /bin/sh -c 'sleep "$1"; exec /sbin/shutdown -h now' sh "$1" >/dev/null 2>&1 </dev/null & p=$!; sleep 2; kill -0 "$p"`;
+// A background command carries its own time limit, so it stops even if Shiply
+// is gone. $1 is the limit in seconds, $2 the command.
+const JOB = `k(){ for c in $(pgrep -P "$1" 2>/dev/null); do k "$c"; done; kill -9 "$1" 2>/dev/null; }; /bin/zsh -lc 'cd "$HOME/shiply" && eval "$1"' zsh "$2" 2>&1 & p=$!; ( sleep "$1"; echo "[stopped: ran past its time limit]"; k "$p" ) & w=$!; wait "$p"; rc=$?; k "$w"; exit "$rc"`;
+// How much of a running log one status call returns.
+const TAIL = 16 * 1024;
 const APPEND = `mkdir -p -- "$(dirname -- "$2")" && cat -- "$1" >> "$2"; r=$?; rm -f -- "$1"; exit $r`;
 
 // Events are posted from inside the Mac. Clicks sent from outside close
@@ -504,6 +511,49 @@ export function namespace(
     };
   }
 
+  async function execStart(entry: Entry, cmd: string, minutes = 3) {
+    requireThat(
+      typeof cmd === "string" && !cmd.includes("\0"),
+      "INVALID_COMMAND",
+    );
+    requireThat(
+      Number.isInteger(minutes) &&
+        minutes >= 1 &&
+        minutes <= OWN_MAC_COMMAND_MINUTES,
+      "INVALID_DURATION",
+    );
+    const dir = await launch(
+      entry.box,
+      ["/bin/sh", "-c", JOB, "sh", String(minutes * 60), cmd],
+      Date.now() + 60_000,
+    );
+    const job = dir.slice(STATE.length + 1);
+    return { job, text: `Started. Poll exec-status. Full log: ${dir}/out` };
+  }
+
+  // No exit code means the command is still running.
+  async function execStatus(entry: Entry, job: string) {
+    requireThat(/^[a-f0-9-]{36}$/.test(job), "UNKNOWN_JOB");
+    const dir = `${STATE}/${job}`;
+    requireThat(await guard(() => entry.box.exists(dir)), "UNKNOWN_JOB");
+    // Checked before the log is read, so a finished command has all of it.
+    const done = await guard(() => entry.box.exists(dir + "/code"));
+    const exitCode = done
+      ? Number(await note(entry, dir + "/code"))
+      : undefined;
+    await ok(entry, [
+      "/bin/sh",
+      "-c",
+      `tail -c ${TAIL} "$1/out" >"$1/tail"`,
+      "sh",
+      dir,
+    ]);
+    const text = (await get(entry, dir + "/tail", TAIL, sdkMs)).toString(
+      "utf8",
+    );
+    return { job, text, ...(done ? { exitCode } : {}) };
+  }
+
   async function put(entry: Entry, path: string, data: Buffer) {
     requireThat(data.length <= MAX_FILE, "FILE_TOO_LARGE");
     // A lost reply is harmless: writing the same bytes again is idempotent.
@@ -708,6 +758,10 @@ export function namespace(
     switch (action.type) {
       case "exec":
         return exec(entry, action.cmd);
+      case "exec-start":
+        return execStart(entry, action.cmd, action.minutes);
+      case "exec-status":
+        return execStatus(entry, action.job);
       case "write":
       case "read":
       case "upload":
@@ -782,6 +836,7 @@ export function namespace(
   return {
     id: "namespace",
     personal: true,
+    maxMinutes: OWN_MAC_MINUTES,
     accountTag: tag,
     targets: [{ os: "macos", kind: "vm", capabilities }],
 
@@ -793,7 +848,7 @@ export function namespace(
         "UNSUPPORTED_TARGET",
       );
       requireThat(
-        Number.isInteger(minutes) && minutes >= 1 && minutes <= 15,
+        Number.isInteger(minutes) && minutes >= 1 && minutes <= OWN_MAC_MINUTES,
         "INVALID_MINUTES",
       );
       requireThat(dispatch, "DISPATCH_REQUIRED");

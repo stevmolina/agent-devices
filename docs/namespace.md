@@ -43,6 +43,7 @@ Always release and check for `released`.
 | Action                                                 | Notes                                                   |
 | ------------------------------------------------------ | ------------------------------------------------------- |
 | `exec`                                                 | Shell command in `~/shiply`. Stops after 3 minutes.     |
+| `exec-start`, `exec-status`                            | A command in the background, up to 30 minutes.          |
 | `upload`, `download`                                   | Path is absolute or relative to `~/shiply`.             |
 | `write`, `read`                                        | Small text files in `~/shiply`.                         |
 | `screen`, `tap`, `drag`, `scroll`, `type`, `press-key` | The screenshot is 1280x800. Coordinates are its pixels. |
@@ -53,12 +54,25 @@ Over MCP, `screen` returns a picture. REST and the CLI return base64 in JSON.
 
 One Mac runs one action at a time. The Studio live view also takes screenshots. Actions wait up to 20 seconds for their turn. On `BUSY`, wait a few seconds and send the same action again. Do not release.
 
-Run long builds in the background and poll the log.
+## Long builds
+
+Book enough time first, up to 120 minutes, and set `maxCents` to cap the cost. At about 6 cents a minute, 60 minutes reserves about $3.72 and 120 minutes about $7.32. Release as soon as the build is done.
+
+Start the build with `exec-start`. `minutes` is its time limit, 1 to 30, and 3 when left out. The reply holds a `job`.
 
 ```sh
-nohup xcodebuild -scheme App > build.log 2>&1 &
-tail -n 40 build.log
+pnpm devices device_act '{"task":"TASK","lease":"LEASE","action":{"type":"exec-start","cmd":"xcodebuild -scheme App build","minutes":30}}'
+pnpm devices device_act '{"task":"TASK","lease":"LEASE","action":{"type":"exec-status","job":"JOB"}}'
 ```
+
+- Poll `exec-status` every 30 to 60 seconds. It returns the last 16 KB of output. `exitCode` appears when the command ends.
+- The full log is at `/Users/runner/.shiply/JOB/out`. Fetch it with `download`.
+- One background command runs at a time. A second one gets `COMMAND_RUNNING`.
+- You can still take screenshots and run short commands while it runs.
+- A running command keeps the Mac from idle release. The booked end still deletes the Mac.
+- The Mac itself stops a command at its time limit and notes that in the log.
+
+Fetch sources on the Mac with `git` or `curl`. That is much faster than `upload`, which sends 135 KB per call.
 
 ## Cancel a key
 
@@ -80,10 +94,10 @@ Release your Macs before you cancel a key. Shiply cannot delete a Mac with a can
 
 ## Limits
 
-- One booking lasts 15 minutes at most.
+- One booking lasts 120 minutes at most.
 - Your Namespace plan sets how many Macs you can run.
 - The Mac is size M with macOS 26.x.
-- A command stops after 3 minutes. Output keeps the last 256 KB.
+- An `exec` stops after 3 minutes and keeps the last 256 KB of output. `exec-start` allows 30 minutes.
 - Upload takes 135 KB per call. Send larger files in pieces with `"append":true`.
 - Download takes files up to 32 MiB.
 - One transfer has 3 minutes. A 5 MB download can take 30 seconds on a slow link.

@@ -31,7 +31,7 @@ const descriptions: Record<Command, string> = {
   artifact_read: "Read one private source file or screen by task and revision.",
 };
 const ownMacs =
-  " On your own connected Mac (macos vm), exec runs a shell command in the ~/shiply folder, and upload and download move files by path.";
+  " On your own connected Mac (macos vm), exec runs a shell command in the ~/shiply folder, and upload and download move files by path. exec stops after 3 minutes. For a build, use exec-start with minutes up to 30, then poll exec-status with its job until exitCode appears. A booking can last up to 120 minutes.";
 const connectHint =
   "Connect your own Namespace account in Studio, Connections, to use a cloud Mac.";
 const safe = (e: unknown) =>

@@ -386,8 +386,14 @@ export class Operations {
       if ("action" in args) {
         const a = args.action;
         const own = this.ownMac(t, l);
-        // Moving files by path is only for a Mac on the person's own account.
-        if (a.type === "upload" || a.type === "download")
+        // Moving files by path and background commands are only for a Mac on
+        // the person's own account.
+        if (
+          a.type === "upload" ||
+          a.type === "download" ||
+          a.type === "exec-start" ||
+          a.type === "exec-status"
+        )
           requireThat(own, "UNSUPPORTED_ACTION");
         if (member && !own) {
           requireThat(
@@ -438,6 +444,9 @@ export class Operations {
               this.db.save(t);
             }
           }
+          // One at a time, or the sweeper would lose track of the first.
+          if (a.type === "exec-start" && l.command)
+            requireThat(!(await this.commandRunning(t, l)), "COMMAND_RUNNING");
           const result = await this.act(
             t,
             l,
@@ -454,6 +463,22 @@ export class Operations {
                     }
                   : a,
           );
+          if (a.type === "exec-start" && result.job) {
+            const minutes = a.minutes ?? 3;
+            // A minute more, for the Mac to stop it and write its exit code.
+            l.command = {
+              job: result.job,
+              until: Date.now() + (minutes + 1) * 60_000,
+            };
+            this.db.save(t);
+          } else if (
+            a.type === "exec-status" &&
+            result.exitCode !== undefined &&
+            l.command?.job === a.job
+          ) {
+            delete l.command;
+            this.db.save(t);
+          }
           if (
             a.type === "record" &&
             (a.state === "stop" || l.target.os === "android")
@@ -464,6 +489,7 @@ export class Operations {
           return {
             text: result.text,
             exitCode: result.exitCode,
+            job: result.job,
             base64: result.data?.toString("base64"),
             // A tap on their own Mac uses these pixels.
             ...(own && a.type === "screen" ? pngSize(result.data) : {}),
@@ -1014,6 +1040,30 @@ export class Operations {
       !this.hasViewer(l)
     );
   }
+  // Whether the background command still runs. A Mac that cannot be asked
+  // counts as running until the command's own time limit.
+  private async commandRunning(t: Task, l: Lease) {
+    const command = l.command;
+    if (!command || Date.now() >= command.until) return false;
+    try {
+      const { exitCode } = await this.act(t, l, {
+        type: "exec-status",
+        job: command.job,
+      });
+      return exitCode === undefined;
+    } catch {
+      return true;
+    }
+  }
+  // A running command is activity. One that just ended gets a fresh idle
+  // period, so its result can still be read.
+  private async keepForCommand(t: Task, l: Lease) {
+    if (!l.command || Date.now() >= l.command.until) return false;
+    if (!(await this.commandRunning(t, l))) delete l.command;
+    l.lastActivityAt = Date.now();
+    this.db.save(t);
+    return true;
+  }
   async sweep() {
     await Promise.all(
       this.db.active().map(async (t) => {
@@ -1021,11 +1071,13 @@ export class Operations {
         await this.lock(t, async () => {
           for (const l of t.leases) {
             const now = Date.now();
-            if (
-              !closed(l) &&
-              (l.state !== "ready" || l.until <= now || this.idle(l, now))
-            )
-              await this.release(t, l);
+            if (closed(l)) continue;
+            // The booked end always applies, whatever is running.
+            if (l.state === "ready" && l.until > now) {
+              if (!this.idle(l, now) || (await this.keepForCommand(t, l)))
+                continue;
+            }
+            await this.release(t, l);
           }
         });
       }),
