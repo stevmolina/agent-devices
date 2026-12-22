@@ -14,7 +14,7 @@ import { studioApi } from "../src/studio-api.js";
 import { createStudio } from "../src/studio-web.js";
 
 function exampleProviders(fake: Provider): Provider[] {
-  const phone: Target["capabilities"] = ["screen", "tap", "input", "record"];
+  const phone: Target["capabilities"] = ["screen", "tap", "input"];
   const android = (kind: "emulator" | "container"): Target => ({
     os: "android",
     kind,
@@ -29,11 +29,11 @@ function exampleProviders(fake: Provider): Provider[] {
       targets: [
         {
           ...android("container"),
-          limits: { abis: ["x86_64", "x86"], playServices: false },
+          limits: { abis: ["x86_64"], playServices: false },
         },
         linux,
       ],
-      rate: () => ({ centsPerMinute: 0.06, source: "Simulated" }),
+      rate: undefined,
     },
     {
       ...fake,

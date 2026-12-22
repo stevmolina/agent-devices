@@ -100,9 +100,7 @@ export function compareHtml({ decision, offers }, esc) {
         ...relevant(decision.alternatives),
       ]
     : relevant(offers);
-  const saving = savingText(decision?.savings);
   return `<p><strong>${esc(decision ? decision.summary : "No provider can run this right now.")}</strong></p>
-    ${saving ? `<p>${esc(sentence(saving))}</p>` : ""}
     ${
       rows.length
         ? `<table class="routingTable"><thead><tr><th scope="col">Provider</th><th scope="col">Expected cost</th><th scope="col">Most reserved</th><th scope="col">Result</th></tr></thead><tbody>${rows

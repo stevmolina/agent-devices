@@ -7,7 +7,7 @@ import {
   whyHtml,
 } from "./routing-choice.js";
 
-const phones = { android: "Android emulator", ios: "iPhone simulator" };
+const phones = { android: "Android phone", ios: "iPhone simulator" };
 // Saved Hoy screens from huerta-demo/proof. These never request a lease.
 const humboldt = [
   ["ios", "iPhone"],

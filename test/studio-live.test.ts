@@ -183,8 +183,8 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await page.locator(".cloudLaunch summary").click();
-  await click("Launch Android emulator");
-  await page.getByText("Launch Android emulator?").waitFor();
+  await click("Launch Android phone");
+  await page.getByText("Launch Android phone?").waitFor();
   assert.equal(stats.acquired, 0);
   await click("Confirm launch");
 
@@ -262,7 +262,7 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
 
   await page.getByText("Periodic snapshots · Watch only").waitFor();
   await page.locator(".cloudLaunch summary").click();
-  await click("Launch Android emulator");
+  await click("Launch Android phone");
   await click("Confirm launch");
   await page.getByText("My devices · 2").waitFor();
   await page.reload();

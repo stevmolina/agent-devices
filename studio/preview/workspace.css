@@ -1633,8 +1633,8 @@ kbd {
   vertical-align: top;
   border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
 }
-.routingTable tr > :is(th, td) {
-  text-align: left;
+.studioSessions .routingTable tr > :is(th, td) {
+  text-align: left !important;
   background: transparent;
 }
 .routingTable tbody th {
