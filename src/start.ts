@@ -2,6 +2,7 @@ import { connect } from "node:net";
 import { isolated } from "./qa/isolated.js";
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
+import { Policy } from "./policy.js";
 import { privateFleet } from "./private.js";
 import { Events } from "./events.js";
 import { HostFleet } from "./hosts.js";
@@ -142,12 +143,7 @@ async function main() {
     } catch {
       console.error("Routing history unavailable. Ranking without it.");
     }
-  const { idleTimeoutMs, person } = catalogs(
-    providers,
-    env,
-    budget,
-    history,
-  );
+  const { idleTimeoutMs, person } = catalogs(providers, env, budget, history);
   const events = new Events();
   // Linked computers. Never with a private fleet.
   const hosts = fleet
@@ -173,7 +169,8 @@ async function main() {
       // Only authorized callers reach the shared registry. Cleanup remains
       // possible for revoked admins, subject to the lease's provider
       // credential binding. Everyone keeps their own account.
-      if (!live || subject === owner || budget) return mine.registry;
+      if (!live || subject === owner || budget || linux?.allows(subject))
+        return mine.registry;
       requireThat(mine.alone, "PROVIDER_UNAVAILABLE");
       return mine.alone;
     },
@@ -189,6 +186,11 @@ async function main() {
     },
     (subject) => mineOf(subject).restricted,
   );
+  // Personal limits and the emergency stop.
+  const policy = new Policy(resolve(dataDir, "policy.sqlite"), env);
+  ops.policy = policy;
+  restrictedOps.policy = policy;
+  restrictedOps.health = ops.health;
   const audit = live
     ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
     : undefined;
@@ -211,22 +213,23 @@ async function main() {
       })
     : undefined;
   const studio = studioAuth
-      ? studioApi(
-          env.STUDIO_ORIGIN!,
-          resolve(dataDir, "studio.sqlite"),
-          studioAuth,
-          db,
-          undefined,
-          env.SHIPLY_QA_SOCKET
-            ? (input, live) =>
-                isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
-            : undefined,
-          owner,
-          connections,
-          audit,
-          links,
-        )
-      : undefined;
+    ? studioApi(
+        env.STUDIO_ORIGIN!,
+        resolve(dataDir, "studio.sqlite"),
+        studioAuth,
+        db,
+        undefined,
+        env.SHIPLY_QA_SOCKET
+          ? (input, live) =>
+              isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
+          : undefined,
+        owner,
+        connections,
+        audit,
+        links,
+        policy,
+      )
+    : undefined;
   const app = http(ops, {
     links,
     studio,
@@ -246,6 +249,7 @@ async function main() {
     connections,
     hosts,
     events,
+    studioOrigin: env.STUDIO_ORIGIN,
     audit,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),

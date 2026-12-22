@@ -10,13 +10,13 @@ Use a key scoped to the service owner. The CLI runs without a local login, daemo
 browser, Android tunnel or automatic replacement devices. Each operation has a
 private temporary home and working directory. The server discards both afterwards.
 
-| Target                                     | Supported actions                                      |
-| ------------------------------------------ | ------------------------------------------------------ |
-| macOS sandbox (Xcode)                      | Shell, files, build iOS simulator app                  |
-| iPhone or iPad simulator                   | Files, install and launch, screen, inspect, tap, input, record |
-| Apple Watch simulator                      | Screen and coordinate taps only                        |
+| Target                                     | Supported actions                                                                      |
+| ------------------------------------------ | -------------------------------------------------------------------------------------- |
+| macOS sandbox (Xcode)                      | Shell, files, build iOS simulator app                                                  |
+| iPhone or iPad simulator                   | Files, install and launch, screen, inspect, tap, input, record                         |
+| Apple Watch simulator                      | Screen and coordinate taps only                                                        |
 | Android phone, tablet or foldable emulator | Shell, files, install and launch, screen, inspect, tap, type and record when supported |
-| macOS VM                                   | Shell, files, install and launch, screen, tap          |
+| macOS VM                                   | Shell, files, install and launch, screen, tap                                          |
 
 These are command capabilities. Account access and capacity still apply. No
 physical phones are advertised. Files use simple names in the Xcode workspace,
@@ -86,12 +86,12 @@ or upload. Stop returns the MP4 in `base64` with a 64 MiB limit.
 `device_act` takes these extra actions. `elements`, `info` and `record` with
 `"state":"stop"` return base64.
 
-| Action | Use |
-| --- | --- |
-| `open-url`, `install-url`, `launch` | Open a page, install a simulator app archive, or reopen an app |
-| `type`, `press-key`, `scroll` | Type into the focused field, press a key, or scroll from a point |
-| `elements`, `info` | Read the visible element tree, or the model and screen size in points |
-| `record` | Start or stop the screen recording. Stop returns an MP4 of up to 64 MB |
+| Action                              | Use                                                                    |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| `open-url`, `install-url`, `launch` | Open a page, install a simulator app archive, or reopen an app         |
+| `type`, `press-key`, `scroll`       | Type into the focused field, press a key, or scroll from a point       |
+| `elements`, `info`                  | Read the visible element tree, or the model and screen size in points  |
+| `record`                            | Start or stop the screen recording. Stop returns an MP4 of up to 64 MB |
 
 Use trusted public HTTPS domains without credentials. IP literals are rejected. DNS destinations and redirects are not verified. Use test data only, because
 typed text is passed as a process argument.

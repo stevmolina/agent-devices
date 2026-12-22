@@ -291,7 +291,7 @@ test("nobody else can book it", async (t) => {
   p.permit("gone", false);
   const { ops } = service(t, p);
   for (const owner of ["someone", "gone"])
-    await assert.rejects(book(ops, owner), /PROVIDER_UNAVAILABLE/);
+    await assert.rejects(book(ops, owner), /UNSUPPORTED_TARGET/);
   assert.equal(worker.workers.length, 0);
   const { publicCatalog } = catalogs([p], {});
   assert.equal(publicCatalog.plan(target).length, 0);

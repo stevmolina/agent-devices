@@ -78,14 +78,14 @@ cost even if the provider times out or the device is released early. Retrying
 the same operation key cannot book a second device. A refused request needs a
 new key when funds are available. Cleanup never requires spare budget.
 
-| Target | Reservation |
-| --- | --- |
-| Agent Computer standard Linux | $0.25 for the 55-minute provider deadline at the [E2B compute rate](https://e2b.dev/pricing) for 2 vCPU and 8 GiB, rounded up |
-| Limrun iOS simulator or Xcode | $0.12 × (requested minutes + 1) × 3 |
-| Limrun Android emulator | $0.06 × (requested minutes + 1) × 3 |
-| InstaBox Linux or Android | $0.10, or the price of the booking plus 300 seconds if higher ([list price](routing.md#prices-and-spending)) |
-| Limrun macOS VM | $0.24 × (requested minutes + 1) × 3 |
-| Unpriced route on a shared account | Blocked before creation |
+| Target                             | Reservation                                                                                                                   |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Agent Computer standard Linux      | $0.25 for the 55-minute provider deadline at the [E2B compute rate](https://e2b.dev/pricing) for 2 vCPU and 8 GiB, rounded up |
+| Limrun iOS simulator or Xcode      | $0.12 × (requested minutes + 1) × 3                                                                                           |
+| Limrun Android emulator            | $0.06 × (requested minutes + 1) × 3                                                                                           |
+| InstaBox Linux or Android          | $0.10, or the price of the booking plus 300 seconds if higher ([list price](routing.md#prices-and-spending))                  |
+| Limrun macOS VM                    | $0.24 × (requested minutes + 1) × 3                                                                                           |
+| Unpriced route on a shared account | Blocked before creation                                                                                                       |
 
 [Limrun trial overage](https://limrun.com/pricing) covers the highest listed
 standard rates. Allow one rounding minute and up to three create attempts
@@ -101,6 +101,17 @@ private alerts at 50% and 80% and the first denial per day or month. Delivery
 retries every 30 seconds until T3 accepts the notice. T3 reads the latest
 aggregate alert on OVH. The private T3 client needs SSH access to OVH.
 No account details, user emails, task data or provider keys go in the notice.
+
+## Spending rules for each person
+
+Shiply keeps them in `policy.sqlite` in the data folder (mode 0600). Amounts are US cents, days and months are UTC.
+
+- Every person starts with a daily and monthly limit of 0. They change it in Studio, Connections, Spending.
+- A paid booking through `device_start` or a linked app needs the shared switches on, and either a one-use approval or the person's own limits, both above 0. An approval lasts 10 minutes, covers one booking and may pass the limit. Only a linked app with the `spend` scope can create it (`POST /api/v1/spend/approve`). No MCP tool can.
+- The older calls (`device_acquire`, `task_resume`, `task_run` with `maxCents`, without a linked app) work as before for a person who never saved a limit, including on their own connected Mac when shared bookings are off. A saved limit, even 0, applies to them too.
+- This covers every provider that is not free, including InstaBox and a person's own connected account. The amount is reserved before the create call and returned only when nothing was created.
+- To stop every new booking, an admin or the owner uses the stop button in Studio, or set `DEVICES_EMERGENCY_STOP=1` and redeploy. The variable cannot be undone from Studio. Release, status and replays keep working.
+- `DEVICES_ZERO_COST=1` or `DEVICES_ALLOW_BOOKINGS=0` stops new paid bookings through linked apps and `device_start`. Free devices stay open.
 
 ## Deploy on OVH
 

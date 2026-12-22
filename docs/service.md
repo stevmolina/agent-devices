@@ -36,15 +36,15 @@ The default local fixture discovers the public AuthKit issuer from Agent Compute
 
 Live mode requires an explicit issuer, `DEVICES_LIVE=1`, and `DEVICES_OWNER` set to the WorkOS subject that owns the provider accounts. By default only the owner can sign in. In public mode every verified user can execute their own tasks. Members and admins share spending limits. See [team access](deploy.md#team-access) for grant and organization settings. Inject that owner's `COMPUTER_API_KEY` and/or `LIM_API_KEY` on the server. Use Doppler for this personal service. Keep the CLI, agent and workers free of provider credentials. Install [Limrun](limrun.md) on the server for Apple and Android work. Keep the coordinator running until cleanup completes. One instance owns the SQLite store.
 
-| Route | Provider | Actions |
-| --- | --- | --- |
-| linux.vm | agent-computer | shell, files, screen |
-| macos.sandbox | limrun | Xcode build, shell, files |
-| ios.simulator (iphone, ipad) | limrun | install and launch the marker or Offset, inspect, screen, tap, files, [automation and recording](limrun.md#automate-an-iphone-or-ipad) |
-| ios.simulator (watch) | limrun | screen and tap only |
-| android.emulator (phone, tablet, foldable) | limrun | shell, files, screen, inspect, tap, [typing and recording](limrun.md#automate-an-android-emulator) when supported |
-| macos.vm | limrun | shell, files, screen, tap |
-| macos.vm | namespace, on the person's own account | shell, files, screen, tap, typing, recording, [upload and download](namespace.md) |
+| Route                                      | Provider                               | Actions                                                                                                                                |
+| ------------------------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| linux.vm                                   | agent-computer                         | shell, files, screen                                                                                                                   |
+| macos.sandbox                              | limrun                                 | Xcode build, shell, files                                                                                                              |
+| ios.simulator (iphone, ipad)               | limrun                                 | install and launch the marker or Offset, inspect, screen, tap, files, [automation and recording](limrun.md#automate-an-iphone-or-ipad) |
+| ios.simulator (watch)                      | limrun                                 | screen and tap only                                                                                                                    |
+| android.emulator (phone, tablet, foldable) | limrun                                 | shell, files, screen, inspect, tap, [typing and recording](limrun.md#automate-an-android-emulator) when supported                      |
+| macos.vm                                   | limrun                                 | shell, files, screen, tap                                                                                                              |
+| macos.vm                                   | namespace, on the person's own account | shell, files, screen, tap, typing, recording, [upload and download](namespace.md)                                                      |
 
 The Limrun adapter also implements Android and Mac installation. Public installs currently run only through the iOS recipe. Windows and physical hardware have no adapter. A request for physical hardware always requires an exact match. The local proof uses a Linux container, a distinct class from a VM.
 

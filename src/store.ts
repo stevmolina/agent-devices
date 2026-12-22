@@ -99,6 +99,25 @@ export type Task = {
   verifiedStudioLease?: string;
   observed?: string;
   inbox: { allowed: boolean; message: string; calls: number };
+  // Set on a task made by device_start.
+  start?: {
+    // Fingerprint of the request, without the approval.
+    request: string;
+    prefix: string;
+    stages: { platform: string; native: boolean; why: string }[];
+    stage: number;
+    device?: string;
+    browser?: string;
+    minutes: number;
+    open?: { app?: "huerta"; url?: string };
+    // Infrastructure failures of the current stage.
+    failures: number;
+    failed: string[];
+    // Why nothing more will be booked.
+    halted?: string;
+    // Answers of device_next, by its key.
+    next: Record<string, { outcome: string; answer: unknown }>;
+  };
 };
 export class Store {
   private db: DatabaseSync;

@@ -16,6 +16,8 @@ import {
   type Action,
   type Provider,
 } from "./provider.js";
+import type { Policy } from "./policy.js";
+import { ProviderHealth } from "./health.js";
 import {
   decide,
   defaultRate,
@@ -34,7 +36,12 @@ import {
   type FailoverRecovery,
   type RefusalInput,
 } from "./recovery.js";
-import { schemas, type Command, type Inputs } from "./schema.js";
+import {
+  isSessionCommand,
+  schemas,
+  type Command,
+  type Inputs,
+} from "./schema.js";
 import {
   accountHash,
   closed,
@@ -68,6 +75,18 @@ const viewRequest = z.discriminatedUnion("op", [
     action: z.unknown(),
   }),
 ]);
+
+// What a booking carries beyond its public input.
+export type Booking = {
+  // One sentence for a person: why this device.
+  reason?: string;
+  approval?: string;
+  // Paid devices need an approval or the person's own limit.
+  strict?: boolean;
+  // The shared switches are off, so nothing paid, not even an own account.
+  paidOff?: boolean;
+};
+const freeLeases = 3;
 
 // How long past its booking an own Mac is still looked for.
 const unverifiedMs = 30 * 60_000;
@@ -203,6 +222,9 @@ function validateSource(name: string, data: Buffer | undefined) {
   return data;
 }
 export class Operations {
+  // Personal limits and the emergency stop. Set once at start.
+  policy?: Policy;
+  health = new ProviderHealth();
   private viewers = new Map<
     string,
     {
@@ -400,13 +422,33 @@ export class Operations {
     video: { data: Buffer; mime: "video/webm" | "video/mp4" },
   ) => unknown;
   constructor(
-    private db: Store,
+    readonly db: Store,
     private registry: (owner: string) => Registry,
     private catalog?:
-      Pick<Registry, "plan"> | ((owner: string) => Pick<Registry, "plan">),
+      | Pick<Registry, "plan" | "providers" | "bookingsDisabled">
+      | ((
+          owner: string,
+        ) => Pick<Registry, "plan" | "providers" | "bookingsDisabled">),
     private idleTimeoutMs = 180_000,
     private turnMs = 20_000,
   ) {}
+  // A person with no registry (a revoked grant) has no free device either.
+  hasFree(owner: string) {
+    try {
+      return this.registry(owner).hasFree(owner);
+    } catch {
+      return false;
+    }
+  }
+  // The registry used to plan and list devices for this person.
+  plans(
+    owner: string,
+  ): Pick<Registry, "plan" | "providers" | "bookingsDisabled"> &
+    Partial<Pick<Registry, "typicalSeconds" | "refresh">> {
+    return typeof this.catalog === "function"
+      ? this.catalog(owner)
+      : (this.catalog ?? this.registry(owner));
+  }
   // Read-only recovery must work even when new bookings are disabled or
   // the last reservation exhausted the budget. Do not adopt a manual lease.
   priorRun(owner: string, input: Inputs["task_run"]) {
@@ -433,6 +475,7 @@ export class Operations {
     freshOnly = false,
     studioView = false,
     personalOnly?: string,
+    booking?: Booking,
   ) {
     requireThat(Object.hasOwn(schemas, name), "UNKNOWN_OPERATION");
     const input = schemas[name].safeParse(raw);
@@ -442,6 +485,7 @@ export class Operations {
     }[Command];
     requireThat(
       args.operation !== "task_run" &&
+        !isSessionCommand(args) &&
         args.operation !== "session_list" &&
         args.operation !== "session_get",
       "INVALID_OPERATION",
@@ -490,6 +534,7 @@ export class Operations {
       const routing = {
         ...options,
         owner: member ? undefined : owner,
+        actor: owner,
         reuse: t && !busy ? this.reusable(t, args.minutes ?? 5) : undefined,
         personalOnly: closedTo,
         typicalSeconds: catalog.typicalSeconds?.(args),
@@ -553,7 +598,7 @@ export class Operations {
         args.operation === "device_acquire" ||
         args.operation === "task_resume"
       )
-        return this.book(t, args, member, personalOnly);
+        return this.book(t, args, member, personalOnly, booking);
       requireThat("lease" in args, "INVALID_INPUT");
       if (args.operation === "device_release") {
         const l = t.leases.find((l) => l.id === args.lease);
@@ -731,15 +776,7 @@ export class Operations {
       if (!line.length) this.db.turns.delete(task);
     }
   }
-  private plans(
-    owner: string,
-  ): Pick<Registry, "plan"> &
-    Partial<Pick<Registry, "typicalSeconds" | "refresh">> {
-    return typeof this.catalog === "function"
-      ? this.catalog(owner)
-      : (this.catalog ?? this.registry(owner));
-  }
-  private capacity(owner: string, planning: boolean) {
+  capacity(owner: string, planning: boolean) {
     try {
       const source = planning ? this.plans(owner) : this.registry(owner);
       return source.refresh?.();
@@ -759,6 +796,10 @@ export class Operations {
   }
   private boundProvider(t: Task, l: Lease, cleanup = false) {
     const provider = this.registry(t.owner).get(l.provider);
+    requireThat(
+      cleanup || !provider.allows || provider.allows(t.owner),
+      "PROVIDER_UNAVAILABLE",
+    );
     requireThat(l.accountTag === provider.accountTag, "ACCOUNT_CHANGED");
     requireThat(!!l.personal === !!provider.personal, "ACCOUNT_CHANGED");
     if (!cleanup)
@@ -838,6 +879,7 @@ export class Operations {
     input: Inputs["device_acquire"] | Inputs["task_resume"],
     member?: { budget?: object },
     personalOnly?: string,
+    booking: Booking = {},
   ) {
     // A member may run commands only on their own Mac, so such a request
     // closes every shared offer instead of failing outright.
@@ -862,6 +904,8 @@ export class Operations {
         return receipt(l, alias);
       }
     }
+    // Retries above still answer. Nothing new is booked while stopped.
+    requireThat(!this.policy?.stopped(), "BOOKINGS_STOPPED");
     const reuse =
       "ifRevision" in input ? undefined : this.reusable(t, input.minutes);
     const outstanding = t.leases.some((l) => !closed(l));
@@ -901,7 +945,10 @@ export class Operations {
     const registry = this.registry(t.owner);
     if (registry.bookingsDisabled) {
       // Shared bookings are off, but the person's own account still works.
-      requireThat(registry.hasPersonal, "BOOKINGS_DISABLED");
+      requireThat(
+        registry.hasPersonal || registry.hasFree(t.owner),
+        "BOOKINGS_DISABLED",
+      );
       personalOnly ??= "shared bookings are disabled";
     }
     const failed: NonNullable<Decision["failedOver"]> = [];
@@ -915,6 +962,7 @@ export class Operations {
       const allocation = randomUUID();
       const options = {
         owner: member ? undefined : t.owner,
+        actor: t.owner,
         minutes: input.minutes,
         strategy: input.strategy,
         expectedProvider: input.expectedProvider,
@@ -935,14 +983,27 @@ export class Operations {
         if (!selected.reuseLease) {
           requireThat(!outstanding, "LEASE_OUTSTANDING");
           adapter = registry.get(selected.provider);
-          // Whoever pays for the first choice pays for the next one.
+          // Whoever pays for the first choice pays for the next one, and a
+          // free device never moves on to a paid one.
           requireThat(
             !first ||
               (!!adapter.personal === !!first.adapter.personal &&
+                !!adapter.free === !!first.adapter.free &&
                 adapter.privateOwner === first.adapter.privateOwner),
             "ROUTE_CHANGED",
           );
-          if (member && !adapter.free) this.memberBooking(t, input, member, adapter, selected);
+          requireThat(
+            adapter.free ||
+              (!booking.paidOff &&
+                !(booking.strict && registry.bookingsDisabled)),
+            "BOOKINGS_DISABLED",
+          );
+          if (adapter.free) this.freeSlot(t.owner);
+          else {
+            if (member) this.memberBooking(t, input, member, adapter, selected);
+            // Atomic, and before anything can be created.
+            this.reserve(t.owner, allocation, input, selected, booking);
+          }
         }
       } catch (e) {
         throw first ? first.error : e;
@@ -1002,6 +1063,7 @@ export class Operations {
             ? { ...decision, failedOver: [...failed] }
             : decision,
           attempt,
+          booking,
           recovery,
         );
       } catch (e) {
@@ -1023,6 +1085,33 @@ export class Operations {
         t = this.db.get(t.owner, t.id);
       }
     }
+  }
+  private freeSlot(owner: string) {
+    const mine = this.db
+      .active()
+      .filter((o) => accountHash(o.owner) === accountHash(owner))
+      .flatMap((o) => o.leases)
+      .filter((l) => l.free && !closed(l));
+    requireThat(mine.length < freeLeases, "FREE_LEASE_LIMIT");
+  }
+  private reserve(
+    owner: string,
+    allocation: string,
+    input: { minutes: number },
+    { provider, target, quoteId, reservationCents }: Offer,
+    booking: Booking,
+  ) {
+    requireThat(this.policy || !booking.strict, "SPENDING_APPROVAL_REQUIRED");
+    this.policy?.reserve(
+      accountHash(owner),
+      allocation,
+      reservationCents ?? 0,
+      {
+        strict: booking.strict,
+        approval: booking.approval,
+        binding: { quoteId, provider, target, minutes: input.minutes },
+      },
+    );
   }
   // Checked again for every provider a booking is tried on.
   private memberBooking(
@@ -1051,7 +1140,7 @@ export class Operations {
           .some(
             (other) =>
               accountHash(other.owner) === accountHash(t.owner) &&
-              other.leases.some((x) => !closed(x) && !x.personal),
+              other.leases.some((x) => !closed(x) && !x.personal && !x.free),
           ),
         "MEMBER_LEASE_OUTSTANDING",
       );
@@ -1073,6 +1162,7 @@ export class Operations {
       dispatched: boolean;
       safety?: RefusalInput["safety"];
     },
+    booking: Booking,
     recovery?: FailoverRecovery | null,
   ) {
     const { provider, target, quoteId, estimatedCents, reservationCents } =
@@ -1112,6 +1202,8 @@ export class Operations {
       requestedQuoteId: input.quoteId,
       estimatedCents,
       reservationCents,
+      startedAt: Date.now(),
+      ...(booking.reason ? { reason: booking.reason } : {}),
       requestedKind: request.kind,
       ...(rate ? { rate } : {}),
       ...decisionOf({ decision: decision ?? undefined }),
@@ -1138,6 +1230,7 @@ export class Operations {
       attempt.dispatched = true;
       try {
         requireThat(Date.now() < l.until, "LEASE_EXPIRED");
+        requireThat(!this.policy?.stopped(), "BOOKINGS_STOPPED");
         this.boundProvider(t, l);
         const fresh = this.registry(t.owner).select(request, {
           ...options,
@@ -1184,6 +1277,7 @@ export class Operations {
       // A linked computer sends its video later.
       l.replay = adapter.replay || provider === "host" ? "recording" : "none";
       observe(true);
+      this.health.worked(this.healthScope(t.owner, adapter));
       if ("ifRevision" in input) {
         await this.restore(t, l, files);
         this.touch(t, l);
@@ -1195,6 +1289,8 @@ export class Operations {
       const lease = saved.leases.at(-1)!;
       // This lease did not take over, so it keeps no failover record.
       delete lease.recovery;
+      if (!dispatchFailed || e !== dispatchFailure)
+        this.health.failed(this.healthScope(t.owner, adapter), e);
       // Proof that nothing exists: the provider says so, or it failed before
       // it ever asked to dispatch. Our own refusals are neither.
       const preflight =
@@ -1213,6 +1309,7 @@ export class Operations {
         lease.endedAt = Date.now();
         if (lease.replay) lease.replay = "none";
         this.db.save(saved);
+        this.policy?.refund(allocation);
         throw e;
       }
       if (
@@ -1224,6 +1321,7 @@ export class Operations {
         lease.endReason = "failed";
         lease.endedAt = Date.now();
         this.db.save(saved);
+        if (lease.state === "unbooked") this.policy?.refund(allocation);
         if (lease.state === "unbooked" && e instanceof Fault) throw e;
         throw new Fault(
           lease.state === "conflict" ? "BOOKING_CONFLICT" : "PREFLIGHT_FAILED",
@@ -1238,6 +1336,10 @@ export class Operations {
         );
       throw e instanceof Fault ? e : new Fault("PROVIDER_FAILED");
     }
+  }
+  // A person's own key fails for that person only.
+  healthScope(owner: string, p: { id: string; personal?: boolean }) {
+    return p.personal ? p.id + ":" + accountHash(owner) : p.id;
   }
   private async restore(t: Task, l: Lease, files: Map<string, Buffer>) {
     if (t.next === "files") {
@@ -1302,6 +1404,7 @@ export class Operations {
       l.state = "unbooked";
       l.endedAt = Date.now();
       this.db.save(t);
+      this.policy?.refund(l.allocation);
       return receipt(l);
     }
     l.state = "cleanup";
@@ -1395,7 +1498,9 @@ export class Operations {
         wait(20_000, undefined, { signal: timeout.signal }),
       ]);
       if (saved) {
-        const result = this.onReplay ? await this.onReplay(t,l,saved) : this.db.saveReplay(t.owner,t.id,l.id,saved.data,saved.mime);
+        const result = this.onReplay
+          ? await this.onReplay(t, l, saved)
+          : this.db.saveReplay(t.owner, t.id, l.id, saved.data, saved.mime);
         if (typeof result === "string") id = result;
       }
     } catch {

@@ -37,6 +37,7 @@ export function catalogs(
       provider = { ...provider, privateOwner: env.DEVICES_OWNER };
     }
     // Keep quotes and release available. Never call even preflight on the real adapter.
+    // A free provider is never blocked or metered.
     if (blocked && !provider.free)
       provider = {
         ...provider,
@@ -52,9 +53,11 @@ export function catalogs(
   // account activity, or how much the admins can still spend.
   const publicProviders = providers
     .filter((p) => !p.privateOwner && !p.allows && p.id !== "private")
-    .map(({ id, targets }) => ({
+    .map(({ id, targets, free, allows }) => ({
       id,
       targets,
+      free,
+      allows,
       async acquire(): Promise<never> {
         throw Error("Read only");
       },
@@ -66,7 +69,7 @@ export function catalogs(
       },
     }));
   const registry = new Registry(configured, routes, blocked, history);
-  const publicCatalog = new Registry(publicProviders, routes);
+  const publicCatalog = new Registry(publicProviders, routes, blocked);
   return {
     registry,
     publicCatalog,
@@ -82,9 +85,9 @@ export function catalogs(
           ? new Registry([...configured, ...own], routes, blocked, history)
           : registry,
         restricted: own.length
-          ? new Registry([...publicProviders, ...own], routes)
+          ? new Registry([...publicProviders, ...own], routes, blocked)
           : publicCatalog,
-        alone: own.length ? new Registry(own, routes) : undefined,
+        alone: own.length ? new Registry(own, routes, blocked) : undefined,
       };
     },
   };

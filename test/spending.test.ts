@@ -245,7 +245,7 @@ test("public tasks are private, four admins share one spending limit across REST
       requestInit: { headers: { authorization: "Bearer two" } },
     }),
   );
-  assert.equal((await client.listTools()).tools.length, 13);
+  assert.equal((await client.listTools()).tools.length, 17);
   budget.reserve("seed", 975);
   const run = await client.callTool({
     name: "device_acquire",
@@ -310,7 +310,7 @@ test("public tasks are private, four admins share one spending limit across REST
   assert.equal(JSON.parse(cli.stdout).spending.daily.remainingCents, 0);
   config.adminEmails.delete("two@example.org");
   const downgraded = (await client.listTools()).tools;
-  assert.equal(downgraded.length, 12);
+  assert.equal(downgraded.length, 16);
   assert(!downgraded.some((tool) => tool.name === "inbox_read"));
   assert.equal((await post("two", "device_acquire", args)).lease, booked.lease);
   assert.equal(creates, 1);
