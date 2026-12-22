@@ -115,6 +115,26 @@ export function guidance(
     );
   if (error === "MEMBER_LEASE_OUTSTANDING")
     return step("Call device_release on your other task and confirm released.");
+  if (
+    error === "INSTABOX_KEY_REJECTED" ||
+    error === "INSTABOX_NOT_ALLOWED" ||
+    error === "INSTABOX_BILLING"
+  )
+    return step(
+      "InstaBox refused this server's account. Contact the operator, or plan again with a new booking key.",
+    );
+  if (error === "INSTABOX_NO_CAPACITY" || error === "INSTABOX_LIMIT_REACHED")
+    return step(
+      "InstaBox has no room now. Call device_plan again, or book without expectedProvider and quoteId, with a new booking key.",
+    );
+  if (
+    error === "ANDROID_ABI_UNSUPPORTED" ||
+    (status.offers?.every((o) => o.reason !== null) &&
+      status.offers.some((o) => o.reason?.startsWith("app ")))
+  )
+    return step(
+      'Declare the app\'s real android.nativeAbis and android.playServices, or call device_plan for os "android", kind "emulator".',
+    );
   if (error === "NOT_FOUND")
     return step(
       "Check your own task, revision and organization or call task_create.",

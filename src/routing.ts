@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   Fault,
+  mismatch,
   normalizedModel,
   requireThat,
   targetMatches,
@@ -50,6 +51,11 @@ export type RoutingOptions = {
     lease: string;
   };
   allocation?: string;
+  // The working time the caller expects, and the median from history.
+  expectedSeconds?: number;
+  typicalSeconds?: number;
+  // Providers that refused this booking.
+  exclude?: string[];
   // Only the caller's own connected provider may be used. The text is the
   // reason shown on every other offer.
   personalOnly?: string;
@@ -60,6 +66,8 @@ export type Offer = {
   reason: string | null;
   estimatedCents: number | null;
   reservationCents: number | null;
+  // Fractional cents for the expected working time, not the whole booking.
+  expectedCents: number | null;
   quoteId: string;
   reuseLease?: string;
   explanation: string;
@@ -67,6 +75,34 @@ export type Offer = {
   priceSource?: string;
   startupMs?: number;
   reliability?: number;
+};
+
+// Why one offer was chosen, for agents and Studio. Cents here may be
+// fractional. Never holds rates, credentials or another tenant's offers.
+export type Decision = {
+  provider: string;
+  kind: "new" | "reuse";
+  strategy: (typeof routingStrategies)[number];
+  // One plain sentence.
+  summary: string;
+  // Expected extra cost of this task, and the most that is reserved for it.
+  expectedCents: number;
+  reservationCents: number;
+  // The working time every offer was priced for.
+  basis: { seconds: number; source: "caller" | "history" | "booked" };
+  // Against the cheapest other offer that could also have run the task.
+  // Negative when a faster or pinned choice costs more.
+  savings: { cents: number; percent: number; versus: string } | null;
+  alternatives: {
+    provider: string;
+    kind: string;
+    expectedCents: number | null;
+    reservationCents: number | null;
+    // Why it was not usable. Null means it was usable but ranked lower.
+    reason: string | null;
+  }[];
+  // Providers that refused before creating anything, oldest first.
+  failedOver?: { provider: string; error: string }[];
 };
 
 export function rateKey(provider: string, target: Target) {
@@ -90,6 +126,18 @@ export function defaultRate(
       centsPerMinute: 0.384,
       source: "E2B standard compute rate proxy, verified 2026-12-13",
       validUntil: defaultRateExpiry,
+    };
+  }
+  if (key === "instabox/linux/vm" || key === "instabox/android/container") {
+    // 4 vCPU at $0.004 and 8 GiB at $0.00225 an hour, billed by the second.
+    return {
+      centsPerMinute: 3.4 / 60,
+      // Linux starting time is free. The machine runs while Android boots.
+      ...(target.os === "android"
+        ? { startupSeconds: 20, billStartup: true }
+        : { billStartup: false }),
+      source: "InstaBox list price, verified 2026-12-22",
+      validUntil: Date.UTC(2027, 2, 22),
     };
   }
   if (key === "namespace/macos/vm") {
@@ -116,14 +164,44 @@ export function defaultRate(
   }
 }
 
-function amount(rate: Rate, seconds: number) {
+function exact(rate: Rate, seconds: number) {
   const increment = rate.incrementSeconds ?? 1;
   const billedSeconds =
     Math.ceil(Math.max(seconds, rate.minimumSeconds ?? 0) / increment) *
     increment;
-  return Math.ceil(
-    (rate.fixedCents ?? 0) + (billedSeconds / 60) * (rate.centsPerMinute ?? 0),
+  return (
+    (rate.fixedCents ?? 0) + (billedSeconds / 60) * (rate.centsPerMinute ?? 0)
   );
+}
+
+function amount(rate: Rate, seconds: number) {
+  return Math.ceil(exact(rate, seconds));
+}
+
+function fraction(cents: number) {
+  return Math.round(cents * 10_000) / 10_000;
+}
+
+export function listedRate(
+  provider: Pick<Provider, "id" | "rate">,
+  target: Target,
+) {
+  return rateSchema.safeParse(
+    provider.rate ? provider.rate(target) : defaultRate(provider.id, target),
+  ).data;
+}
+
+// A finished lease: the real time used, at the rate it was booked with.
+export function measuredPrice(
+  rate: Rate,
+  usedSeconds: number,
+  startupSeconds: number,
+  listed: boolean,
+) {
+  const startup = rate.billStartup === false ? 0 : startupSeconds;
+  const cents = exact(rate, usedSeconds + startup);
+  // Members see this too, and fractions would give away a negotiated rate.
+  return listed ? fraction(cents) : Math.ceil(cents);
 }
 
 function nonnegative(value: number | undefined) {
@@ -138,11 +216,9 @@ export function quotePrice(
   minutes: number,
   idleSeconds = 0,
   now = Date.now(),
+  workSeconds = minutes * 60,
 ) {
-  const listed = provider.rate
-    ? provider.rate(target)
-    : defaultRate(provider.id, target);
-  const rate = rateSchema.safeParse(listed).data;
+  const rate = listedRate(provider, target);
   const observed = provider.metrics?.(target);
   const startupMs =
     nonnegative(observed?.startupMs) ??
@@ -154,12 +230,15 @@ export function quotePrice(
     startupMs,
     reliability:
       reliability !== undefined && reliability <= 1 ? reliability : undefined,
+    runs: nonnegative(observed?.runs),
   };
   const unpriced = {
     rate,
     ...metrics,
     estimatedCents: null,
     reservationCents: null,
+    expectedCents: null,
+    quoted: [null, null],
     stale: false,
   };
   const standard = defaultRate(provider.id, target);
@@ -167,27 +246,65 @@ export function quotePrice(
   if (rate.validUntil !== undefined && rate.validUntil <= now)
     return { ...unpriced, stale: true };
 
-  const startup = rate.billStartup === false ? 0 : (startupMs ?? 0) / 1000;
   const idle = rate.billIdle === false ? 0 : idleSeconds;
-  const seconds = minutes * 60 + startup + idle;
-  if (!Number.isSafeInteger(Math.ceil(seconds + 60))) return unpriced;
-  const estimatedCents = amount(rate, seconds);
-  let reservationCents = estimatedCents;
-  if (standard && provider.id === "limrun") {
-    // Keep the standard price floor and cover rounding and two SDK retries.
-    reservationCents =
-      3 * Math.max(amount(standard, seconds + 60), amount(rate, seconds + 60));
-  } else if (standard && provider.id === "namespace") {
-    reservationCents = amount(rate, seconds + 60);
-  } else if (standard && provider.id === "agent-computer") {
-    reservationCents = Math.max(25, amount(rate, Math.max(seconds, 55 * 60)));
-  }
-  if (
-    !Number.isSafeInteger(estimatedCents) ||
-    !Number.isSafeInteger(reservationCents)
-  )
-    return unpriced;
-  return { rate, ...metrics, estimatedCents, reservationCents, stale: false };
+  const startupSeconds = (ms: number | undefined) =>
+    rate.billStartup === false ? 0 : (ms ?? 0) / 1000;
+  // The whole booking, with the given startup time.
+  const booking = (startup: number) => {
+    const seconds = minutes * 60 + startup + idle;
+    if (!Number.isSafeInteger(Math.ceil(seconds + 300))) return;
+    const estimatedCents = amount(rate, seconds);
+    let reservationCents = estimatedCents;
+    if (standard && provider.id === "limrun") {
+      // Keep the standard price floor and cover rounding and two SDK retries.
+      reservationCents =
+        3 *
+        Math.max(amount(standard, seconds + 60), amount(rate, seconds + 60));
+    } else if (standard && provider.id === "namespace") {
+      reservationCents = amount(rate, seconds + 60);
+    } else if (standard && provider.id === "agent-computer") {
+      reservationCents = Math.max(25, amount(rate, Math.max(seconds, 55 * 60)));
+    } else if (standard && provider.id === "instabox") {
+      // Five minutes until it deletes itself. The floor also covers one paid
+      // extra start and some traffic.
+      reservationCents = Math.max(10, amount(rate, seconds + 300));
+    }
+    if (
+      !Number.isSafeInteger(estimatedCents) ||
+      !Number.isSafeInteger(reservationCents)
+    )
+      return;
+    return { estimatedCents, reservationCents };
+  };
+  const booked = booking(startupSeconds(startupMs));
+  // A quote binds what is really reserved. Its estimate uses the listed startup
+  // time, so new history alone does not make it stale.
+  const listed = booking(startupSeconds((rate.startupSeconds ?? 0) * 1000));
+  if (!booked || !listed) return unpriced;
+  return {
+    rate,
+    ...metrics,
+    ...booked,
+    expectedCents: fraction(
+      exact(rate, workSeconds + startupSeconds(startupMs) + idle),
+    ),
+    quoted: [listed.estimatedCents, booked.reservationCents],
+    stale: false,
+  };
+}
+
+// The working time every offer is priced for, capped at the booking.
+export function workingTime({
+  minutes = 5,
+  expectedSeconds,
+  typicalSeconds,
+}: RoutingOptions): Decision["basis"] {
+  const booked = minutes * 60;
+  if (expectedSeconds !== undefined)
+    return { seconds: Math.min(expectedSeconds, booked), source: "caller" };
+  if (typicalSeconds !== undefined)
+    return { seconds: Math.min(typicalSeconds, booked), source: "history" };
+  return { seconds: booked, source: "booked" };
 }
 
 function targetIdentity(target: Target) {
@@ -203,8 +320,28 @@ function compare(x: string, y: string) {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-function rank(offer: Offer, strategy: RoutingOptions["strategy"]) {
-  const cost = offer.estimatedCents ?? Infinity;
+// How often it starts, leaning on "usually works" until there is real data,
+// and whether most of its recent starts failed.
+type Starts = { rate: number; unreliable: boolean };
+
+function starts(reliability?: number, runs?: number): Starts {
+  if (runs === undefined || reliability === undefined)
+    return {
+      rate: Math.max(reliability ?? 0.9, 0.01),
+      unreliable: false,
+    };
+  return {
+    rate: (reliability * runs + 9) / (runs + 10),
+    unreliable: runs >= 3 && reliability < 0.5,
+  };
+}
+
+function rank(
+  offer: Offer,
+  strategy: RoutingOptions["strategy"],
+  history: Starts,
+) {
+  const cost = offer.expectedCents ?? Infinity;
   const startupMs = offer.startupMs ?? Infinity;
   const reliability = offer.reliability ?? 0;
   if (strategy === "fastest") return [startupMs, cost, -reliability];
@@ -217,7 +354,12 @@ function rank(offer: Offer, strategy: RoutingOptions["strategy"]) {
       startupMs,
     ];
   }
-  return [cost, startupMs, -reliability];
+  return [
+    Number(history.unreliable),
+    cost / history.rate,
+    startupMs,
+    -reliability,
+  ];
 }
 
 const budgetReason = "shared spending limit";
@@ -237,13 +379,25 @@ const notTheTarget = new Set([
   "wrong model",
   "missing capability",
   "private device required",
+  "app needs not declared",
+  "app needs Google Play services",
+  "app has no build for this processor",
 ]);
+const androidReasons = new Set([
+  "app needs not declared",
+  "app needs Google Play services",
+  "app has no build for this processor",
+]);
+export const unreliableNote = " Most of its recent starts failed.";
+const needsHint =
+  "Declare android.nativeAbis and android.playServices to consider it.";
 
 const strategyDetail = {
-  cheapest: "Ranks by estimated total cost.",
+  cheapest: "Ranks by expected cost per successful start.",
   fastest: "Ranks by expected startup time.",
   balanced: "Ranks by cost, startup time and successful starts.",
-  "private-only": "Ranks eligible private devices by estimated total cost.",
+  "private-only":
+    "Ranks eligible private devices by expected cost per successful start.",
 };
 
 export function planOffers(
@@ -270,21 +424,23 @@ export function planOffers(
   const privateReuse =
     reuseProvider?.privateOwner !== undefined &&
     reuse &&
-    targetMatches(requested, reuse.target);
+    !mismatch(requested, reuse.target);
   const pinned = options.expectedProvider ?? route;
   const ownerHasPrivateTarget =
     owner !== undefined &&
     [...providers.values()].some(
       (provider) =>
         provider.privateOwner === owner &&
-        provider.targets.some((target) => targetMatches(requested, target)),
+        provider.targets.some((target) => !mismatch(requested, target)),
     );
   const requirePrivate =
     strategy === "private-only" ||
     privateReuse ||
     (!pinned && ownerHasPrivateTarget);
   const now = Date.now();
+  const work = workingTime(options).seconds;
   const offers: Offer[] = [];
+  const history = new Map<Offer, Starts>();
   for (const provider of providers.values()) {
     // Other tenants must not learn which private routes or models are configured.
     if (provider.id === "private" && !provider.privateOwner) continue;
@@ -296,10 +452,12 @@ export function planOffers(
     const remaining = closed ? undefined : provider.budgetRemainingCents?.();
     for (const target of provider.targets) {
       let reason: string | null = null;
+      const unfit = mismatch(requested, target);
       if (closed) reason = options.personalOnly!;
-      else if (target.os !== requested.os || target.kind !== requested.kind)
-        reason = "wrong OS or kind";
-      else if (!targetMatches(requested, target)) reason = "wrong model";
+      else if (unfit === "wrong OS or kind" || unfit === "wrong model")
+        reason = unfit;
+      else if (options.exclude?.includes(provider.id))
+        reason = "refused this booking";
       else if (route && provider.id !== route && !provider.personal)
         reason = "disabled by route";
       else if (
@@ -310,6 +468,7 @@ export function planOffers(
         reason = "missing capability";
       else if (requirePrivate && provider.privateOwner === undefined)
         reason = "private device required";
+      else if (unfit) reason = unfit;
       else if (
         options.expectedProvider &&
         provider.id !== options.expectedProvider
@@ -339,9 +498,28 @@ export function planOffers(
       const availability = !reason
         ? provider.availability?.(target, options.allocation)
         : undefined;
-      const price = quotePrice(provider, target, minutes, idleSeconds, now);
+      const price = quotePrice(
+        provider,
+        target,
+        minutes,
+        idleSeconds,
+        now,
+        work,
+      );
       const estimatedCents = reused ? 0 : price.estimatedCents;
       const reservationCents = reused ? 0 : price.reservationCents;
+      const android = requested.android;
+      // Added only when given, so other quotes stay what they were.
+      const declared =
+        android || options.expectedSeconds !== undefined
+          ? [
+              android && [
+                [...new Set(android.nativeAbis)].sort(),
+                android.playServices,
+              ],
+              options.expectedSeconds,
+            ]
+          : [];
       const quoteId = createHash("sha256")
         .update(
           JSON.stringify([
@@ -354,9 +532,9 @@ export function planOffers(
             minutes,
             idleSeconds,
             price.rate,
-            estimatedCents,
-            reservationCents,
+            ...(reused ? [0, 0] : price.quoted),
             reused ? reuse.lease : undefined,
+            ...declared,
           ]),
         )
         .digest("hex");
@@ -385,12 +563,14 @@ export function planOffers(
           reason = budgetReason;
       }
 
-      offers.push({
+      const past = starts(price.reliability, price.runs);
+      const offer: Offer = {
         provider: provider.id,
         target,
         reason,
         estimatedCents,
         reservationCents,
+        expectedCents: reused ? 0 : price.expectedCents,
         quoteId,
         ...(provider.personal ? { personal: true as const } : {}),
         ...(reused
@@ -406,16 +586,27 @@ export function planOffers(
           reason ??
           (reused
             ? "Reuse the existing device with no additional reservation."
-            : `Estimated ${estimatedCents}¢ for ${minutes} min, reserving ${reservationCents}¢. ${strategyDetail[strategy ?? "cheapest"]}${availability === undefined ? " Live capacity has not been checked." : " Capacity is available."}`),
-      });
+            : `Estimated ${estimatedCents}¢ for ${minutes} min, reserving ${reservationCents}¢. ${strategyDetail[strategy ?? "cheapest"]}${availability === undefined ? " Live capacity has not been checked." : " Capacity is available."}${past.unreliable ? unreliableNote : ""}`),
+      };
+      history.set(offer, past);
+      offers.push(offer);
     }
   }
+  const cheapest = Math.min(
+    ...offers.filter((o) => !o.reason).map((o) => o.expectedCents ?? Infinity),
+  );
+  for (const offer of offers)
+    if (
+      offer.reason === "app needs not declared" &&
+      (offer.expectedCents ?? Infinity) < cheapest
+    )
+      offer.explanation = `${offer.reason}. ${needsHint}`;
   return offers.sort((a, b) => {
     if (Boolean(a.reason) !== Boolean(b.reason)) return a.reason ? 1 : -1;
     if (Boolean(a.reuseLease) !== Boolean(b.reuseLease))
       return a.reuseLease ? -1 : 1;
-    const aRank = rank(a, strategy);
-    const bRank = rank(b, strategy);
+    const aRank = rank(a, strategy, history.get(a)!);
+    const bRank = rank(b, strategy, history.get(b)!);
     for (const [index, value] of aRank.entries()) {
       if (value !== bRank[index]) return value < bRank[index] ? -1 : 1;
     }
@@ -480,4 +671,160 @@ export function selectOffer(
   )
     throw new Fault("UNKNOWN_PRICE");
   throw new Fault("UNSUPPORTED_TARGET");
+}
+
+// What a member may see of an offer that is not on their own account.
+export function masked(offer: Offer): Offer {
+  if (offer.personal) return offer;
+  const { priceSource, startupMs, reliability, ...shown } = offer;
+  const listed =
+    priceSource === defaultRate(offer.provider, offer.target)?.source;
+  return {
+    ...shown,
+    // Fractions of a cent would give away a negotiated rate.
+    expectedCents:
+      listed || shown.expectedCents === null
+        ? shown.expectedCents
+        : Math.ceil(shown.expectedCents),
+    explanation: shown.explanation.replace(unreliableNote, ""),
+  };
+}
+
+const names: Record<string, string> = {
+  instabox: "InstaBox",
+  limrun: "Limrun",
+  "agent-computer": "Agent Computer",
+  namespace: "Namespace",
+};
+const nameOf = (id: string) => (Object.hasOwn(names, id) ? names[id] : id);
+
+function dollars(cents: number) {
+  const value = Math.abs(cents) / 100;
+  if (value === 0) return "$0";
+  return "$" + value.toFixed(value >= 0.1 ? 2 : value >= 0.001 ? 3 : 5);
+}
+
+function duration(seconds: number) {
+  if (seconds % 60) return `${seconds} seconds`;
+  return seconds === 60 ? "1 minute" : `${seconds / 60} minutes`;
+}
+
+function sameOffer(a: Offer, b: Offer) {
+  return (
+    a.provider === b.provider &&
+    JSON.stringify(targetIdentity(a.target)) ===
+      JSON.stringify(targetIdentity(b.target))
+  );
+}
+
+// Why this offer, in numbers and one sentence. Give it only offers the caller
+// may see: it says nothing that is not in them.
+export function decide(
+  offers: Offer[],
+  selected: Offer | null | undefined,
+  options: RoutingOptions,
+): Decision | null {
+  if (
+    !selected ||
+    selected.expectedCents === null ||
+    selected.reservationCents === null
+  )
+    return null;
+  const cost = selected.expectedCents;
+  const reuse = selected.reuseLease !== undefined;
+  const others = offers.filter((offer) => !sameOffer(offer, selected));
+  const usable = others
+    .filter(
+      (offer) =>
+        !offer.reason && !offer.reuseLease && offer.expectedCents !== null,
+    )
+    .sort((a, b) => a.expectedCents! - b.expectedCents!);
+  const another = (offer: Offer) =>
+    reuse || offer.provider !== selected.provider;
+  // Only the cost limit rules these out, so they still show what was saved.
+  const overCap = others
+    .filter(
+      (offer) => offer.reason === capReason && offer.expectedCents !== null,
+    )
+    .sort((a, b) => a.expectedCents! - b.expectedCents!);
+  const other =
+    usable.find(another) ??
+    overCap.find((offer) => another(offer) && offer.expectedCents! >= cost);
+  const savings = other
+    ? {
+        cents: fraction(other.expectedCents! - cost),
+        percent: other.expectedCents
+          ? Math.round((1 - cost / other.expectedCents) * 100)
+          : 0,
+        versus: other.provider,
+      }
+    : null;
+
+  const name = nameOf(selected.provider);
+  const price = `about ${dollars(cost)} for ${duration(workingTime(options).seconds)}`;
+  const against =
+    savings && other
+      ? savings.cents === 0
+        ? `, the same as ${nameOf(other.provider)}`
+        : `, ${dollars(savings.cents)} ${savings.cents > 0 ? "less" : "more"} than ${nameOf(other.provider)} (${Math.abs(savings.percent)}%)`
+      : "";
+  const pinned =
+    options.expectedProvider !== undefined ||
+    offers.some((offer) => offer.reason === "disabled by route");
+  let summary: string;
+  if (reuse)
+    summary = `Reusing the running ${name} device costs nothing extra${
+      savings && other && savings.cents > 0
+        ? `, ${dollars(savings.cents)} less than a new ${nameOf(other.provider)} device`
+        : ""
+    }.`;
+  // A pin on what would have won anyway needs no mention.
+  else if (
+    pinned &&
+    (!other ||
+      other.expectedCents! < cost ||
+      options.strategy === "fastest" ||
+      options.strategy === "balanced")
+  )
+    summary = `${name} was used because it is pinned: ${price}${against}.`;
+  else if (!other)
+    summary = overCap.some(another)
+      ? `${name} is the only provider within the cost limit: ${price}.`
+      : `${name} is the only provider that can run this task now: ${price}.`;
+  else if (options.strategy === "fastest")
+    summary = `${name} was chosen as the fastest to start: ${price}${against}.`;
+  else if (options.strategy === "balanced")
+    summary = `${name} was chosen as the best balance of cost and startup time: ${price}${against}.`;
+  else if (other.expectedCents! >= cost)
+    summary = `${name} is the cheapest ${
+      options.strategy === "private-only" ? "private device " : ""
+    }that fits: ${price}${against}.`;
+  else if (other.explanation.includes(unreliableNote))
+    summary = `${name} was chosen: ${price}. ${nameOf(other.provider)} is cheaper, but most of its recent starts failed.`;
+  else if (other.reliability !== undefined)
+    summary = `${name} was chosen: ${price}. ${nameOf(other.provider)} is cheaper per try, but fails to start more often.`;
+  else summary = `${name} ranks first for this task: ${price}.`;
+
+  const blocked = others.filter(
+    (offer) =>
+      offer.reason &&
+      (!notTheTarget.has(offer.reason) || androidReasons.has(offer.reason)),
+  );
+  return {
+    provider: selected.provider,
+    kind: reuse ? "reuse" : "new",
+    strategy: options.strategy ?? "cheapest",
+    summary,
+    expectedCents: cost,
+    reservationCents: selected.reservationCents,
+    basis: workingTime(options),
+    savings,
+    alternatives: [...usable, ...blocked].slice(0, 8).map((offer) => ({
+      provider: offer.provider,
+      kind: offer.target.kind,
+      expectedCents: offer.expectedCents,
+      reservationCents: offer.reservationCents,
+      reason: offer.reason,
+    })),
+  };
 }

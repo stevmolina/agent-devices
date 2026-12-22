@@ -66,6 +66,26 @@ test("viewer keeps each frame and optional tap bound to its current lease", asyn
     },
   ]);
 });
+test("viewer shows an Android container and ignores provider fields", async () => {
+  const target = {
+    os: "android",
+    kind: "container",
+    model: "phone",
+    capabilities: ["screen", "tap"],
+    limits: { abis: ["x86_64"], playServices: false },
+  };
+  const { task, lease } = phone;
+  const until = Date.now() + 60_000;
+  const read = linkedScreens({ galaxy: phone }, async (op) =>
+    op === "device_act"
+      ? { base64 }
+      : { task, leases: [{ lease, until, state: "ready", target }] },
+  );
+  assert.equal(
+    (await read({ slot: "galaxy" })).label,
+    "android phone container",
+  );
+});
 test("viewer rejects unlinked, wrong, stale and expired sessions before acting", async () => {
   const ctx = fixture();
   assert.throws(() => linkedScreens({ iphone: phone, se: phone }, ctx.call));

@@ -1,6 +1,13 @@
 import { liveRequest, savedFrame, saveCapture } from "./sync.js";
+import {
+  appNeeds,
+  chosenLine,
+  compareHtml,
+  confirmHtml,
+  whyHtml,
+} from "./routing-choice.js";
 
-const phones = { android: "Android emulator", ios: "iPhone simulator" };
+const phones = { android: "Android phone", ios: "iPhone simulator" };
 // Saved Hoy screens from huerta-demo/proof. These never request a lease.
 const humboldt = [
   ["ios", "iPhone"],
@@ -12,6 +19,20 @@ function gallery() {
   <h2>Huerta · Humboldt</h2>
   <p>Saved screens · Tap to enlarge</p>
   <div>${humboldt.map(([key, label]) => `<button type="button" data-humboldt="${key}" aria-label="Enlarge ${label} screenshot"><img src="assets/humboldt-${key}.png" alt="Hoy en Humboldt"><span>${label}</span></button>`).join("")}</div></section>`;
+}
+function compareForm() {
+  return `<form class="routingForm panel" aria-labelledby="compareTitle">
+  <h3 id="compareTitle">Compare providers</h3>
+  <p>See the cost before you book. Comparing books nothing.</p>
+  <div class="routingFields">
+  <label>Device<select name="os"><option value="android">Android</option><option value="ios">iPhone</option><option value="linux">Linux</option></select></label>
+  <label>Minutes<input name="minutes" type="number" min="1" max="15" step="1" value="5" required></label>
+  <label data-android>Your app<select name="app"><option value="unsure">Not sure</option><option value="x86">No native code, or includes x86_64</option><option value="arm">ARM only</option></select></label>
+  </div>
+  <label class="routingCheck" data-android><input name="play" type="checkbox">Needs Google Play services</label>
+  <button class="outline">Compare</button>
+  <div class="routingResult" aria-live="polite"></div>
+  </form>`;
 }
 function picker(enabled) {
   return `<div class="phonePicker">${Object.entries(phones)
@@ -29,6 +50,7 @@ function picker(enabled) {
 }
 const cloudMac = (d) => d.os === "macos" && d.kind !== "sandbox";
 function deviceName(d) {
+  if (d.os === "android" && d.kind === "container") return "Android container";
   return cloudMac(d) ? "Cloud Mac" : (phones[d.os] ?? d.os + " " + d.kind);
 }
 function ready(d) {
@@ -44,6 +66,57 @@ export function sessions(body, ask, esc, toast, selectedTask) {
     previous,
     pendingLease,
     working = false;
+  // Kept across re-renders, so the form, its result and the open state stay.
+  const cloud = document.createElement("details");
+  cloud.className = "cloudLaunch";
+  cloud.innerHTML = `<summary>Launch a cloud device</summary><div class="stack">${compareForm()}<div data-picker></div></div>`;
+  const form = cloud.querySelector("form");
+  const output = form.querySelector(".routingResult");
+  const compareButton = form.querySelector("button");
+  const needs = () =>
+    appNeeds(form.elements.app.value, form.elements.play.checked);
+  let version = 0,
+    comparing = false,
+    pickerEnabled;
+  form.oninput = () => {
+    // An answer for other choices would mislead, so drop it.
+    version++;
+    output.textContent = "";
+    const android = form.elements.os.value === "android";
+    for (const field of form.querySelectorAll("[data-android]"))
+      field.hidden = !android;
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (comparing) return;
+    const asked = ++version;
+    const os = form.elements.os.value;
+    const android = os === "android" ? needs() : undefined;
+    comparing = true;
+    compareButton.disabled = true;
+    output.textContent = "Comparing…";
+    try {
+      const data = await liveRequest({
+        op: "plan",
+        os,
+        minutes: Number(form.elements.minutes.value),
+        ...(android ? { android } : {}),
+      });
+      if (asked !== version) return;
+      output.innerHTML =
+        compareHtml(data, esc) +
+        (os === "android" && form.elements.app.value === "unsure"
+          ? "<p>Tell us what your app needs to include cheaper Android containers.</p>"
+          : "");
+    } catch (error) {
+      if (asked === version) output.textContent = error.message;
+    } finally {
+      comparing = false;
+      compareButton.disabled = false;
+      if (asked !== version && output.textContent === "Comparing…")
+        output.textContent = "";
+    }
+  };
   function disconnect(id) {
     const session = watching.get(id);
     if (!session) return;
@@ -275,19 +348,26 @@ export function sessions(body, ask, esc, toast, selectedTask) {
       );
       for (const id of watching.keys())
         if (!live.some((d) => d.lease === id)) disconnect(id);
+      const focused = document.activeElement;
+      const focusedWhy = focused?.closest?.("details[data-why]")?.dataset.why;
+      const openWhy = new Set(
+        [...root.querySelectorAll("details[data-why][open]")].map(
+          (node) => node.dataset.why,
+        ),
+      );
       root.innerHTML = `${selectedTask ? '<a href="/studio-api/ui/dashboard#live">← All live devices</a>' : ""}
       <h2>${selectedTask ? esc(tasks[0]?.goal || "Task recording") : "Native sessions"}</h2>
       ${data.fixture ? "<p><strong>Local test · No charges</strong> · Sample frames and replay. Taps switch frames. No emulator is running.</p>" : ""}${devices.length ? `<h3>My devices · ${devices.length}</h3>` : selectedTask ? "<p>No active native device for this task.</p>" : gallery()}
      ${devices
        .map((d, i) => {
          const active = ready(d);
-         return `<div class="panel row"><div><strong>${esc(cloudMac(d) ? "Cloud Mac" : (d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os) + " " + d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)}${d.paused ? " · Agent paused" : ""}${d.watchable && execute ? "" : " · Screen unavailable"} · until ${new Date(d.until).toLocaleTimeString()}</p></div><div class="inline" data-index="${i}">
+         return `<div class="panel row"><div class="deviceInfo"><strong>${esc(cloudMac(d) ? "Cloud Mac" : (d.os === "android" ? "Android" : d.os === "ios" ? "iOS" : d.os) + " " + d.kind)}</strong><p>${esc(d.goal)} · ${esc(d.state)}${d.paused ? " · Agent paused" : ""}${d.watchable && execute ? "" : " · Screen unavailable"} · until ${new Date(d.until).toLocaleTimeString()}</p>${d.decision ? `<p>${esc(chosenLine(d.decision))}</p><details class="routingWhy" data-why="${esc(d.lease)}"><summary>Why this provider</summary>${whyHtml(d.decision, esc)}</details>` : ""}</div><div class="inline" data-index="${i}">
        ${execute && active && d.capabilities.includes("record") ? `<button class="outline" data-action="record">${d.recording ? "Save recording" : "Record"}</button>` : ""}
        ${execute ? '<button class="outline danger" data-action="stop">Stop and release</button>' : ""}</div></div>`;
        })
        .join("")}
      <div class="deviceSlot"></div>${devices.length && !selectedTask ? gallery() : ""}
-     ${selectedTask ? "" : `<details class="cloudLaunch"><summary>Launch a cloud device</summary>${picker(book && execute)}</details>`}
+     ${selectedTask ? "" : "<div data-cloud></div>"}
      <h2>Private recordings · ${clips.length}</h2>
      ${clips.map((c, i) => `<div class="row"><span>${esc(tasks.find((t) => t.task === c.task)?.goal || "Recording")} · ${new Date(c.created).toLocaleString()}</span><button class="outline" data-clip="${i}">Replay</button></div>`).join("")}
      ${
@@ -296,6 +376,19 @@ export function sessions(body, ask, esc, toast, selectedTask) {
          : `<h2>My tasks · ${tasks.length}</h2>
      ${tasks.map((t) => `<div class="row"><a href="/studio-api/ui/dashboard?task=${encodeURIComponent(t.task)}#live">${esc(t.goal)}</a><span>${t.leases.length ? "Active" : t.next === "done" ? "Complete" : "No active device"} · Revision ${t.revision}</span></div>`).join("") || "<p>Your tasks will appear here.</p>"}`
      }`;
+      for (const node of root.querySelectorAll("details[data-why]")) {
+        node.open = openWhy.has(node.dataset.why);
+        if (node.dataset.why === focusedWhy)
+          node.querySelector("summary").focus({ preventScroll: true });
+      }
+      const enabled = !!(book && execute);
+      if (pickerEnabled !== enabled) {
+        pickerEnabled = enabled;
+        cloud.querySelector("[data-picker]").innerHTML = picker(enabled);
+        form.hidden = !enabled;
+      }
+      root.querySelector("[data-cloud]")?.replaceWith(cloud);
+      if (cloud.contains(focused)) focused.focus({ preventScroll: true });
       const slot = root.querySelector(".deviceSlot");
       for (const d of live) {
         let pane = watching.get(d.lease)?.pane;
@@ -334,22 +427,29 @@ export function sessions(body, ask, esc, toast, selectedTask) {
         if (btn.hasAttribute("data-launch"))
           return perform(async () => {
             const os = btn.dataset.launch;
-            const quote = await liveRequest({ op: "quote", os });
+            const android = os === "android" ? needs() : undefined;
+            const choice = { os, ...(android ? { android } : {}) };
+            const { quoteId, maxCents, decision } = await liveRequest({
+              op: "quote",
+              ...choice,
+            });
             const key = crypto.randomUUID();
             ask(
               `Launch ${phones[os]}?`,
-              `<p>5 minutes · Up to $${(quote.maxCents / 100).toFixed(2)} USD reserved. Stop and release when finished.</p>`,
+              confirmHtml(decision, maxCents, 5, esc),
               "Confirm launch",
               async () => {
                 try {
                   const result = await liveRequest({
                     op: "launch",
-                    os,
+                    ...choice,
                     confirmed: true,
                     key,
-                    ...quote,
+                    quoteId,
+                    maxCents,
                   });
                   pendingLease = result.lease;
+                  cloud.open = false;
                   previous = undefined;
                 } finally {
                   await load();
