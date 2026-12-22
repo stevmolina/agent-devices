@@ -371,7 +371,9 @@ export function devices(body, { ask, esc, toast, task }) {
     set("[data-left]", timeLeft(d.until) + " left");
     set("[data-cost]", f ? cost(f) : "", !!f);
     const note = mine
-      ? "You are in control. Your agent is paused."
+      ? small.matches
+        ? "You are in control. Your agent is paused."
+        : "Your agent is paused."
       : live?.status === "paused"
         ? "Screen paused. Trying again…"
         : d.paused
@@ -392,7 +394,7 @@ export function devices(body, { ask, esc, toast, task }) {
       saving ? "Save recording" : "Record",
       centred && !!(d.canRecord || live?.canCapture),
     );
-    set("[data-why]", "Why " + (f?.provider ?? ""), centred && !!f);
+    set("[data-why]", "Why " + (f?.provider ?? ""), centred && !!f && !mine);
     more.hidden = !centred;
     const stop = bar.querySelector("[data-stop]");
     stop.hidden = !d.canStop;

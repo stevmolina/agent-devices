@@ -965,6 +965,8 @@ select {
   font-variant-numeric: tabular-nums;
 }
 .bar .status {
+  flex: none;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   font-weight: 500;
@@ -1017,7 +1019,7 @@ textarea,
   background: var(--lift);
 }
 .bar form input {
-  width: 200px;
+  width: 176px;
 }
 ::placeholder {
   color: var(--mute);
@@ -1996,6 +1998,21 @@ li::before {
 }
 .short .brief {
   display: inline;
+}
+@media (max-width: 1200px) {
+  .bar.mine .note {
+    display: none;
+  }
+  .bar .status > span {
+    display: grid;
+    font-size: 13px;
+  }
+  .bar [data-cost] {
+    margin-left: 0;
+  }
+  .bar .tools {
+    gap: 16px;
+  }
 }
 @media (max-width: 900px) {
   #subnav {
