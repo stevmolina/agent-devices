@@ -10,6 +10,24 @@ This example requests an Android emulator. With the built-in Limrun rate and eno
 
 For an approved booking, pass the same target, minutes, strategy, cap and `selected.quoteId` to `device_acquire` with the task and a stable key. Use the same key and original request on a retry. The quote binds the target, credential identity, price terms, duration and any reused lease. A change that invalidates the quote requires a new plan. A quote grants no access. Calls without a quote select at booking time. `task_resume` accepts the same constraints and restores onto a fresh device for its recipe. Plan with the exact capabilities required by that step.
 
+## Preflight summary
+
+`device_plan` also returns `summary`, one concise human-readable string for CLI and MCP. It restates only what the structured fields already show, so read `offers`, `selected` and `decision` for anything exact. Booking behaviour is unchanged.
+
+```text
+Preflight: Value (linux vm) for 3 minutes — estimated $0.070 total, $0.070 reservation if booked. Value is the cheapest that fits: about $0.070 for 3 minutes, $0.11 less than Swift (61%). Also eligible but ranked lower: Swift.
+```
+
+It always names the selected provider and target, the requested duration (`minutes`, default 5), the estimated total (`estimatedCents`, the whole booking) against the reservation (`reservationCents`, the most held for it), and why that provider was chosen. Eligible providers ranked lower are listed, and excluded ones appear as `Excluded: <provider> — <reason>`.
+
+When nothing qualifies, `selected` and `decision` stay null and the summary starts with `No device matches`, then lists the exclusions. Providers blocked only for price say so plainly:
+
+```text
+No device matches for 2 minutes. Excluded: expired — stale price; unknown — unknown price. Price unknown for expired (stale price), unknown (unknown price): a current rate is needed before booking.
+```
+
+`Price unknown` therefore covers both missing rates (`unknown price`) and expired ones (`stale price`). A selected offer with no price says `price unknown` instead of a total. Members see the same summary recomputed from their masked offers, so negotiated rates and other tenants' devices never leak into it.
+
 ## What can run the task
 
 - The service checks OS, kind, model, capabilities, tenant, route, privacy, availability and reservation limits before ranking. The default models remain iPhone and Android phone. `DEVICES_ROUTES` and `expectedProvider` are hard pins. Conflicting pins fail.
@@ -119,3 +137,10 @@ ROUTING_PROOF=1 pnpm exec tsx --test test/routing-mcp.test.ts
 ```
 
 The test uses the real local HTTP and MCP handlers with synthetic authentication, prices and devices. It needs no cloud credentials.
+
+After a successful switch, read `recovery.summary` on the booking or guided run.
+The `refused` list records each provider, the reason switching was safe and
+whether the request was sent. A failure before dispatch adds zero to the
+reservation total. An unknown amount stays null. The replacement appears in
+`tookOver` with its own reservation. These amounts describe reservations,
+not final invoices. You can retrieve the record again from task status.

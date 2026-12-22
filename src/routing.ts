@@ -828,3 +828,96 @@ export function decide(
     })),
   };
 }
+
+function excludedList(offers: Offer[], limit = 4) {
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const offer of offers) {
+    if (!offer.reason) continue;
+    const key = `${offer.provider}\0${offer.reason}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(`${nameOf(offer.provider)} — ${offer.reason}`);
+  }
+  if (!items.length) return "";
+  const shown = items.slice(0, limit).join("; ");
+  return items.length > limit
+    ? `${shown}; +${items.length - limit} more`
+    : shown;
+}
+
+function unknownList(offers: Offer[]) {
+  const names = [
+    ...new Set(
+      offers
+        .filter(
+          (offer) =>
+            offer.reason === priceReason || offer.reason === stalePriceReason,
+        )
+        .map((offer) => `${nameOf(offer.provider)} (${offer.reason})`),
+    ),
+  ];
+  return names.join(", ");
+}
+
+// One concise human-readable preflight for CLI and MCP. It only restates
+// offers the caller may already see, so it carries no new price or tenant
+// detail. Structured offers, selected and decision stay unchanged.
+export function preflightSummary(
+  offers: Offer[],
+  selected: Offer | null | undefined,
+  options: RoutingOptions,
+  decision?: Decision | null,
+): string {
+  const minutes = options.minutes ?? 5;
+  const span = duration(minutes * 60);
+  const excluded = excludedList(
+    selected ? offers.filter((offer) => !sameOffer(offer, selected)) : offers,
+  );
+  const unknown = unknownList(offers);
+  if (!selected) {
+    const parts = [`No device matches for ${span}.`];
+    if (!offers.length)
+      parts.push("No providers are configured for this target.");
+    else if (excluded) parts.push(`Excluded: ${excluded}.`);
+    if (unknown)
+      parts.push(
+        `Price unknown for ${unknown}: a current rate is needed before booking.`,
+      );
+    else if (
+      options.maxCents !== undefined &&
+      offers.some((offer) => offer.reason === capReason)
+    )
+      parts.push(
+        `At least one reservation exceeds your ${dollars(options.maxCents)} limit.`,
+      );
+    return parts.join(" ");
+  }
+  const name = nameOf(selected.provider);
+  const target = `${selected.target.os} ${selected.target.kind}`;
+  const cost =
+    selected.estimatedCents === null || selected.reservationCents === null
+      ? "price unknown (no estimated total or reservation)"
+      : `estimated ${dollars(selected.estimatedCents)} total, ${dollars(selected.reservationCents)} reservation if booked`;
+  const why =
+    decision?.summary ??
+    decide(offers, selected, options)?.summary ??
+    (selected.reuseLease
+      ? `Reusing the running ${name} device costs nothing extra.`
+      : `${name} ranks first for this task.`);
+  const parts = [`Preflight: ${name} (${target}) for ${span} — ${cost}.`, why];
+  const lower = offers.filter(
+    (offer) =>
+      !sameOffer(offer, selected) && !offer.reason && !offer.reuseLease,
+  );
+  if (lower.length)
+    parts.push(
+      `Also eligible but ranked lower: ${lower
+        .slice(0, 3)
+        .map((offer) => nameOf(offer.provider))
+        .join(", ")}.`,
+    );
+  if (excluded) parts.push(`Excluded: ${excluded}.`);
+  if (unknown) parts.push(`Price unknown for ${unknown}.`);
+  return parts.join(" ");
+}

@@ -8,7 +8,7 @@ import { verifiedEmail } from "./auth.js";
 import { Fault, requireThat } from "./provider.js";
 import { guided } from "./guided.js";
 import { schemas, type Command } from "./schema.js";
-import { decide, masked } from "./routing.js";
+import { decide, masked, preflightSummary } from "./routing.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 import type { Connections } from "./connections.js";
@@ -279,6 +279,13 @@ export function http(
         // A reused device keeps its comparison with a new booking.
         if (again?.kind !== "reuse") result.decision = again;
       }
+      if ("summary" in result)
+        result.summary = preflightSummary(
+          result.offers,
+          result.selected,
+          request,
+          result.decision ?? null,
+        );
     }
     // Someone with no Namespace account yet can be told how to get a Mac.
     const hint =

@@ -1,18 +1,19 @@
 #!/usr/bin/env node
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { buildBoard } from "./board.js";
 import { schemas } from "./contract.js";
 import { Engine, type Tool } from "./engine.js";
 import { InputError, Store } from "./store.js";
+import { exportBoardFolder, parseUiArgs, runUiQa, uiUsage } from "./ui.js";
 
 const tools = Object.keys(schemas) as Tool[];
 const usage = `Usage: pnpm qa <tool> <input>
 Tools: ${tools.join(", ")}
 Input: a JSON file, inline JSON, or - to read JSON from stdin
 Stop a run: pnpm qa cancel <runId>
-Files for the QA board: pnpm qa board <runId> [runId to compare]`;
+Files for the QA board: pnpm qa board <runId> [runId to compare]
+One-command UI QA: pnpm qa ui --app <id> --revision <40hex> --case <caseId>
+${uiUsage}`;
 
 async function work(runId: string) {
   const stop = new AbortController();
@@ -36,18 +37,22 @@ async function exportBoard(ids: string[]) {
   const runs = await Promise.all(ids.map((id) => store.run(id)));
   if (runs.some((run) => run.status === "running"))
     throw new InputError("The run has not finished yet");
-  const { board, videos } = buildBoard(runs);
-  const folder = join(store.root, "board", ids.join("_"));
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  for (const v of videos)
-    copyFileSync(join(store.runFolder(v.runId), v.from), join(folder, v.to));
-  writeFileSync(join(folder, "results.json"), JSON.stringify(board, null, 2), {
-    mode: 0o600,
-  });
-  return { folder, videos: videos.length };
+  return exportBoardFolder(store, ids, runs);
 }
 
 async function main([name, input, ...more]: string[]) {
+  if (name === "ui") {
+    try {
+      const opts = parseUiArgs([input, ...more].filter(Boolean) as string[]);
+      const result = await runUiQa(opts);
+      console.log(opts.json ? JSON.stringify(result, null, 2) : result.text);
+      process.exitCode = result.exitCode;
+    } catch (e) {
+      console.error(e instanceof Error ? e.message : String(e));
+      process.exitCode = 3;
+    }
+    return;
+  }
   if (name === "board" && input)
     return console.log(
       JSON.stringify(
