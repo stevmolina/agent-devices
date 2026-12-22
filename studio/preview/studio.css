@@ -1820,6 +1820,18 @@ dialog::backdrop {
 }
 
 /* Middle sizes --------------------------------------------------------------- */
+/* On a phone the bar at the bottom also carries the time left. */
+.devices .bartime {
+  display: none;
+}
+@media (max-width: 820px) {
+  .devices[data-view="live"] .bartime {
+    display: block;
+  }
+  .devices[data-view="live"] [data-most] {
+    display: none;
+  }
+}
 @media (max-width: 1180px) {
   :root {
     --edge-space: 32px;

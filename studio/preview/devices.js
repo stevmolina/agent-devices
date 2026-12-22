@@ -82,7 +82,7 @@ export function devices(body, { ask, esc, toast, task }) {
       </div>
       <div class="buy">
         <h2 data-title></h2>
-        <div class="money"><div aria-live="polite"><p data-expected></p><p data-most></p></div><div data-action></div></div>
+        <div class="money"><div><p class="bartime" data-bartime aria-hidden="true"></p><div aria-live="polite"><p data-expected></p><p data-most></p></div></div><div data-action></div></div>
         <div class="note" data-note></div>
       </div>
     </div>
@@ -347,6 +347,7 @@ export function devices(body, { ask, esc, toast, task }) {
     facts = d.decision ? costFacts(d.decision) : undefined;
     text("[data-name]", d.name);
     text("[data-time]", timeLeft(d.until) + " left");
+    text("[data-bartime]", timeLeft(d.until) + " left");
     picture(pictureOf(d), "live", screen?.canvas);
     find("[data-title]").replaceChildren();
     money(
@@ -573,7 +574,8 @@ export function devices(body, { ask, esc, toast, task }) {
   });
   const clock = setInterval(() => {
     if (current && lease)
-      text("[data-time]", timeLeft(current.until) + " left");
+      for (const place of ["[data-time]", "[data-bartime]"])
+        text(place, timeLeft(current.until) + " left");
     for (const node of others.querySelectorAll("[data-until]"))
       node.textContent = timeLeft(Number(node.dataset.until)) + " left";
   }, 1000);

@@ -195,10 +195,8 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await click("Record");
   await page.getByText("Save recording").waitFor();
   await click("Stop");
-  await confirm
-    .or(page.getByRole("button", { name: "Android phone" }))
-    .first()
-    .waitFor();
+  // Leaving earlier would cut off the recording that is saved first.
+  await page.locator("#toast", { hasText: "Device stopped" }).waitFor();
   await page.goto("/dashboard#history");
   await page.locator(".saved canvas").first().waitFor();
   await page.getByRole("button", { name: /^Play/ }).first().click();
