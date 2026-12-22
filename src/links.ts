@@ -146,6 +146,11 @@ export class Links {
       LinkRow | undefined;
   }
 
+  active(id: string) {
+    const row = this.link(id);
+    return !!row && row.revoked === null && row.expires > this.now();
+  }
+
   private prune() {
     const now = this.now();
     // Expired codes stay a day, so Studio can say "expired" and not "unknown".

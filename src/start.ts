@@ -145,6 +145,24 @@ async function main() {
     }
   const { idleTimeoutMs, person } = catalogs(providers, env, budget, history);
   const events = new Events();
+  const studioAuth =
+    live && env.STUDIO_ORIGIN
+      ? authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
+          owner,
+          teamEmails,
+          executorEmails,
+          executorOrg,
+          adminEmails,
+          publicAccess,
+        })
+      : undefined;
+  // Apps are approved in Studio, so links need it.
+  const links = studioAuth
+    ? new Links(resolve(dataDir, "links.sqlite"), {
+        origin: env.STUDIO_ORIGIN!,
+        person: studioAuth.person!,
+      })
+    : undefined;
   // Linked computers. Never with a private fleet.
   const hosts = fleet
     ? undefined
@@ -157,6 +175,8 @@ async function main() {
         ),
         db,
         events,
+        {},
+        (id) => links?.active(id) ?? false,
       );
   // A person's own providers: their Namespace account and their computers.
   const mineOf = (subject: string) =>
@@ -193,24 +213,6 @@ async function main() {
   restrictedOps.health = ops.health;
   const audit = live
     ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
-    : undefined;
-  const studioAuth =
-    live && env.STUDIO_ORIGIN
-      ? authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
-          owner,
-          teamEmails,
-          executorEmails,
-          executorOrg,
-          adminEmails,
-          publicAccess,
-        })
-      : undefined;
-  // Apps are approved in Studio, so links need it.
-  const links = studioAuth
-    ? new Links(resolve(dataDir, "links.sqlite"), {
-        origin: env.STUDIO_ORIGIN!,
-        person: studioAuth.person!,
-      })
     : undefined;
   const studio = studioAuth
     ? studioApi(

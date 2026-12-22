@@ -115,6 +115,7 @@ export class HostFleet {
     private store: Store,
     private events?: Events,
     timing: Partial<Timing> = {},
+    private linkActive: (link: string) => boolean = () => true,
   ) {
     this.timing = {
       pollMs: 20_000,
@@ -130,7 +131,10 @@ export class HostFleet {
     this.db.exec(`
  CREATE TABLE IF NOT EXISTS hosts(id TEXT PRIMARY KEY,subject TEXT,name TEXT,link TEXT,seen INTEGER);
  CREATE TABLE IF NOT EXISTS owners(id TEXT PRIMARY KEY,subject TEXT);
- CREATE TABLE IF NOT EXISTS stops(host TEXT,device TEXT,lease TEXT,PRIMARY KEY(host,lease));`);
+ CREATE TABLE IF NOT EXISTS stops(host TEXT,device TEXT,lease TEXT,PRIMARY KEY(host,lease));
+ CREATE TABLE IF NOT EXISTS host_links(host TEXT PRIMARY KEY,link TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS lease_links(lease TEXT PRIMARY KEY,link TEXT NOT NULL);
+ INSERT OR IGNORE INTO host_links SELECT id,link FROM hosts;`);
     for (const row of this.db.prepare("SELECT * FROM hosts").all())
       this.hosts.set(
         String(row.id),
@@ -175,7 +179,10 @@ export class HostFleet {
     return this.owned(subject).length > 0;
   }
   private offline(host: Host) {
-    return !host.wake && Date.now() - host.seen > this.timing.offlineMs;
+    return (
+      !this.linkActive(host.link) ||
+      (!host.wake && Date.now() - host.seen > this.timing.offlineMs)
+    );
   }
   private leases(subject: string) {
     return this.store
@@ -192,16 +199,26 @@ export class HostFleet {
     return host?.subject === subject ? { host, deviceId } : undefined;
   }
   // True when the computer of this lease stopped calling.
-  away(subject: string, target: Target) {
-    const found = this.hostOf(subject, target);
-    return !found || this.offline(found.host);
+  away(subject: string, lease: Lease) {
+    const found = this.hostOf(subject, lease.target);
+    return (
+      !found ||
+      this.leaseLink(lease.id) !== found.host.link ||
+      this.offline(found.host)
+    );
   }
   // Whether this person's link is the computer that holds the lease.
   holds(subject: string, link: string, lease: Lease) {
     return (
       lease.provider === "host" &&
+      this.leaseLink(lease.id) === link &&
       this.hostOf(subject, lease.target)?.host.link === link
     );
+  }
+  private leaseLink(lease: string) {
+    return this.db
+      .prepare("SELECT link FROM lease_links WHERE lease=?")
+      .get(lease)?.link;
   }
   private changed(host: Host) {
     this.events?.publish(host.subject, { type: "devices" });
@@ -232,6 +249,7 @@ export class HostFleet {
     raw: unknown,
     signal?: AbortSignal,
   ) {
+    requireThat(this.linkActive(link), "HOST_TAKEN");
     const body = pollRequest.parse(raw);
     const host = this.register(subject, link, body.host);
     const devices = new Map<string, Device>();
@@ -272,9 +290,13 @@ export class HostFleet {
         host.wake = done;
       });
     // A newer request already took what was waiting.
-    const commands = signal?.aborted ? [] : pending();
+    const current =
+      !signal?.aborted &&
+      this.hosts.get(host.id) === host &&
+      this.linkActive(link);
+    const commands = current ? pending() : [];
     for (const c of commands) c.sent = true;
-    if (!signal?.aborted) host.seen = Date.now();
+    if (current) host.seen = Date.now();
     return {
       commands: commands.map(({ id, device, lease, action, deadline }) => ({
         id,
@@ -283,10 +305,11 @@ export class HostFleet {
         action,
         deadline,
       })),
-      leases: this.leases(subject)
+      leases: (current ? this.leases(subject) : [])
         .filter(
           ({ lease }) =>
             split(lease.target.device ?? "")[0] === host.id &&
+            this.leaseLink(lease.id) === link &&
             lease.state !== "cleanup",
         )
         .map(({ task, lease }) => ({
@@ -304,33 +327,60 @@ export class HostFleet {
     link: string,
     { id, name }: { id: string; name: string },
   ) {
-    let host = this.hosts.get(id);
+    const host = this.hosts.get(id);
     // An id stays with its first owner, also after the computer is forgotten.
     const owner = this.db
       .prepare("SELECT subject FROM owners WHERE id=?")
       .get(id);
     requireThat(!owner || owner.subject === subject, "HOST_TAKEN");
+    const previous = this.db
+      .prepare("SELECT link FROM host_links WHERE host=?")
+      .get(id)?.link;
+    const rebinding = typeof previous === "string" && previous !== link;
+    if (rebinding) requireThat(!this.linkActive(previous), "HOST_TAKEN");
+    let old: Host | undefined;
     if (!host) {
       const mine = this.owned(subject);
       if (mine.length >= maxHosts) {
-        const old = mine.find((h) => Date.now() - h.seen > forgottenMs);
+        old = mine.find((h) => Date.now() - h.seen > forgottenMs);
         requireThat(old, "HOST_LIMIT");
-        this.hosts.delete(old.id);
-        this.db.prepare("DELETE FROM hosts WHERE id=?").run(old.id);
       }
-      host = this.fresh(id, subject, name, link);
-      this.hosts.set(id, host);
     }
-    host.name = name;
-    host.link = link;
-    this.db
-      .prepare("INSERT OR IGNORE INTO owners VALUES(?,?)")
-      .run(id, subject);
-    this.db
-      .prepare(
-        "INSERT INTO hosts VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,link=excluded.link,seen=excluded.seen",
-      )
-      .run(id, subject, name, link, Date.now());
+    if (!host || rebinding) {
+      // The first owner and current link survive eviction. Keep them in
+      // step with the host record even if the coordinator stops mid-write.
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        if (old) this.db.prepare("DELETE FROM hosts WHERE id=?").run(old.id);
+        if (rebinding)
+          this.db.prepare("DELETE FROM stops WHERE host=?").run(id);
+        this.db
+          .prepare("INSERT OR IGNORE INTO owners VALUES(?,?)")
+          .run(id, subject);
+        this.db
+          .prepare("INSERT OR REPLACE INTO host_links VALUES(?,?)")
+          .run(id, link);
+        this.db
+          .prepare("INSERT OR REPLACE INTO hosts VALUES(?,?,?,?,?)")
+          .run(id, subject, name, link, Date.now());
+        this.db.exec("COMMIT");
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+      if (old) this.hosts.delete(old.id);
+      if (host) {
+        for (const command of host.commands.values()) command.finish();
+        host.wake?.();
+      }
+      const current = this.fresh(id, subject, name, link);
+      this.hosts.set(id, current);
+      return current;
+    }
+    if (host.name !== name) {
+      this.db.prepare("UPDATE hosts SET name=? WHERE id=?").run(name, id);
+      host.name = name;
+    }
     return host;
   }
   // Leases that ended while the computer was away.
@@ -405,15 +455,23 @@ export class HostFleet {
     );
     const find = (allocation: string) =>
       this.leases(subject).find((x) => x.lease.allocation === allocation);
-    const taken = (ref: string, own?: string) =>
+    const taken = (ref: string, link: string, own?: string) =>
       this.leases(subject).some(
-        ({ lease }) => lease.target.device === ref && lease.allocation !== own,
+        ({ lease }) =>
+          lease.target.device === ref &&
+          lease.allocation !== own &&
+          this.leaseLink(lease.id) === link,
       );
-    const reach = (allocation: string) => {
+    const reach = (allocation: string, starting = false) => {
       const found = find(allocation);
       requireThat(found, "STALE_LEASE");
       const at = this.hostOf(subject, found.lease.target);
       requireThat(at && !this.offline(at.host), "OFFLINE");
+      const link = this.leaseLink(found.lease.id);
+      requireThat(
+        link === at.host.link || (starting && link === undefined),
+        "STALE_LEASE",
+      );
       return { ...at, lease: found.lease };
     };
     return {
@@ -428,7 +486,7 @@ export class HostFleet {
         if (!at || this.offline(at.host) || !at.host.devices.has(at.deviceId))
           return "unavailable";
         return (at.host.busy.get(at.deviceId) ?? 0) > Date.now() ||
-          taken(target.device!, own)
+          taken(target.device!, at.host.link, own)
           ? "saturated"
           : "available";
       },
@@ -448,15 +506,19 @@ export class HostFleet {
         const at = this.hostOf(subject, found.lease.target);
         return (
           !at ||
+          this.leaseLink(found.lease.id) !== at.host.link ||
           (this.offline(at.host) &&
             Date.now() - at.host.seen >= this.timing.lostMs)
         );
       },
       acquire: async ({ key, dispatch }) => {
-        const { host, deviceId, lease } = reach(key);
+        const { host, deviceId, lease } = reach(key, true);
         requireThat(host.devices.has(deviceId), "OFFLINE");
-        requireThat(!taken(lease.target.device!, key), "BUSY");
+        requireThat(!taken(lease.target.device!, host.link, key), "BUSY");
         dispatch?.();
+        this.db
+          .prepare("INSERT OR IGNORE INTO lease_links VALUES(?,?)")
+          .run(lease.id, host.link);
         const { sent, reply } = await this.send(
           host,
           deviceId,
@@ -477,7 +539,7 @@ export class HostFleet {
         const found = find(allocation);
         if (!found) return true;
         const at = this.hostOf(subject, found.lease.target);
-        if (!at) return true;
+        if (!at || this.leaseLink(found.lease.id) !== at.host.link) return true;
         const { host, deviceId } = at;
         const { id } = found.lease;
         if (this.offline(host)) {

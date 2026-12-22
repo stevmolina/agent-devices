@@ -30,10 +30,14 @@ export async function setup(
   const dir = mkdtempSync(join(tmpdir(), "ad-hosts-"));
   const store = new Store(dir);
   const events = new Events(5);
-  const hosts = new HostFleet(join(dir, "hosts.sqlite"), store, events, {
-    pollMs: 100,
-    ...timing,
-  });
+  const revoked = new Set<string>();
+  const hosts = new HostFleet(
+    join(dir, "hosts.sqlite"),
+    store,
+    events,
+    { pollMs: 100, ...timing },
+    (id) => !revoked.has(id.slice(id.indexOf("-") + 1)),
+  );
   const { person } = catalogs([offline()], {});
   const ops = new Operations(
     store,
@@ -43,7 +47,6 @@ export async function setup(
   );
   // Test tokens: "alice" signs in as alice, "alice+app" is a linked app of
   // alice with every scope, "alice+app:devices,replays" with those only.
-  const revoked = new Set<string>();
   const server = createServer();
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

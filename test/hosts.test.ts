@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
-import { setup, simulator, until, book, iphone, png } from "./hosts-fixture.js";
+import {
+  setup,
+  simulator,
+  until,
+  book,
+  iphone,
+  png,
+  mp4,
+} from "./hosts-fixture.js";
 
 test("a linked computer is found, booked, watched, driven and released", async (t) => {
   const s = await setup();
@@ -161,6 +169,10 @@ test("two computers, duplicate and late replies, limits and ownership", async (t
     s.fakeHost("mallory+pc", "Mine", first.id).poll(),
     /HOST_TAKEN/,
   );
+  await assert.rejects(
+    s.fakeHost("alice+new", "Same person", first.id).poll(),
+    /HOST_TAKEN/,
+  );
 });
 
 test("a computer that goes away ends the lease and is told to stop", async (t) => {
@@ -192,4 +204,46 @@ test("a computer that goes away ends the lease and is told to stop", async (t) =
   await until(() => host.commands.some((c) => c.action.type === "stop"));
   assert.equal(host.commands[0].lease, pair.lease);
   assert.deepEqual(host.leases, []);
+});
+
+test("a replacement link from the same person only takes over after revocation and inherits no session", async (t) => {
+  const s = await setup({ actionMs: 2000 });
+  t.after(s.close);
+  const old = s.fakeHost("alice+mac");
+  const replacement = s.fakeHost("alice+new", "Replacement", old.id);
+  await old.start();
+  const pair = await book(s.json, "alice");
+  await old.stop();
+
+  await assert.rejects(replacement.poll(), /HOST_TAKEN/);
+  assert.equal((await old.poll()).leases.length, 1);
+  const pending = assert.rejects(
+    s.json("alice", "device_act", { ...pair, action: { type: "screen" } }),
+    /HOST_TIMEOUT/,
+  );
+  const sent = await old.poll();
+  assert.equal(sent.commands[0].action.type, "screen");
+  s.revoked.add("mac");
+  const rebound = await replacement.poll([
+    { id: sent.commands[0].id, ok: true },
+  ]);
+  assert.deepEqual(rebound.commands, []);
+  assert.deepEqual(rebound.leases, []);
+  await pending;
+  const replay = await s.request(
+    "alice+new",
+    "host/replay?" + new URLSearchParams(pair),
+    mp4,
+  );
+  assert.equal(replay.status, 404);
+  await s.ops.sweep();
+  assert.equal(
+    (await s.json("alice", "session_get", pair)).endReason,
+    "failed",
+  );
+
+  await replacement.start();
+  const own = await book(s.json, "alice");
+  assert.equal(replacement.commands[0].lease, own.lease);
+  assert.notEqual(own.lease, pair.lease);
 });
