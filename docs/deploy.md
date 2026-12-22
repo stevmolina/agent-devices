@@ -106,7 +106,7 @@ No account details, user emails, task data or provider keys go in the notice.
 
 Shiply keeps them in `policy.sqlite` in the data folder (mode 0600). Amounts are US cents, days and months are UTC.
 
-- Every person starts with a daily and monthly limit of 0. They change it in Studio, Connections, Spending.
+- Every person starts with a daily and monthly limit of 0 in each organization and in their personal sign-in. They change it in Studio, Connections, Spending. Approvals and usage follow the same sign-in scope.
 - A paid booking through `device_start` or a linked app needs the shared switches on, and either a one-use approval or the person's own limits, both above 0. An approval lasts 10 minutes, covers one booking and may pass the limit. Only a linked app with the `spend` scope can create it (`POST /api/v1/spend/approve`). No MCP tool can.
 - The older calls (`device_acquire`, `task_resume`, `task_run` with `maxCents`, without a linked app) work as before for a person who never saved a limit, including on their own connected Mac when shared bookings are off. A saved limit, even 0, applies to them too.
 - This covers every provider that is not free, including InstaBox and a person's own connected account. The amount is reserved before the create call and returned only when nothing was created.

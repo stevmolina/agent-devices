@@ -144,9 +144,7 @@ export class Sessions {
   private view(caller: Caller, t: Task, l: Lease) {
     const device = deviceOf(l);
     const away =
-      device.where === "host" &&
-      !closed(l) &&
-      this.hosts?.away(t.owner, l.target);
+      device.where === "host" && !closed(l) && this.hosts?.away(t.owner, l);
     const saved = l.replayId ? this.ops.store.replay(t.owner, l.replayId) : 0;
     let replay = l.replay ?? "none";
     if (

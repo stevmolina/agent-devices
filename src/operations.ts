@@ -1102,16 +1102,11 @@ export class Operations {
     booking: Booking,
   ) {
     requireThat(this.policy || !booking.strict, "SPENDING_APPROVAL_REQUIRED");
-    this.policy?.reserve(
-      accountHash(owner),
-      allocation,
-      reservationCents ?? 0,
-      {
-        strict: booking.strict,
-        approval: booking.approval,
-        binding: { quoteId, provider, target, minutes: input.minutes },
-      },
-    );
+    this.policy?.reserve(digest(owner), allocation, reservationCents ?? 0, {
+      strict: booking.strict,
+      approval: booking.approval,
+      binding: { quoteId, provider, target, minutes: input.minutes },
+    });
   }
   // Checked again for every provider a booking is tried on.
   private memberBooking(
