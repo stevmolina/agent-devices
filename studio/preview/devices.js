@@ -453,7 +453,7 @@ export function devices(body, { ask, esc, toast, task }) {
 
   // One view at a time: shop, live or off ------------------------------------
   // On a phone the page may be scrolled down when the view changes.
-  function show(view) {
+  function turnTo(view) {
     const before = root.dataset.view;
     root.dataset.view = view;
     if (before && before !== view) window.scrollTo(0, 0);
@@ -485,7 +485,7 @@ export function devices(body, { ask, esc, toast, task }) {
     }
     const d = state.devices.find((x) => x.lease === lease);
     if (d) {
-      show("live");
+      turnTo("live");
       drawOthers(state.devices.filter((x) => x !== d));
       drawLive(d);
       return;
@@ -493,7 +493,7 @@ export function devices(body, { ask, esc, toast, task }) {
     drawOthers(state.devices);
     device.classList.remove("mine");
     if (state.canStart && !task) {
-      show("shop");
+      turnTo("shop");
       picture(os, "still");
       caption("");
       return;
