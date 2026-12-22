@@ -3,8 +3,9 @@ import { studioBeta } from "./studio-beta.js";
 import { studioAssets, studioRoot } from "./studio-web.js";
 import { huertaFeed } from "./huerta.js";
 import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
-import { digest, scopedSubject, type Store } from "./store.js";
+import { accountHash, digest, scopedSubject, type Store } from "./store.js";
 import type { Connections } from "./connections.js";
+import { maxLimitCents, type Policy } from "./policy.js";
 import { Fault } from "./provider.js";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
@@ -21,6 +22,11 @@ const cookie = (req: express.Request, key: string) =>
     .find((pair) => pair.startsWith(key + "="))
     ?.slice(key.length + 1) ?? "";
 const MB = 1024 * 1024;
+const amount = z.int().min(0).max(maxLimitCents);
+const policyChange = z.union([
+  z.strictObject({ dailyLimitCents: amount, monthlyLimitCents: amount }),
+  z.strictObject({ stopped: z.boolean() }),
+]);
 const connectionKey = z.strictObject({ key: z.string() });
 // Anything not listed is reported as Namespace being unreachable.
 const connectionErrors: Record<string, number> = {
@@ -41,6 +47,7 @@ export function studioApi(
   qaOwner?: string,
   connections?: Connections,
   audit?: (event: Record<string, unknown>) => void,
+  policy?: Policy,
 ) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
@@ -178,7 +185,8 @@ export function studioApi(
     // A viewer cannot change shared data. Their own Mac is theirs to connect
     // and control, and /live checks what they may do on it.
     const readOnly =
-      member.role === "viewer" && !/^\/(connections|live)(\/|$)/.test(req.path);
+      member.role === "viewer" &&
+      !/^\/(connections|live|policy)(\/|$)/.test(req.path);
     if (
       req.method !== "GET" &&
       (readOnly || req.get("X-Studio") !== res.locals.binding)
@@ -295,6 +303,45 @@ export function studioApi(
           ? "INVALID_KEY"
           : "NAMESPACE_UNAVAILABLE",
     })) as express.ErrorRequestHandler);
+  // The person's own limits. The stop button is for admins and the owner.
+  const isAdmin = async (res: express.Response) =>
+    !!(
+      res.locals.studioAccess &&
+      (await res.locals.studioAccess(res.locals.identity, res.locals.member))
+        .admin
+    );
+  async function policyStatus(res: express.Response) {
+    const account = accountHash(connectionSubject(res));
+    return {
+      ...policy!.limits(account),
+      ...policy!.spent(account),
+      stopped: policy!.stopped(),
+      admin: await isAdmin(res),
+    };
+  }
+  router.get("/policy", async (req, res) => {
+    if (req.get("X-Studio") !== res.locals.binding) return res.sendStatus(403);
+    if (!policy) return res.status(503).json({ error: "UNAVAILABLE" });
+    res.json(await policyStatus(res));
+  });
+  router.put("/policy", express.json({ limit: "1kb" }), async (req, res) => {
+    if (!policy) return res.status(503).json({ error: "UNAVAILABLE" });
+    const body = policyChange.safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: "INVALID_LIMIT" });
+    const account = accountHash(connectionSubject(res));
+    const stop = "stopped" in body.data;
+    if (stop && !(await isAdmin(res))) return res.sendStatus(403);
+    if (!find(res.locals.token)) return res.sendStatus(401);
+    if ("stopped" in body.data) policy.setStopped(body.data.stopped, account);
+    else policy.setLimits(account, body.data);
+    audit?.({
+      at: Date.now(),
+      subject: digest(connectionSubject(res)),
+      operation: stop ? "emergency_stop" : "spending_limits",
+      outcome: "stopped" in body.data ? String(body.data.stopped) : "OK",
+    });
+    res.json(await policyStatus(res));
+  });
   router.get("/devices", (_req, res) => {
     const { scope, binding, member } = res.locals;
     const row = db

@@ -7,7 +7,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { verifiedEmail } from "./auth.js";
 import { Fault, requireThat } from "./provider.js";
 import { guided } from "./guided.js";
-import { schemas, type Command } from "./schema.js";
+import { schemas, sessionCommands, type Command } from "./schema.js";
+import { approve, sessionCall, type StartContext } from "./sessions-start.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 import type { Connections } from "./connections.js";
@@ -29,6 +30,14 @@ const descriptions: Record<Command, string> = {
   device_release: "Destroy a borrowed worker. Only released confirms cleanup.",
   inbox_read: "Read the synthetic test inbox if the owner allowed it.",
   artifact_read: "Read one private source file or screen by task and revision.",
+  device_list:
+    "List the devices you can use, provider connections and your spending limits. Books nothing.",
+  device_route:
+    "Read a goal and say which devices it needs, the choice, the reason and the cost. Books nothing. A browser is never an iPhone or Android device.",
+  device_start:
+    "Create the task, pick the device and book it. Free devices need nothing. A paid device needs the person's approval or their own spending limit, and you cannot approve it: show approval_required to the person. The same key never books twice. Release with device_release.",
+  device_next:
+    "Report a stage of a device_start task. passed starts the next stage, app_defect books nothing more, infrastructure tries another device, at most twice. The current device is released first.",
 };
 const ownMacs =
   " On your own connected Mac (macos vm), exec runs a shell command in the ~/shiply folder, and upload and download move files by path.";
@@ -36,6 +45,8 @@ const connectHint =
   "Connect your own Namespace account in Studio, Connections, to use a cloud Mac.";
 const safe = (e: unknown) =>
   e instanceof Fault ? e.message : "OPERATION_FAILED";
+const isSession = (name: Command): name is (typeof sessionCommands)[number] =>
+  (sessionCommands as readonly string[]).includes(name);
 const booksDevice = (name: Command) =>
   name === "device_acquire" || name === "task_resume" || name === "task_run";
 
@@ -63,6 +74,7 @@ export function http(
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
     connections?: Connections;
+    studioOrigin?: string;
   },
 ) {
   const app = express();
@@ -144,6 +156,39 @@ export function http(
       ? guidance(caller, bookingsDisabled("device_acquire"), {}, safe(e))
       : {}),
   });
+  // Who is asking, and whether shared paid bookings are open to them.
+  const startContext = (caller: Caller): StartContext => {
+    let personalOnly: string | undefined =
+      caller.role === "team" && caller.personal
+        ? "member action restricted"
+        : undefined;
+    let paid = !bookingsDisabled("device_acquire");
+    if (config.budget || caller.role === "member")
+      try {
+        config.budget!.status();
+      } catch {
+        paid = false;
+      }
+    const member =
+      caller.role === "member" || (caller.role === "team" && caller.personal)
+        ? { budget: config.budget }
+        : undefined;
+    return {
+      // A team caller only ever reaches their own Mac.
+      ops:
+        caller.role === "team" || !permitted(caller, "device_act")
+          ? (config.restrictedOps ?? ops)
+          : ops,
+      owner: caller.subject,
+      member,
+      paid,
+      personalOnly,
+      connections: config.connections,
+      connectUrl: config.studioOrigin
+        ? config.studioOrigin + "/dashboard#connections"
+        : undefined,
+    };
+  };
   const dispatch = async (
     caller: Caller,
     name: Command,
@@ -159,16 +204,32 @@ export function http(
       const prior = ops.priorRun(caller.subject, run.data);
       if (prior) return { ...prior, ...spending(caller) };
     }
+    if (name === "task_run")
+      requireThat(!ops.policy?.stopped(), "BOOKINGS_STOPPED");
+    if (isSession(name)) {
+      if (
+        !privileged(caller) &&
+        name === "device_start" &&
+        config.checkFreeTask
+      ) {
+        const input = schemas.device_start.safeParse(args);
+        if (input.success) config.checkFreeTask(caller.subject, input.data.key);
+      }
+      const result = await sessionCall(startContext(caller), name, args);
+      return { ...result, ...spending(caller) };
+    }
+    // Free devices stay open when the shared switches are off.
+    const free = ops.hasFree(caller.subject);
     // Someone with their own Mac keeps it when shared bookings are off or
     // the shared budget is broken. Only that Mac stays open to them.
     requireThat(
-      caller.personal || !bookingsDisabled(name),
+      caller.personal || free || !bookingsDisabled(name),
       "BOOKINGS_DISABLED",
     );
     let personalOnly: string | undefined =
       caller.role === "team" && caller.personal
         ? "member action restricted"
-        : caller.personal && bookingsDisabled("device_acquire")
+        : (caller.personal || free) && bookingsDisabled("device_acquire")
           ? "shared bookings are disabled"
           : undefined;
     if (!privileged(caller) && name === "task_create" && config.checkFreeTask) {
@@ -179,7 +240,7 @@ export function http(
       try {
         config.budget!.status();
       } catch {
-        requireThat(caller.personal, "BUDGET_UNAVAILABLE");
+        requireThat(caller.personal || free, "BUDGET_UNAVAILABLE");
         personalOnly ??= "shared budget unavailable";
       }
     } else if (caller.personal && config.budget && !personalOnly) {
@@ -214,6 +275,10 @@ export function http(
       freshOnly,
       studioView,
       personalOnly,
+      // A linked app never spends on a number it chose itself.
+      caller.link
+        ? { strict: true, paidOff: !!bookingsDisabled("device_acquire") }
+        : undefined,
     );
     // Both guided and direct commands pass here. A storage failure must
     // never replay a provider operation or prevent release.
@@ -311,8 +376,15 @@ export function http(
           "device_acquire",
           "task_resume",
           "device_release",
+          "device_start",
+          "device_next",
         ].includes(name)
       ) {
+        if (result.session && typeof result.task === "string")
+          result.session = {
+            ...(result.session as object),
+            viewerUrl: config.studio.taskUrl(result.task),
+          };
         const task = result.task ?? (args as { task?: string })?.task;
         if (typeof task === "string")
           return { ...result, viewerUrl: config.studio.taskUrl(task) };
@@ -350,6 +422,8 @@ export function http(
             "",
             member.email,
           );
+          // The server's owner and admins, whatever their workspace role.
+          const admin = privileged(caller);
           if (
             member.role === "viewer" ||
             (member.role === "member" && privileged(caller))
@@ -358,6 +432,7 @@ export function http(
           return {
             subject: caller.subject,
             execute: permitted(caller, "device_act"),
+            admin,
             view:
               privileged(caller) && caller.account === config.allowedOwner
                 ? (request: unknown) => ops.view(caller.subject, true, request)
@@ -475,6 +550,26 @@ export function http(
       }
     });
   }
+  // Only an app the person linked with the spend scope. Never an MCP tool.
+  app.post("/api/v1/spend/approve", (req, res) => {
+    const caller: Caller = res.locals.caller;
+    if (!caller.link?.scopes.has("spend")) return res.sendStatus(403);
+    let outcome = "OK";
+    try {
+      res.json(approve(startContext(caller), req.body));
+    } catch (e) {
+      outcome = safe(e);
+      res.status(e instanceof Fault ? 400 : 502).json(explain(caller, e));
+    } finally {
+      config.audit?.({
+        at: Date.now(),
+        subject: digest(caller.subject),
+        role: caller.role,
+        operation: "spend_approve",
+        outcome,
+      });
+    }
+  });
   app.post("/api/v1/:operation", async (req, res) => {
     try {
       res.json(
@@ -530,9 +625,12 @@ export function http(
       )
         continue;
       const own = caller.personal && name === "device_act" ? ownMacs : "";
+      const paidOnly = ops.hasFree(caller.subject)
+        ? "Paid bookings"
+        : "Bookings";
       const description =
         bookingsDisabled(name) && !caller.personal
-          ? descriptions[name] + own + " Bookings are disabled on this server."
+          ? `${descriptions[name]}${own} ${paidOnly} are disabled on this server.`
           : descriptions[name] + own;
       server.registerTool(
         name,

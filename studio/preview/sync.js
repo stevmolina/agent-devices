@@ -208,3 +208,17 @@ export async function connectionRequest(method = "GET", key) {
     });
   return data;
 }
+
+// The person's own spending limits, and the stop button for admins.
+export async function policyRequest(body) {
+  const response = await fetch(endpoint + "policy", {
+    method: body ? "PUT" : "GET",
+    cache: "no-store",
+    redirect: "error",
+    headers: { "X-Studio": binding, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if ([401, 403].includes(response.status)) location.replace("/");
+  if (!response.ok) throw Error("Policy request failed");
+  return response.json();
+}

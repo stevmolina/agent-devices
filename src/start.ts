@@ -2,6 +2,7 @@ import { connect } from "node:net";
 import { isolated } from "./qa/isolated.js";
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
+import { Policy } from "./policy.js";
 import { privateFleet } from "./private.js";
 import { googlePipes } from "./google.js";
 import { catalogs } from "./catalog.js";
@@ -144,6 +145,11 @@ async function main() {
       ? (subject) => person(connections.provider(subject)).restricted
       : publicCatalog,
   );
+  // Personal limits and the emergency stop.
+  const policy = new Policy(resolve(dataDir, "policy.sqlite"), env);
+  ops.policy = policy;
+  restrictedOps.policy = policy;
+  restrictedOps.health = ops.health;
   const audit = live
     ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
     : undefined;
@@ -170,6 +176,7 @@ async function main() {
             owner,
             connections,
             audit,
+            policy,
           )
         : undefined,
     fleet,
@@ -179,6 +186,7 @@ async function main() {
         : undefined,
     budget,
     connections,
+    studioOrigin: env.STUDIO_ORIGIN,
     audit,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),

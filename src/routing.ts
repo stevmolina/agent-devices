@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  browser,
   Fault,
   normalizedModel,
   requireThat,
@@ -36,6 +37,8 @@ export const rateSchema = z
 export type Rate = z.infer<typeof rateSchema>;
 export type RoutingOptions = {
   owner?: string;
+  // The signed-in person, for providers that only some may use.
+  actor?: string;
   minutes?: number;
   strategy?: (typeof routingStrategies)[number];
   expectedProvider?: string;
@@ -64,6 +67,7 @@ export type Offer = {
   reuseLease?: string;
   explanation: string;
   personal?: true;
+  free?: true;
   priceSource?: string;
   startupMs?: number;
   reliability?: number;
@@ -133,7 +137,7 @@ function nonnegative(value: number | undefined) {
 }
 
 export function quotePrice(
-  provider: Pick<Provider, "id" | "rate" | "metrics" | "metered">,
+  provider: Pick<Provider, "id" | "rate" | "metrics" | "metered" | "free">,
   target: Target,
   minutes: number,
   idleSeconds = 0,
@@ -162,6 +166,13 @@ export function quotePrice(
     reservationCents: null,
     stale: false,
   };
+  if (provider.free)
+    return {
+      ...unpriced,
+      rate: undefined,
+      estimatedCents: 0,
+      reservationCents: 0,
+    };
   const standard = defaultRate(provider.id, target);
   if (!rate || (provider.metered && !standard)) return unpriced;
   if (rate.validUntil !== undefined && rate.validUntil <= now)
@@ -196,7 +207,15 @@ function targetIdentity(target: Target) {
     target.kind,
     normalizedModel(target),
     [...new Set(target.capabilities)].sort(),
+    // Only when named, so older quotes keep their identity.
+    ...(target.browser || target.device
+      ? [target.browser ?? null, target.device ?? null]
+      : []),
   ];
+}
+
+function browserRank(target: Target) {
+  return target.browser ? browser.options.indexOf(target.browser) : 0;
 }
 
 function compare(x: string, y: string) {
@@ -235,6 +254,8 @@ export const personalReasons = {
 const notTheTarget = new Set([
   "wrong OS or kind",
   "wrong model",
+  "wrong browser",
+  "wrong device",
   "missing capability",
   "private device required",
 ]);
@@ -290,15 +311,33 @@ export function planOffers(
     if (provider.id === "private" && !provider.privateOwner) continue;
     if (provider.privateOwner !== undefined && provider.privateOwner !== owner)
       continue;
+    if (
+      provider.allows &&
+      !(options.actor !== undefined && provider.allows(options.actor))
+    )
+      continue;
     // Closed offers never read the shared budget, so a broken budget cannot
     // stop a booking on the person's own account.
-    const closed = options.personalOnly !== undefined && !provider.personal;
+    const closed =
+      options.personalOnly !== undefined &&
+      !provider.personal &&
+      !provider.free;
     const remaining = closed ? undefined : provider.budgetRemainingCents?.();
     for (const target of provider.targets) {
       let reason: string | null = null;
       if (closed) reason = options.personalOnly!;
       else if (target.os !== requested.os || target.kind !== requested.kind)
         reason = "wrong OS or kind";
+      else if (
+        requested.browser !== undefined &&
+        requested.browser !== target.browser
+      )
+        reason = "wrong browser";
+      else if (
+        requested.device !== undefined &&
+        requested.device !== target.device
+      )
+        reason = "wrong device";
       else if (!targetMatches(requested, target)) reason = "wrong model";
       else if (route && provider.id !== route && !provider.personal)
         reason = "disabled by route";
@@ -393,6 +432,7 @@ export function planOffers(
         reservationCents,
         quoteId,
         ...(provider.personal ? { personal: true as const } : {}),
+        ...(provider.free ? { free: true as const } : {}),
         ...(reused
           ? { reuseLease: reuse.lease, startupMs: 0 }
           : price.startupMs !== undefined
@@ -406,7 +446,9 @@ export function planOffers(
           reason ??
           (reused
             ? "Reuse the existing device with no additional reservation."
-            : `Estimated ${estimatedCents}¢ for ${minutes} min, reserving ${reservationCents}¢. ${strategyDetail[strategy ?? "cheapest"]}${availability === undefined ? " Live capacity has not been checked." : " Capacity is available."}`),
+            : provider.free
+              ? "Free. Nothing is charged."
+              : `Estimated ${estimatedCents}¢ for ${minutes} min, reserving ${reservationCents}¢. ${strategyDetail[strategy ?? "cheapest"]}${availability === undefined ? " Live capacity has not been checked." : " Capacity is available."}`),
       });
     }
   }
@@ -421,6 +463,8 @@ export function planOffers(
     }
     return (
       compare(a.provider, b.provider) ||
+      // Chromium first.
+      browserRank(a.target) - browserRank(b.target) ||
       compare(
         JSON.stringify(targetIdentity(a.target)),
         JSON.stringify(targetIdentity(b.target)),
@@ -453,7 +497,9 @@ export function selectOffer(
     // (a changed quote, say) is reported by the generic codes below.
     !offers.some(
       (offer) =>
-        offer.personal && offer.reason && !notTheTarget.has(offer.reason),
+        (offer.personal || offer.free) &&
+        offer.reason &&
+        !notTheTarget.has(offer.reason),
     )
   )
     throw new Fault(personalReasons[closedBy]);

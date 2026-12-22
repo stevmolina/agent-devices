@@ -2,7 +2,15 @@ import { guidedSchema } from "./guided.js";
 import { simulatorUrl as url } from "./simulator-url.js";
 import { z } from "zod";
 import { routingStrategies } from "./routing.js";
-import { capability, kind, model, os, validTargetModel } from "./provider.js";
+import {
+  browser,
+  capability,
+  kind,
+  model,
+  os,
+  validTargetModel,
+} from "./provider.js";
+import { platforms } from "./goal.js";
 const task = z.uuid(),
   lease = z.uuid(),
   key = z.string().regex(/^[a-zA-Z0-9_.-]{1,80}$/);
@@ -15,7 +23,16 @@ const destination = {
       "iOS simulator: iphone (default), ipad, watch. Android emulator: phone (default), tablet, foldable.",
     ),
 };
-const target = { ...destination, capabilities: z.array(capability).max(10) };
+const device = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}$/)
+  .describe("A device id from device_list, or one exact linked device.");
+const target = {
+  ...destination,
+  browser: browser.optional(),
+  device: device.optional(),
+  capabilities: z.array(capability).max(10),
+};
 const invalidModel = {
   message: "Model is incompatible with OS and kind",
   path: ["model"],
@@ -109,7 +126,41 @@ const action = z.discriminatedUnion("type", [
     state: z.enum(["start", "stop"]),
   }),
 ]);
+const goal = z.string().min(1).max(512);
+const platform = z.enum(platforms).optional();
+const approval = z.string().min(1).max(128).optional();
+const deviceId = device.optional();
 export const schemas = {
+  device_list: z.strictObject({}),
+  device_route: z.strictObject({
+    goal,
+    platform,
+    device: deviceId,
+    minutes: minutes.optional(),
+  }),
+  device_start: z.strictObject({
+    goal,
+    // The task uses the same key.
+    key,
+    platform,
+    device: deviceId,
+    browser: browser.optional(),
+    open: z
+      .union([
+        z.strictObject({ app: z.literal("huerta") }),
+        z.strictObject({ url }),
+      ])
+      .optional(),
+    minutes: minutes.optional(),
+    approval,
+  }),
+  device_next: z.strictObject({
+    task,
+    key,
+    outcome: z.enum(["passed", "app_defect", "infrastructure"]),
+    // For a next stage that needs a paid device.
+    approval,
+  }),
   task_run: guidedSchema,
   device_plan: z
     .strictObject({
@@ -162,3 +213,18 @@ export const schemas = {
 };
 export type Command = keyof typeof schemas;
 export type Inputs = { [K in Command]: z.infer<(typeof schemas)[K]> };
+
+// device_list, device_route, device_start and device_next sit on top of the
+// device operations (sessions-start.ts).
+export const sessionCommands = [
+  "device_list",
+  "device_route",
+  "device_start",
+  "device_next",
+] as const;
+export type SessionCommand = (typeof sessionCommands)[number];
+export function isSessionCommand<T extends { operation: string }>(
+  input: T,
+): input is Extract<T, { operation: SessionCommand }> {
+  return (sessionCommands as readonly string[]).includes(input.operation);
+}

@@ -71,7 +71,11 @@ export function targetMatches(requested: Target, available: Target): boolean {
   return (
     requested.os === available.os &&
     requested.kind === available.kind &&
-    normalizedModel(requested) === normalizedModel(available)
+    normalizedModel(requested) === normalizedModel(available) &&
+    // A request without a browser or a device matches any.
+    (requested.browser === undefined ||
+      requested.browser === available.browser) &&
+    (requested.device === undefined || requested.device === available.device)
   );
 }
 
@@ -213,6 +217,15 @@ export class Registry {
       this.entries.set(p.id, p);
     }
     this.hasPersonal = providers.some((p) => p.personal === true);
+  }
+  providers() {
+    return [...this.entries.values()];
+  }
+  // Is there a free provider this person may use?
+  hasFree(owner: string) {
+    return this.providers().some(
+      (p) => p.free && (!p.allows || p.allows(owner)),
+    );
   }
   get(id: string) {
     const p = this.entries.get(id);

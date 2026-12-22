@@ -11,6 +11,7 @@ import { Connections } from "../src/connections.js";
 import { http } from "../src/http.js";
 import { offline } from "../src/offline.js";
 import { Operations } from "../src/operations.js";
+import { Policy } from "../src/policy.js";
 import { Fault } from "../src/provider.js";
 import { Store, digest, scopedSubject } from "../src/store.js";
 import { studioApi } from "../src/studio-api.js";
@@ -58,6 +59,8 @@ async function world(t: TestContext, configured = true) {
   const base = "http://127.0.0.1:" + address.port;
   const events: Record<string, unknown>[] = [];
   const audit = (event: Record<string, unknown>) => events.push(event);
+  const policy = new Policy(join(dir, "policy.sqlite"));
+  ops.policy = policy;
   const studio = studioApi(
     base,
     ":memory:",
@@ -85,6 +88,7 @@ async function world(t: TestContext, configured = true) {
     undefined,
     connections,
     audit,
+    policy,
   );
   const issuer = "https://fixture.invalid";
   const realFetch = globalThis.fetch;
@@ -125,6 +129,7 @@ async function world(t: TestContext, configured = true) {
     server.closeAllConnections();
     server.close();
     connections?.close();
+    policy.close();
     store.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -473,4 +478,22 @@ test("a server without connections says so", async (t) => {
     assert.deepEqual(r.body, { error: "UNAVAILABLE" });
   }
   w.clean();
+});
+
+test("each person sets their own limits and only the owner can stop bookings", async (t) => {
+  const w = await world(t);
+  const alice = await w.signIn("alice");
+  const owner = await w.signIn("owner");
+  const url = "/studio-api/policy";
+  const put = (who: typeof alice, body: object) =>
+    who.request(url, "PUT", JSON.stringify(body));
+  const first = await alice.request(url);
+  assert.equal(first.body.dailyLimitCents, 0);
+  assert.equal(first.body.admin, false);
+  const limits = { dailyLimitCents: 500, monthlyLimitCents: 900 };
+  assert.equal((await put(alice, limits)).body.monthlyLimitCents, 900);
+  assert.equal((await owner.request(url)).body.dailyLimitCents, 0);
+  assert.equal((await put(alice, { stopped: true })).status, 403);
+  assert.equal((await put(owner, { stopped: true })).body.stopped, true);
+  assert.equal((await alice.request(url)).body.stopped, true);
 });
