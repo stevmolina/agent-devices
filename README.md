@@ -48,6 +48,33 @@ Open [Studio](http://localhost:3000). Compare Huerta Coworking across screen siz
 
 Studio previews the public site. The reservation flow above runs in a separate demo app. The QA example shows a staged checkout failure. Choose **Needs review** and open **Reload cart** to see a $25 cart drop to $12.50.
 
+## Run the PR check locally
+
+With dependencies installed, FFmpeg on PATH and Chromium available
+(`pnpm exec playwright install chromium`), run this from the repository root.
+
+```sh
+pnpm exec tsx scripts/qa-pilot.ts
+```
+
+The check starts a local copy of Vista, adds two prints and removes one.
+Both desktop Chromium and an emulated Pixel must show $12.50, $25.00 and
+$12.50 in order. No account or device booking is needed. Import the printed
+board folder’s JSON and videos together in Studio QA.
+
+On pull requests, download **vista-qa** from the Device viewer workflow
+within seven days. For the first five PRs, use the run summaries to compare
+time to replay and count setup failures and mismatches unique to one screen.
+This checks the sample shop. For a change to another app, give your agent this prompt.
+
+> Identify one user action affected by the diff. Register the app at the
+> tested commit with disposable data and save a case with an explicit expected
+> result. Follow [QA tools](docs/qa-tools.md) to run `pnpm qa:ui` locally.
+> Report each screen’s verdict, the first mismatch and its replay time.
+> Repeat the saved run after the fix and compare both recordings.
+> If native testing is needed, call `device_plan` and show the provider,
+> estimated total, reservation and alternatives. Stop before booking.
+
 ## What runs where
 
 | Environment | What you can check |

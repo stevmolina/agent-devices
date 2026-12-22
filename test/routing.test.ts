@@ -6,7 +6,13 @@ import { test } from "node:test";
 import { Budget } from "../src/budget.js";
 import { offline } from "../src/offline.js";
 import { Registry, type Provider, type Target } from "../src/provider.js";
-import { quotePrice, rateSchema, type Rate } from "../src/routing.js";
+import {
+  decide,
+  preflightSummary,
+  quotePrice,
+  rateSchema,
+  type Rate,
+} from "../src/routing.js";
 import { metered, withRouting } from "../src/spending.js";
 
 const linux: Target = { os: "linux", kind: "vm", capabilities: ["files"] };
@@ -362,4 +368,82 @@ test("planning checks reservation budget without writing, selection records deni
   assert.equal(budget.status().daily.reservedCents, 976);
   budget.reserve("still-free", 24, true);
   assert.equal(budget.status().daily.reservedCents, 976);
+});
+
+test("preflight summary names provider, duration, total, reservation, why and exclusions", () => {
+  const cheap = priced("cheap", { fixedCents: 7 });
+  const dear = priced("dear", { fixedCents: 25 });
+  const wrong = priced("wrong", { fixedCents: 1 }, iphone);
+  const registry = new Registry([dear, cheap, wrong]);
+  const options = { minutes: 3 };
+  const offers = registry.plan(linux, options);
+  const selected = offers.find((o) => !o.reason)!;
+  const summary = preflightSummary(
+    offers,
+    selected,
+    options,
+    decide(offers, selected, options),
+  );
+  assert.match(summary, /^Preflight: cheap \(linux vm\) for 3 minutes/);
+  assert.match(
+    summary,
+    /estimated \$0\.070 total, \$0\.070 reservation if booked/,
+  );
+  assert.match(summary, /cheapest that fits/);
+  assert.match(summary, /Also eligible but ranked lower: dear/);
+  assert.match(summary, /Excluded: wrong — wrong OS or kind/);
+  // Structured fields are untouched by building the summary.
+  assert.equal(selected.provider, "cheap");
+  assert.equal(selected.estimatedCents, 7);
+  assert.equal(selected.reservationCents, 7);
+});
+
+test("preflight summary covers no-match, cost cap and unknown or stale prices", () => {
+  const unknown = { ...priced("unknown", {}), rate: undefined };
+  const expired = priced("expired", { fixedCents: 0, validUntil: 1 });
+  const registry = new Registry([unknown, expired]);
+  const offers = registry.plan(linux, { minutes: 2 });
+  const none = preflightSummary(offers, null, { minutes: 2 });
+  assert.match(none, /^No device matches for 2 minutes\./);
+  assert.match(none, /unknown — unknown price/);
+  assert.match(none, /expired — stale price/);
+  assert.match(
+    none,
+    /Price unknown for .*unknown \(unknown price\).*expired \(stale price\)|Price unknown for .*expired \(stale price\).*unknown \(unknown price\)/,
+  );
+
+  const capped = new Registry([priced("dear", { fixedCents: 25 })]);
+  const capOffers = capped.plan(linux, { minutes: 5, maxCents: 5 });
+  const capSummary = preflightSummary(capOffers, null, {
+    minutes: 5,
+    maxCents: 5,
+  });
+  assert.match(capSummary, /No device matches for 5 minutes/);
+  assert.match(capSummary, /reservation exceeds your cost limit/);
+
+  assert.equal(
+    preflightSummary([], null, {}),
+    "No device matches for 5 minutes. No providers are configured for this target.",
+  );
+});
+
+test("preflight summary handles an unpriced selection and reuse wording via decision", () => {
+  const registry = new Registry([priced("solo", { fixedCents: 4 })]);
+  const offers = registry.plan(linux, { minutes: 1 });
+  const selected = offers[0];
+  const unpriced = {
+    ...selected,
+    estimatedCents: null,
+    reservationCents: null,
+  };
+  assert.match(
+    preflightSummary([unpriced], unpriced, { minutes: 1 }, null),
+    /price unknown \(no estimated total or reservation\)/,
+  );
+  const summary = preflightSummary(offers, selected, { minutes: 1 });
+  assert.match(summary, /solo \(linux vm\) for 1 minute/);
+  assert.match(
+    summary,
+    /estimated \$0\.040 total, \$0\.040 reservation if booked/,
+  );
 });
