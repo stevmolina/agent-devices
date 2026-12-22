@@ -515,9 +515,6 @@ main[data-page="live"] > .title {
   inset: -9px 0 auto;
   border-top: 1px solid var(--line);
 }
-.box .row:has(.dot):has(+ .row:not(:has(.dot))) {
-  border-bottom: 0;
-}
 .row > :first-child {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1820,6 +1817,13 @@ dd {
     border-bottom: 1px solid var(--line);
     border-radius: 0;
     font-size: 17px;
+  }
+  /* Rows already have a line each here. */
+  .box .row:has(.dot) + .row:not(:has(.dot)) {
+    margin-top: 0;
+  }
+  .box .row:has(.dot) + .row:not(:has(.dot))::before {
+    content: none;
   }
   .box .row.active {
     background: none;
