@@ -399,6 +399,7 @@ select {
 /* Devices ---------------------------------------------------------------- */
 .devices {
   --pad: 40px;
+  overflow-anchor: none;
   display: flex;
   flex-direction: column;
   min-height: calc(100dvh - var(--bar));

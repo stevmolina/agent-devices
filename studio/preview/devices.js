@@ -452,6 +452,12 @@ export function devices(body, { ask, esc, toast, task }) {
   }
 
   // One view at a time: shop, live or off ------------------------------------
+  // On a phone the page may be scrolled down when the view changes.
+  function show(view) {
+    const before = root.dataset.view;
+    root.dataset.view = view;
+    if (before && before !== view) window.scrollTo(0, 0);
+  }
   function draw() {
     const state = flow.state;
     if (state.phase === "loading") return;
@@ -468,7 +474,7 @@ export function devices(body, { ask, esc, toast, task }) {
         "Your devices could not be loaded.",
       );
       money("", "");
-      note.innerHTML = `<p role="alert">${esc(state.error)}</p>`;
+      note.innerHTML = `<p role="alert">${esc(state.error === "Failed to fetch" ? "Check your connection." : state.error)}</p>`;
       button("Try again", "", async (e) => {
         const b = e.currentTarget;
         b.disabled = true;
@@ -479,7 +485,7 @@ export function devices(body, { ask, esc, toast, task }) {
     }
     const d = state.devices.find((x) => x.lease === lease);
     if (d) {
-      root.dataset.view = "live";
+      show("live");
       drawOthers(state.devices.filter((x) => x !== d));
       drawLive(d);
       return;
@@ -487,7 +493,7 @@ export function devices(body, { ask, esc, toast, task }) {
     drawOthers(state.devices);
     device.classList.remove("mine");
     if (state.canStart && !task) {
-      root.dataset.view = "shop";
+      show("shop");
       picture(os, "still");
       caption("");
       return;
