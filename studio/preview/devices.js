@@ -220,7 +220,9 @@ export function devices(body, { ask, esc, toast, task, pages, share }) {
         get("[data-left]").dataset.until = d.until;
         get("[data-left]").textContent = timeLeft(d.until);
         const f = d.decision && costFacts(d.decision);
-        get("[data-cost]").textContent = f ? f.expected : "";
+        get("[data-cost]").innerHTML = f
+          ? `<span>${esc(f.expected)}</span> <span>${esc(f.most)}</span>`
+          : "";
         why.hidden = !f;
         if (f) word(why, "Why " + f.provider);
         stop.hidden = !d.canStop;
