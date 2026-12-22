@@ -133,6 +133,18 @@ curl -fsS https://devices.mcpbox.dev/.well-known/oauth-protected-resource/mcp
 curl -si -X POST https://devices.mcpbox.dev/mcp
 ```
 
+## Deploy the UI
+
+The Shiply site at `https://shiply.mcpbox.dev` is a second Dokploy application,
+`shiply-ui`, on the same OVH host. It builds `Dockerfile.ui` and deploys by
+itself on every push to main. It holds no data or secrets, so releasing or
+rolling it back never restarts the coordinator.
+
+nginx serves the compiled `studio/preview` files and forwards `/studio-api/*`
+and `/auth/callback` to `https://devices.mcpbox.dev`. The rules live in
+`deploy/ui`. The coordinator above still deploys manually, so release it first
+when a UI change needs a new API.
+
 ## Roll back
 
 Keep the previous source revision and its matching runtime settings. Before

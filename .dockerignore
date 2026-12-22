@@ -8,6 +8,8 @@
 !deploy/
 !deploy/lim/
 !deploy/lim/package*.json
+!deploy/ui/
+!deploy/ui/*.conf
 !studio/
 !studio/Offset.swift
 !studio/preview/**
