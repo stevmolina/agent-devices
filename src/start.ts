@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Budget } from "./budget.js";
 import { Connections } from "./connections.js";
+import { Links } from "./links.js";
 import { alertSender } from "./spending.js";
 import { workOS } from "./auth.js";
 import { computer } from "./computer.js";
@@ -147,31 +148,43 @@ async function main() {
   const audit = live
     ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
     : undefined;
+  const studioAuth =
+    live && env.STUDIO_ORIGIN
+      ? authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
+          owner,
+          teamEmails,
+          executorEmails,
+          executorOrg,
+          adminEmails,
+          publicAccess,
+        })
+      : undefined;
+  // Apps are approved in Studio, so links need it.
+  const links = studioAuth
+    ? new Links(resolve(dataDir, "links.sqlite"), {
+        origin: env.STUDIO_ORIGIN!,
+        person: studioAuth.person!,
+      })
+    : undefined;
   const app = http(ops, {
-    studio:
-      live && env.STUDIO_ORIGIN
-        ? studioApi(
-            env.STUDIO_ORIGIN,
-            resolve(dataDir, "studio.sqlite"),
-            authKit(env.WORKOS_CLIENT_ID ?? "", env.WORKOS_API_KEY ?? "", {
-              owner,
-              teamEmails,
-              executorEmails,
-              executorOrg,
-              adminEmails,
-              publicAccess,
-            }),
-            db,
-            undefined,
-            env.SHIPLY_QA_SOCKET
-              ? (input, live) =>
-                  isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
-              : undefined,
-            owner,
-            connections,
-            audit,
-          )
-        : undefined,
+    links,
+    studio: studioAuth
+      ? studioApi(
+          env.STUDIO_ORIGIN!,
+          resolve(dataDir, "studio.sqlite"),
+          studioAuth,
+          db,
+          undefined,
+          env.SHIPLY_QA_SOCKET
+            ? (input, live) =>
+                isolated(input, live, () => connect(env.SHIPLY_QA_SOCKET!))
+            : undefined,
+          owner,
+          connections,
+          audit,
+          links,
+        )
+      : undefined,
     fleet,
     google:
       live && env.DEVICES_GOOGLE_PIPES === "1" && env.WORKOS_API_KEY

@@ -11,6 +11,8 @@ import { schemas, type Command } from "./schema.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 import type { Connections } from "./connections.js";
+import { requireScope, type Links } from "./links.js";
+import { linkRoutes } from "./link-routes.js";
 const descriptions: Record<Command, string> = {
   device_plan:
     "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, exclusions and USD estimates. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
@@ -63,12 +65,30 @@ export function http(
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
     connections?: Connections;
+    links?: Links;
   },
 ) {
   const app = express();
   const root = new URL(config.resource);
   async function authenticate(token: string): Promise<Caller> {
+    if (config.links && token.startsWith("shl_")) return linked(token);
     return resolveCaller(await config.verify(token), token);
+  }
+  // A linked app acts as its person, with the role that person has now.
+  async function linked(token: string): Promise<Caller> {
+    const link = await config.links!.authenticate(token);
+    const caller = await resolveCaller(
+      { subject: link.subject, org: link.org || undefined },
+      "",
+      link.email,
+    );
+    if (
+      link.role === "viewer" ||
+      (link.role === "member" && privileged(caller))
+    )
+      caller.role = "team";
+    caller.link = { id: link.id, scopes: link.scopes };
+    return caller;
   }
   async function resolveCaller(
     identity: string | { subject: string; org?: string },
@@ -398,6 +418,7 @@ export function http(
       resource_name: "Agent Devices",
     });
   });
+  if (config.links) app.use("/link", linkRoutes(config.links));
   if (config.fleet)
     app.post("/runner", express.json({ limit: "12mb" }), (req, res) => {
       try {
@@ -419,19 +440,44 @@ export function http(
       )?.[1];
       if (!token) throw Error();
       res.locals.caller = await authenticate(token);
-    } catch {
+    } catch (e) {
+      const reason = safe(e);
+      // Not a 401: the app must keep its link while WorkOS does not answer.
+      if (reason === "IDENTITY_UNAVAILABLE") {
+        res.status(503).json({ error: reason });
+        return;
+      }
       res
         .set(
           "WWW-Authenticate",
           `Bearer resource_metadata="${root.origin + discovery}"`,
         )
         .status(401)
-        .json({ error: "UNAUTHORIZED" });
+        .json({
+          error:
+            reason === "LINK_REVOKED" || reason === "TOKEN_EXPIRED"
+              ? reason
+              : "UNAUTHORIZED",
+        });
       return;
     }
     next();
   });
   app.use(express.json({ limit: "256kb" }));
+  // These predate linked apps and have no scope, so no link reaches them.
+  app.use(["/viewer", "/api/v1/google"], (_req, res, next) => {
+    if (res.locals.caller.link)
+      return void res.status(403).json({ error: "SCOPE_REQUIRED" });
+    next();
+  });
+  const devices: express.RequestHandler = (_req, res, next) => {
+    try {
+      requireScope(res.locals.caller, "devices");
+    } catch (e) {
+      return void res.status(403).json({ error: safe(e) });
+    }
+    next();
+  };
   app.post("/viewer", async (req, res) => {
     const caller: Caller = res.locals.caller;
     try {
@@ -475,7 +521,7 @@ export function http(
       }
     });
   }
-  app.post("/api/v1/:operation", async (req, res) => {
+  app.post("/api/v1/:operation", devices, async (req, res) => {
     try {
       res.json(
         await call(
@@ -490,7 +536,7 @@ export function http(
         .json(explain(res.locals.caller, e));
     }
   });
-  app.post("/mcp", async (req, res) => {
+  app.post("/mcp", devices, async (req, res) => {
     const server = new McpServer({ name: "agent-devices", version: "0.1.0" });
     const caller: Caller = res.locals.caller;
     const studio = config.studio;

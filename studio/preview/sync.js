@@ -208,3 +208,20 @@ export async function connectionRequest(method = "GET", key) {
     });
   return data;
 }
+
+// Apps linked to this account.
+export async function linkRequest(path = "", method = "GET", body) {
+  const response = await fetch(endpoint + "links" + path, {
+    method,
+    cache: "no-store",
+    redirect: "error",
+    headers: { "X-Studio": binding, "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  // Reloading signs in again and keeps the code in the address.
+  if ([401, 403].includes(response.status)) location.reload();
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw Object.assign(Error("Link request failed"), { code: data.error });
+  return data;
+}

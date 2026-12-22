@@ -54,6 +54,10 @@ runtime settings. Change permissions by redeploying. Never share an account.
 
 Set `DEVICES_KEYS_SECRET` (`openssl rand -base64 32`) to let each person connect their own [Namespace account](namespace.md). Their stored keys go in `/data/connections.sqlite`. Back it up with the other databases.
 
+## Linked apps
+
+With `STUDIO_ORIGIN` set on a live server, people can [link an app](pokebots.md) and approve it in Studio. The app calls `/link/*` on the coordinator itself, so the UI proxy does not forward it. The links go in `/data/links.sqlite`, which holds hashes of the tokens only. Back it up with the other databases.
+
 Members cannot use a shell on shared devices. On their own connected Mac they can, and they can upload and download files. Team users and Studio viewers reach only their own Mac.
 
 ## Shared booking limits
