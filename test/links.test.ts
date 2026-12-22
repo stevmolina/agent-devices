@@ -29,6 +29,8 @@ async function world(t: TestContext) {
     viewers: new Set<string>(),
   };
   const server = createServer();
+  // Filling the store blocks the loop longer than the default keep-alive.
+  server.keepAliveTimeout = 120_000;
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
