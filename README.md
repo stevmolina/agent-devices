@@ -1,6 +1,6 @@
 # Shiply
 
-[Website](https://shiplymcp.vercel.app/) · [Dashboard](https://shiplymcp.vercel.app/dashboard)
+[Website](https://shiply.mcpbox.dev/) · [Dashboard](https://shiply.mcpbox.dev/dashboard)
 
 **Give your agent one test. See where it breaks across screens.**
 
