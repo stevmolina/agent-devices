@@ -462,8 +462,8 @@ export function namespace(
       const code = await wait(entry, dir, deadline, "COMMAND_TIMEOUT");
       return { code, dir };
     } catch (e) {
-      // Past its time, the process must not keep running on the person's bill.
-      if (e instanceof Fault && e.message === "COMMAND_TIMEOUT") {
+      // Past its time, or out of sight, the process must not keep running.
+      if (!entry.closed && !(e instanceof KeyRejected)) {
         const stop = Date.now() + 15_000;
         await launch(entry.box, ["/bin/sh", "-c", KILL, "sh", dir], stop)
           .then(() => undefined)

@@ -30,9 +30,9 @@ The target is `{"os":"macos","kind":"vm"}`. Over MCP use the same names and JSON
 ```sh
 export DEVICES_URL=https://devices.mcpbox.dev
 pnpm devices task_create '{"key":"mac-1","goal":"Try my cloud Mac"}'
-# Use the returned task below. The plan gives quoteId and reservationCents.
+# Use the returned task below. Copy quoteId and reservationCents from the plan.
 pnpm devices device_plan '{"task":"TASK","os":"macos","kind":"vm","capabilities":["exec","files","screen"],"minutes":10}'
-pnpm devices device_acquire '{"task":"TASK","key":"mac-1-book","os":"macos","kind":"vm","capabilities":["exec","files","screen"],"minutes":10,"quoteId":"QUOTE","maxCents":66}'
+pnpm devices device_acquire '{"task":"TASK","key":"mac-1-book","os":"macos","kind":"vm","capabilities":["exec","files","screen"],"minutes":10,"quoteId":"QUOTE","maxCents":RESERVATION_CENTS}'
 pnpm devices device_act '{"task":"TASK","lease":"LEASE","action":{"type":"exec","cmd":"sw_vers"}}'
 pnpm devices device_act '{"task":"TASK","lease":"LEASE","action":{"type":"screen"}}'
 pnpm devices device_release '{"task":"TASK","lease":"LEASE"}'

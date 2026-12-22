@@ -206,8 +206,11 @@ export function studioLive(
     if (res.locals.member.role === "viewer" && !current.personal)
       return res.sendStatus(403);
     if (a.op === "stop") {
-      const { state } = await run("device_release", { task, lease });
-      return res.json({ state });
+      const { state, releaseNote } = await run("device_release", {
+        task,
+        lease,
+      });
+      return res.json({ state, releaseNote });
     }
     if (!studioDevice(current.target) || current.privateOwner)
       return res.sendStatus(409);

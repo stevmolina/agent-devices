@@ -285,6 +285,27 @@ test("disconnect and a foreign key are refused while a Mac runs", async (t) => {
   w.clean();
 });
 
+test("Studio passes on the warning when a release could not be checked", async (t) => {
+  const w = await world(t);
+  const alice = await w.signIn("alice");
+  await alice.connect(KEY);
+  const booked = await w.book("alice");
+  const task = w.store.get(scopedSubject("alice", "org_A"), booked.task);
+  task.leases[0].state = "released";
+  task.leases[0].releaseNote = "Check your devboxes on Namespace.";
+  w.store.save(task);
+  const stop = await alice.request(
+    "/studio-api/live",
+    "POST",
+    JSON.stringify({ ...booked, op: "stop" }),
+  );
+  assert.deepEqual(stop.body, {
+    state: "released",
+    releaseNote: "Check your devboxes on Namespace.",
+  });
+  w.clean();
+});
+
 test("a viewer connects and stops their own Mac and writes nothing else", async (t) => {
   const w = await world(t);
   const carol = await w.signIn("carol");

@@ -377,6 +377,8 @@ test("transient read errors while polling are tolerated, a cancelled key is not"
     provider.act(handle, { type: "exec", cmd: "x" }),
     code("NAMESPACE_UNAVAILABLE"),
   );
+  // Only the command we lost sight of is stopped.
+  assert.equal(box.kills.length, 1);
 });
 
 test("big output is cut to its tail with a note", async (t) => {

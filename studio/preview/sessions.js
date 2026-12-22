@@ -389,9 +389,10 @@ export function sessions(body, ask, esc, toast, selectedTask) {
           } finally {
             const result = await liveRequest({ ...pair, op: "stop" });
             toast(
-              result.state === "released"
-                ? "Device released"
-                : "Cleanup pending. Check again shortly.",
+              result.releaseNote ??
+                (result.state === "released"
+                  ? "Device released"
+                  : "Cleanup pending. Check again shortly."),
             );
           }
         });
