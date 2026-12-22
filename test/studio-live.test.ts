@@ -182,8 +182,15 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await page.goto("/dashboard#live");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
-  await click("Android phone");
+  // With booking off the page still shows the devices, but no way to start.
   const confirm = page.getByRole("button", { name: /^Start/ });
+  stats.disabled = true;
+  await page.reload();
+  await page.getByText("You can't start devices right now").waitFor();
+  assert(await confirm.isDisabled());
+  stats.disabled = false;
+  await page.reload();
+  await click("Android phone");
   await confirm.waitFor();
   await confirm.click();
   await page.locator("#sheet .cost").waitFor();

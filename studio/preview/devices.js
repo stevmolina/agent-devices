@@ -221,7 +221,7 @@ export function devices(body, { ask, esc, toast, task }) {
   async function showPrice() {
     const mine = ++asked;
     const { name } = kinds[os];
-    listPrices();
+    if (flow.state.canStart) listPrices();
     const android =
       os === "android" ? appNeeds(answer().app, answer().play) : undefined;
     app.hidden = os !== "android";
@@ -234,6 +234,15 @@ export function devices(body, { ask, esc, toast, task }) {
       action.innerHTML =
         '<a class="primary" href="#connections">Connect Namespace</a>';
       note.innerHTML = "<p>Then your agent can start one.</p>";
+      return;
+    }
+    if (!flow.state.canStart) {
+      // The server gives no prices while booking is off.
+      app.hidden = true;
+      money("You can't start devices right now", "");
+      note.innerHTML = "<p>Devices your agent starts still show up here.</p>";
+      if (os === "linux") action.replaceChildren();
+      else button("Start", "Start " + name).disabled = true;
       return;
     }
     money("Finding the best price…", "");
@@ -543,7 +552,7 @@ export function devices(body, { ask, esc, toast, task }) {
     }
     drawOthers(state.devices);
     device.classList.remove("mine");
-    if (state.canStart && !task) {
+    if (!task) {
       turnTo("shop");
       picture(os, "still");
       caption("");
@@ -555,19 +564,11 @@ export function devices(body, { ask, esc, toast, task }) {
     money("", "");
     action.replaceChildren();
     text("[data-off]", "Nothing running");
-    if (task) {
-      const known = state.tasks.length || state.clips.length;
-      find("[data-title]").innerHTML = known
-        ? twoTone("This task", "It has no device right now.")
-        : twoTone("Task unavailable", "It ended or is not yours.");
-      note.replaceChildren();
-    } else {
-      find("[data-title]").innerHTML = twoTone(
-        "Watch only",
-        "Your account can watch devices, not start them.",
-      );
-      note.replaceChildren();
-    }
+    const known = state.tasks.length || state.clips.length;
+    find("[data-title]").innerHTML = known
+      ? twoTone("This task", "It has no device right now.")
+      : twoTone("Task unavailable", "It ended or is not yours.");
+    note.replaceChildren();
   }
   function drawTask(state) {
     const line = find(".taskline");
@@ -579,7 +580,7 @@ export function devices(body, { ask, esc, toast, task }) {
     };
   }
 
-  let phase;
+  let phase, couldStart;
   const flow = deviceFlow({
     toast,
     selectedTask: task,
@@ -612,9 +613,10 @@ export function devices(body, { ask, esc, toast, task }) {
           return choose(kind);
         }
       }
-      if (!lease && (recovered || root.dataset.view === undefined))
+      const switched = couldStart !== state.canStart;
+      couldStart = state.canStart;
+      if (!lease && (recovered || switched || root.dataset.view === undefined))
         return choose(os);
-      if (!lease && root.dataset.view === "shop" && !state.canStart) asked++;
       draw();
     },
   });
