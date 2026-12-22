@@ -164,7 +164,7 @@ test("dashboard capability only reads linked screens from authorized origins", a
   });
   const [port, watchKey] = watchCode.split(".");
   assert.equal(origin, "http://127.0.0.1:" + port);
-  const dashboard = "https://shiplymcp.vercel.app";
+  const dashboard = "https://shiply.mcpbox.dev";
   const watch = (
     data: object,
     from = dashboard,
