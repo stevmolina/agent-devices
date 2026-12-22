@@ -63,7 +63,7 @@ For an approved booking, pass the same target, minutes, strategy, cap and `selec
 }
 ```
 
-Savings compare with the cheapest other provider that could have run the task. They are negative when a pinned or faster choice costs more. Members never see reliability, price sources or other people's private devices.
+Savings compare with the cheapest other provider that could have run the task. They are negative when a pinned or faster choice costs more. Members get whole cents when a rate is negotiated, and never see reliability, price sources or other people's private devices.
 
 After release, the receipt adds `usedSeconds` (ready to released) and `measuredCents` (that use at the booked rate, not an invoice).
 
@@ -110,7 +110,7 @@ Set `DEVICES_RATES` to a JSON object in server runtime settings. Keys use provid
 }
 ```
 
-Supply a nonsecret source label and at least one price. Zero must be explicit. Missing or expired prices block fresh bookings. Omitted expiry keeps an operator rate in force until replaced. Defaults are no minimum, one-second increments, billed startup and idle time. No known startup duration adds zero to the estimate. Observed startup and start success are kept in [history](#history) per model. A provider can report final cents after verified release. Missing `actualCents` means no invoice data was available. The current cloud adapters do not return final charges.
+Supply a nonsecret source label and at least one price. Zero must be explicit. Missing or expired prices block fresh bookings. Omitted expiry keeps an operator rate in force until replaced. Defaults are no minimum, one-second increments, billed startup and idle time. No known startup duration adds zero to the estimate. Observed startup and start success are kept in [history](#history) per model. A provider can report final cents after verified release. Missing `actualCents` means no invoice data was available. InstaBox returns its metered compute. The other cloud adapters return no final charges.
 
 ## Replay locally
 

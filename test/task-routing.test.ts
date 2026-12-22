@@ -215,7 +215,7 @@ test("minimums, increments and startup change the winner with the length of work
 });
 
 test("expectedSeconds is part of the quote and history is not", () => {
-  const p = priced("cloud", { centsPerMinute: 6 });
+  const p = priced("cloud", { centsPerMinute: 6, billStartup: false });
   let past = 0;
   let typical: number | undefined;
   p.metrics = () => (past ? { startupMs: past, reliability: 1, runs: 5 } : {});
@@ -227,8 +227,8 @@ test("expectedSeconds is part of the quote and history is not", () => {
   typical = 60;
   const after = registry.select(linux, { quoteId: before.quoteId });
   assert.equal(after.quoteId, before.quoteId);
-  assert.equal(after.expectedCents, 15);
-  assert.equal(after.estimatedCents, 39);
+  assert.equal(after.expectedCents, 6);
+  assert.equal(after.estimatedCents, 30);
   assert.throws(
     () =>
       registry.select(linux, {
@@ -237,6 +237,28 @@ test("expectedSeconds is part of the quote and history is not", () => {
       }),
     /ROUTE_CHANGED/,
   );
+});
+
+test("a quote never books a higher reservation than it showed", () => {
+  const p = priced("cloud", { centsPerMinute: 6 });
+  const registry = new Registry([p]);
+  const { quoteId } = registry.select(linux);
+  p.metrics = () => ({ startupMs: 90_000, reliability: 1, runs: 5 });
+  assert.throws(() => registry.select(linux, { quoteId }), /ROUTE_CHANGED/);
+});
+
+test("a negotiated rate shows members whole cents only", async (t) => {
+  const s = setup(t, [
+    priced("agent-computer", { centsPerMinute: 0.1234 }),
+    instabox(),
+  ]);
+  const seen = async (member?: object) =>
+    (await s.ops.call("alice", "device_plan", linux, member)) as any;
+  const cents = (r: any) =>
+    r.decision.alternatives.find((a: any) => a.provider === "agent-computer")
+      .expectedCents;
+  assert.equal(cents(await seen()), 0.617);
+  assert.equal(cents(await seen({})), 1);
 });
 
 test("demotion ranks an unreliable provider last but keeps it usable", () => {
@@ -594,6 +616,21 @@ test("released leases report real use, priced at the booked rate", async (t) => 
   assert.equal(done.usedSeconds, 90);
   assert.equal(done.measuredCents, 0.085);
   assert(!JSON.stringify(done).includes("centsPerMinute"));
+});
+
+test("a late sweep does not count time after the machine deleted itself", async (t) => {
+  const p = instabox();
+  p.selfDeletes = true;
+  const s = setup(t, [p]);
+  const task = await s.task();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 22) });
+  const { lease } = await book(s.ops, { ...linux, task, key: "k", minutes: 5 });
+  t.mock.timers.tick(9 * 3_600_000);
+  const done = (await s.ops.call("alice", "device_release", {
+    task,
+    lease,
+  })) as any;
+  assert.equal(done.usedSeconds, 600);
 });
 
 test("a self-deleting provider's lost create is closed after its end", async (t) => {

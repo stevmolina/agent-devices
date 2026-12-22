@@ -18,6 +18,7 @@ import {
 } from "./provider.js";
 import {
   decide,
+  defaultRate,
   listedRate,
   masked,
   measuredPrice,
@@ -1196,12 +1197,17 @@ export class Operations {
   }
   private measure(p: Provider, l: Lease) {
     if (l.readyAt === undefined || l.releasedAt === undefined) return;
-    l.usedSeconds = Math.max(0, Math.round((l.releasedAt - l.readyAt) / 1000));
+    // A late sweep must not count hours after the machine deleted itself.
+    const end = p.selfDeletes
+      ? Math.min(l.releasedAt, l.until + 300_000)
+      : l.releasedAt;
+    l.usedSeconds = Math.max(0, Math.round((end - l.readyAt) / 1000));
     if (l.rate)
       l.measuredCents = measuredPrice(
         l.rate,
         l.usedSeconds,
         (l.startupMs ?? 0) / 1000,
+        l.rate.source === defaultRate(p.id, l.target)?.source,
       );
     try {
       p.observeUse?.(

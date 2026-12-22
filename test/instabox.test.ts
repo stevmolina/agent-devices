@@ -283,6 +283,30 @@ test("a failed operation or a wrong machine is a plain error", async (t) => {
   await assert.rejects(wrong.acquire(), /Unconfirmed/);
 });
 
+test("a create that ended with no machine is NotCreated", async (t) => {
+  const f = fake(t);
+  f.state.hook = (c) => {
+    if (!c.path.startsWith("/v1/operations/")) return;
+    f.state.machines.clear();
+    return Response.json({
+      id: "op_1",
+      state: "failed",
+      error: { code: "no_capacity", message: secret },
+    });
+  };
+  await assert.rejects(
+    f.acquire(),
+    (e: Error) =>
+      e instanceof NotCreated && e.message === "INSTABOX_NO_CAPACITY",
+  );
+  t.mock.restoreAll();
+  const none = fake(t);
+  none.state.hook = (c) =>
+    c.method === "POST" ? fail(503, "template_unavailable") : undefined;
+  await assert.rejects(none.acquire(), NotCreated);
+  assert.equal(none.posts().length, 1);
+});
+
 test("an existing labelled machine is a conflict that reconcile refuses", async (t) => {
   const f = fake(t);
   f.make({

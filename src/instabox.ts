@@ -164,6 +164,9 @@ function refusal(status: number, code: string) {
   if (status === 403) return "INSTABOX_NOT_ALLOWED";
   if (status === 429) return "INSTABOX_LIMIT_REACHED";
   if (status === 503 && code === "no_capacity") return "INSTABOX_NO_CAPACITY";
+  // The docs say of this one that nothing was created.
+  if (status === 503 && code === "template_unavailable")
+    return "INSTABOX_REFUSED";
   if (status === 400 || status === 404) return "INSTABOX_REFUSED";
 }
 
@@ -656,7 +659,18 @@ export function instabox(
         40_000,
       ).catch(() => undefined);
       if (op?.state === "succeeded") break;
-      if (op?.state === "failed") throw new Error("InstaBox create failed");
+      if (op?.state === "failed") {
+        // A host can fill up after the create was accepted. The operation is
+        // over, so a machine that is not there now never will be.
+        if (!(await machine(id)))
+          throw new NotCreated(
+            (op.error as { code?: unknown } | null | undefined)?.code ===
+              "no_capacity"
+              ? "INSTABOX_NO_CAPACITY"
+              : "INSTABOX_REFUSED",
+          );
+        throw new Error("InstaBox create failed");
+      }
       await pause();
     }
     for (;;) {

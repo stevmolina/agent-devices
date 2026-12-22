@@ -196,9 +196,12 @@ export function measuredPrice(
   rate: Rate,
   usedSeconds: number,
   startupSeconds: number,
+  listed: boolean,
 ) {
   const startup = rate.billStartup === false ? 0 : startupSeconds;
-  return fraction(exact(rate, usedSeconds + startup));
+  const cents = exact(rate, usedSeconds + startup);
+  // Members see this too, and fractions would give away a negotiated rate.
+  return listed ? fraction(cents) : Math.ceil(cents);
 }
 
 function nonnegative(value: number | undefined) {
@@ -274,7 +277,8 @@ export function quotePrice(
     return { estimatedCents, reservationCents };
   };
   const booked = booking(startupSeconds(startupMs));
-  // Quotes use the listed startup time, so new history cannot make them stale.
+  // A quote binds what is really reserved. Its estimate uses the listed startup
+  // time, so new history alone does not make it stale.
   const listed = booking(startupSeconds((rate.startupSeconds ?? 0) * 1000));
   if (!booked || !listed) return unpriced;
   return {
@@ -284,7 +288,7 @@ export function quotePrice(
     expectedCents: fraction(
       exact(rate, workSeconds + startupSeconds(startupMs) + idle),
     ),
-    quoted: [listed.estimatedCents, listed.reservationCents],
+    quoted: [listed.estimatedCents, booked.reservationCents],
     stale: false,
   };
 }
@@ -673,8 +677,15 @@ export function selectOffer(
 export function masked(offer: Offer): Offer {
   if (offer.personal) return offer;
   const { priceSource, startupMs, reliability, ...shown } = offer;
+  const listed =
+    priceSource === defaultRate(offer.provider, offer.target)?.source;
   return {
     ...shown,
+    // Fractions of a cent would give away a negotiated rate.
+    expectedCents:
+      listed || shown.expectedCents === null
+        ? shown.expectedCents
+        : Math.ceil(shown.expectedCents),
     explanation: shown.explanation.replace(unreliableNote, ""),
   };
 }
