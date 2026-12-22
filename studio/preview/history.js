@@ -12,7 +12,7 @@ export function playRecording(ask, clip) {
     .querySelector("#sheet")
     .addEventListener("close", () => video.pause(), { once: true });
 }
-const when = (t) =>
+export const when = (t) =>
   new Date(t).toLocaleString("en-US", {
     month: "short",
     day: "numeric",

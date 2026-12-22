@@ -30,12 +30,6 @@ export function devices(body, { ask, esc, toast, task }) {
   const root = document.createElement("div");
   root.className = "devices";
   root.dataset.phase = "loading";
-  const other = Object.entries(kinds)
-    .map(
-      ([key, { name }]) =>
-        `<button type="button" class="link" data-os="${key}">${name}</button>`,
-    )
-    .join("");
   root.innerHTML = `<p class="wait" role="status">Loading…</p>
   <div class="others" hidden></div>
   <div class="oneview">
@@ -46,14 +40,14 @@ export function devices(body, { ask, esc, toast, task }) {
         )
           .map(
             ([key, { word, name }]) =>
-              `<button type="button" data-os="${key}" aria-label="${name}" aria-pressed="false">${word}</button>`,
+              `<button type="button" data-os="${key}" aria-label="${name}" aria-describedby="from-${key}" aria-pressed="false">${word}<small id="from-${key}">${key === "mac" ? "Your account" : "&nbsp;"}</small></button>`,
           )
           .join("")}</div></div>
       <div data-for="live"><h1 tabindex="-1" data-name></h1><p class="time" data-time></p></div>
       <div data-for="off"><h1 data-off></h1></div>
       <div class="foot">
         <p data-stopped role="status" hidden></p>
-        <div class="another" data-for="live"><p>Another device</p>${other}</div>
+        <div class="another" data-for="live"><button type="button" class="link" data-os="android">Another device</button></div>
         <p data-sample hidden>Local test. No charges.</p>
       </div>
     </div>
@@ -183,6 +177,24 @@ export function devices(body, { ask, esc, toast, task }) {
     play: app.querySelector("[name=play]").checked,
   });
 
+  // The price under each name, so all four compare at a glance. Books nothing.
+  let listed = false;
+  function listPrices() {
+    if (listed) return;
+    listed = true;
+    for (const key of ["android", "ios", "linux"])
+      flow.plan(key).then(
+        ({ decision }) =>
+          text(
+            "#from-" + key,
+            decision ? costFacts(decision).expected : "Not available now",
+          ),
+        () => {
+          listed = false;
+        },
+      );
+  }
+
   // The price beside each answer. Books nothing.
   let tilesFor;
   async function priceTiles() {
@@ -209,6 +221,7 @@ export function devices(body, { ask, esc, toast, task }) {
   async function showPrice() {
     const mine = ++asked;
     const { name } = kinds[os];
+    listPrices();
     const android =
       os === "android" ? appNeeds(answer().app, answer().play) : undefined;
     app.hidden = os !== "android";

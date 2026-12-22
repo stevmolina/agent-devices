@@ -3,7 +3,7 @@ import { linux } from "./linux.js";
 import { viewerSelection, watchLinux } from "./beta-viewer.js";
 import { devices } from "./devices.js";
 import { history as pastSessions } from "./history.js";
-import { deviceUsage, figure, spec } from "./usage.js";
+import { drawUsage, figure, spec } from "./usage.js";
 import { gallery } from "./gallery.js";
 import { placeOf, places } from "./places.js";
 import {
@@ -806,44 +806,27 @@ function limits() {
 }
 function usage() {
   const logs = active.sandboxes;
-  const open = logs.filter((x) => !x.ended).length;
   const runs = active.report?.runs || [];
   const costs = runs
     .flatMap((r) => r.targets.map((t) => t.costUSD))
     .filter((x) => Number.isFinite(x) && x >= 0);
   heading("");
-  const body = $("body");
-  if (cloud) {
-    const used = document.createElement("div");
-    body.append(used);
-    stopMonitors = deviceUsage(used, { esc, toast });
-  }
-  const platforms = profiles
-    .map((p) => [p.name, logs.filter((s) => s.model === p.model).length])
-    .filter(([, n]) => n)
-    .map(([name, n]) => name + " " + n);
-  const rest = document.createElement("div");
-  rest.innerHTML =
-    spec(
-      "Browser previews",
-      [
-        figure("Free", "They run in your browser"),
-        figure(open, "Open now, of " + active.max),
-        figure(logs.length, "Opened in this project"),
-      ],
-      platforms.length ? esc(platforms.join(", ")) + "." : "",
-    ) +
-    spec("Imported reports", [
-      figure(
-        costs.length
-          ? "$" + costs.reduce((a, b) => a + b, 0).toFixed(2)
-          : "None",
-        "Reported cost",
-      ),
-      figure(runs.length, runs.length === 1 ? "Run" : "Runs"),
-    ]) +
-    '<button type="button" class="link" id="usageExport">Export activity</button>';
-  body.append(rest);
+  const used = document.createElement("div");
+  $("body").append(used);
+  $("body").insertAdjacentHTML(
+    "beforeend",
+    '<button type="button" class="link" id="usageExport">Export activity</button>',
+  );
+  stopMonitors = drawUsage(used, {
+    cloud,
+    previews: logs.length,
+    reports: {
+      runs: runs.length,
+      cost: costs.length ? costs.reduce((a, b) => a + b, 0) : undefined,
+    },
+    esc,
+    toast,
+  });
   $("usageExport").onclick = () =>
     download(
       "usage.json",

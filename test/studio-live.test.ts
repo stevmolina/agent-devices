@@ -239,7 +239,7 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await canvases.first().waitFor();
   assert.equal(stats.acquired, 1);
 
-  await click("Android phone");
+  await click("Another device");
   await confirm.click();
   await canvases.nth(1).waitFor();
   await page.reload();
