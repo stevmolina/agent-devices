@@ -35,6 +35,18 @@ const coordinate = z.int().min(0).max(16000);
 const filename = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_-]{0,80}\.(swift|txt|md|js|ts|json)$/);
+// Own-Mac files go by path. Bytes travel as base64, up to 135 KB per call.
+const machinePath = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine((path) => !path.includes("\0"));
+const base64 = z
+  .string()
+  .max(180000)
+  .refine(
+    (text) => text.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(text),
+  );
 const appId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/);
 const action = z.discriminatedUnion("type", [
   z.strictObject({
@@ -52,6 +64,13 @@ const action = z.discriminatedUnion("type", [
     text: z.string().max(65536),
   }),
   z.strictObject({ type: z.literal("read"), path: filename }),
+  z.strictObject({
+    type: z.literal("upload"),
+    path: machinePath,
+    base64,
+    append: z.boolean().optional(),
+  }),
+  z.strictObject({ type: z.literal("download"), path: machinePath }),
   z.strictObject({
     type: z.literal("drag"),
     x: coordinate,

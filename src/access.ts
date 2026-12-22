@@ -7,6 +7,8 @@ export type Caller = {
   account: string;
   org?: string;
   role: "owner" | "admin" | "member" | "team";
+  // Has connected their own Namespace account, so may use that Mac alone.
+  personal?: boolean;
 };
 const free = new Set<Command>(["device_plan", "task_create", "task_status"]);
 const execution = new Set<Command>([
@@ -25,7 +27,7 @@ export function permitted(c: Caller, name: Command) {
   return (
     privileged(c) ||
     free.has(name) ||
-    (c.role === "member" && execution.has(name))
+    ((c.role === "member" || c.personal === true) && execution.has(name))
   );
 }
 type Status = {
@@ -45,17 +47,20 @@ export function guidance(
     role: c.role,
     canBook:
       approved &&
-      !disabled &&
-      error !== "BUDGET_UNAVAILABLE" &&
-      error !== "SPENDING_LIMIT_REACHED" &&
-      !status.offers?.some(
-        (o) =>
-          o.reason === "shared spending limit" &&
-          !status.offers?.some((x) => !x.reason),
-      ),
+      // Their own Mac needs neither the shared switch nor the shared budget.
+      (c.personal === true ||
+        (!disabled &&
+          error !== "BUDGET_UNAVAILABLE" &&
+          error !== "SPENDING_LIMIT_REACHED" &&
+          !status.offers?.some(
+            (o) =>
+              o.reason === "shared spending limit" &&
+              !status.offers?.some((x) => !x.reason),
+          ))),
     scope: "own tasks",
     restrictedActions:
       c.role === "member" ? ["exec", "install-url"] : undefined,
+    ...(c.personal ? { ownMacs: true } : {}),
   };
   const step = (nextStep: string) => ({ access, nextStep });
   if (!approved)
@@ -69,6 +74,22 @@ export function guidance(
   )
     return step(
       "Wait for shared budget to reset. Check task_status before retrying with a new booking key.",
+    );
+  if (error === "NAMESPACE_KEY_REJECTED")
+    return step(
+      "Namespace refused your key. Make a new key on Namespace, then reconnect it on the Connections page in Studio.",
+    );
+  if (error === "NAMESPACE_KEY_TOO_LIMITED")
+    return step(
+      "Your Namespace key is missing a right it needs. Create a new key with the exact command shown on the Connections page in Studio, then connect it there.",
+    );
+  if (error === "NAMESPACE_LIMIT_REACHED")
+    return step(
+      "Your Namespace account is at its limit. Delete another Mac on Namespace or wait, then book again.",
+    );
+  if (error === "COMMAND_TIMEOUT")
+    return step(
+      "The command ran past 3 minutes. Run it in the background with nohup, write its output to a log file, and poll that log with short commands.",
     );
   if (error === "COST_CAP_REQUIRED" || error === "MAX_COST_EXCEEDED")
     return step(
@@ -89,7 +110,9 @@ export function guidance(
     error === "TEAM_ACCESS_RESTRICTED"
   )
     return step(
-      "Use device_act with a permitted action on your own lease. Shell, URL installs and inbox access are restricted.",
+      c.personal
+        ? "Use device_act with a permitted action on your own lease. Shell is allowed on your own connected Mac. On shared devices shell, URL installs and inbox access are restricted."
+        : "Use device_act with a permitted action on your own lease. Shell, URL installs and inbox access are restricted.",
     );
   if (error === "UNSAFE_FILE" || error === "INVALID_FILE")
     return step(

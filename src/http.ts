@@ -10,6 +10,7 @@ import { guided } from "./guided.js";
 import { schemas, type Command } from "./schema.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
+import type { Connections } from "./connections.js";
 const descriptions: Record<Command, string> = {
   device_plan:
     "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, exclusions and USD estimates. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
@@ -29,6 +30,10 @@ const descriptions: Record<Command, string> = {
   inbox_read: "Read the synthetic test inbox if the owner allowed it.",
   artifact_read: "Read one private source file or screen by task and revision.",
 };
+const ownMacs =
+  " On your own connected Mac (macos vm), exec runs a shell command in the ~/shiply folder, and upload and download move files by path.";
+const connectHint =
+  "Connect your own Namespace account in Studio, Connections, to use a cloud Mac.";
 const safe = (e: unknown) =>
   e instanceof Fault ? e.message : "OPERATION_FAILED";
 const booksDevice = (name: Command) =>
@@ -57,6 +62,7 @@ export function http(
     fleet?: ReturnType<typeof import("./private.js").privateFleet>;
     revision?: string;
     google?: ReturnType<typeof import("./google.js").googlePipes>;
+    connections?: Connections;
   },
 ) {
   const app = express();
@@ -65,6 +71,16 @@ export function http(
     return resolveCaller(await config.verify(token), token);
   }
   async function resolveCaller(
+    identity: string | { subject: string; org?: string },
+    token: string,
+    verified?: string,
+  ): Promise<Caller> {
+    const caller = await identify(identity, token, verified);
+    // A connected account lets this person use their own Mac, nothing shared.
+    if (config.connections?.connected(caller.subject)) caller.personal = true;
+    return caller;
+  }
+  async function identify(
     identity: string | { subject: string; org?: string },
     token: string,
     verified?: string,
@@ -143,7 +159,18 @@ export function http(
       const prior = ops.priorRun(caller.subject, run.data);
       if (prior) return { ...prior, ...spending(caller) };
     }
-    requireThat(!bookingsDisabled(name), "BOOKINGS_DISABLED");
+    // Someone with their own Mac keeps it when shared bookings are off or
+    // the shared budget is broken. Only that Mac stays open to them.
+    requireThat(
+      caller.personal || !bookingsDisabled(name),
+      "BOOKINGS_DISABLED",
+    );
+    let personalOnly: string | undefined =
+      caller.role === "team" && caller.personal
+        ? "member action restricted"
+        : caller.personal && bookingsDisabled("device_acquire")
+          ? "shared bookings are disabled"
+          : undefined;
     if (!privileged(caller) && name === "task_create" && config.checkFreeTask) {
       const input = schemas.task_create.safeParse(args);
       if (input.success) config.checkFreeTask(caller.subject, input.data.key);
@@ -152,7 +179,14 @@ export function http(
       try {
         config.budget!.status();
       } catch {
-        throw new Fault("BUDGET_UNAVAILABLE");
+        requireThat(caller.personal, "BUDGET_UNAVAILABLE");
+        personalOnly ??= "shared budget unavailable";
+      }
+    } else if (caller.personal && config.budget && !personalOnly) {
+      try {
+        config.budget.status();
+      } catch {
+        personalOnly = "shared budget unavailable";
       }
     }
     if (run?.success) {
@@ -162,11 +196,16 @@ export function http(
       );
       return { ...result, ...spending(caller) };
     }
-    const service = !permitted(caller, "device_act")
-      ? (config.restrictedOps ?? ops)
-      : ops;
+    // A team caller only ever reaches their own Mac, through the restricted
+    // service, whatever else they are granted.
+    const service =
+      caller.role === "team" || !permitted(caller, "device_act")
+        ? (config.restrictedOps ?? ops)
+        : ops;
     const member =
-      caller.role === "member" ? { budget: config.budget } : undefined;
+      caller.role === "member" || (caller.role === "team" && caller.personal)
+        ? { budget: config.budget }
+        : undefined;
     const result = await service.call(
       caller.subject,
       name,
@@ -174,6 +213,7 @@ export function http(
       member,
       freshOnly,
       studioView,
+      personalOnly,
     );
     // Both guided and direct commands pass here. A storage failure must
     // never replay a provider operation or prevent release.
@@ -210,26 +250,43 @@ export function http(
     if (member && "offers" in result && result.offers) {
       const request = schemas.device_plan.parse(args);
       result.offers = result.offers.map(
-        ({ priceSource, startupMs, reliability, ...o }) => ({
-          ...o,
-          target: {
-            ...o.target,
-            capabilities: o.target.capabilities.filter((c) => c !== "exec"),
-          },
-          reason:
-            o.reason ??
-            (request.capabilities.includes("exec")
-              ? "member action restricted"
-              : null),
-        }),
+        ({ priceSource, startupMs, reliability, ...o }) =>
+          // Their own Mac keeps its shell and its price details.
+          o.personal
+            ? { ...o, priceSource, startupMs, reliability }
+            : {
+                ...o,
+                target: {
+                  ...o.target,
+                  capabilities: o.target.capabilities.filter(
+                    (c) => c !== "exec",
+                  ),
+                },
+                reason:
+                  o.reason ??
+                  (request.capabilities.includes("exec")
+                    ? "member action restricted"
+                    : null),
+              },
       );
       result.selected = result.offers.find((o) => !o.reason) ?? null;
     }
+    // Someone with no Namespace account yet can be told how to get a Mac.
+    const hint =
+      config.connections &&
+      !caller.personal &&
+      name === "device_plan" &&
+      "offers" in result &&
+      (({ os, kind }) => os === "macos" && kind === "vm")(
+        schemas.device_plan.parse(args),
+      )
+        ? { connect: connectHint }
+        : {};
     const advice =
       "offers" in result || "revision" in result
         ? guidance(caller, bookingsDisabled("device_acquire"), result)
         : {};
-    return { ...result, ...spending(caller), ...advice };
+    return { ...result, ...hint, ...spending(caller), ...advice };
   };
   const call = async (
     caller: Caller,
@@ -270,6 +327,7 @@ export function http(
         operation: Object.hasOwn(schemas, name) ? name : "unknown",
         task: typeof task === "string" ? digest(task) : undefined,
         outcome,
+        ...(caller.personal ? { personal: true } : {}),
       });
     }
   };
@@ -301,7 +359,9 @@ export function http(
               privileged(caller) && caller.account === config.allowedOwner
                 ? (request: unknown) => ops.view(caller.subject, true, request)
                 : undefined,
+            // The shared booking right only. A team caller's own Mac is not it.
             book:
+              caller.role !== "team" &&
               permitted(caller, "device_acquire") &&
               !bookingsDisabled("device_acquire"),
             run: (name: Command, args: unknown) =>
@@ -466,9 +526,11 @@ export function http(
         !(req.body?.method === "tools/call" && req.body.params?.name === name)
       )
         continue;
-      const description = bookingsDisabled(name)
-        ? descriptions[name] + " Bookings are disabled on this server."
-        : descriptions[name];
+      const own = caller.personal && name === "device_act" ? ownMacs : "";
+      const description =
+        bookingsDisabled(name) && !caller.personal
+          ? descriptions[name] + own + " Bookings are disabled on this server."
+          : descriptions[name] + own;
       server.registerTool(
         name,
         { description, inputSchema: schemas[name] },

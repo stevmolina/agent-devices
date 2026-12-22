@@ -8,6 +8,7 @@ import { catalogs } from "./catalog.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Budget } from "./budget.js";
+import { Connections } from "./connections.js";
 import { alertSender } from "./spending.js";
 import { workOS } from "./auth.js";
 import { computer } from "./computer.js";
@@ -74,7 +75,8 @@ async function main() {
         !teamEmails.size &&
         !adminEmails.size &&
         !env.LIM_API_KEY &&
-        !env.COMPUTER_API_KEY,
+        !env.COMPUTER_API_KEY &&
+        !env.DEVICES_KEYS_SECRET,
       "PRIVATE_ONLY",
     );
     providers.push(fleet.provider);
@@ -100,7 +102,16 @@ async function main() {
     void deliver();
     setInterval(deliver, 30_000).unref();
   }
-  const { registry, publicCatalog, idleTimeoutMs } = catalogs(
+  // People connect their own Namespace account. Never with a private fleet.
+  const connections =
+    live && !fleet && env.DEVICES_KEYS_SECRET
+      ? new Connections(
+          resolve(dataDir, "connections.sqlite"),
+          env.DEVICES_KEYS_SECRET,
+          db,
+        )
+      : undefined;
+  const { registry, publicCatalog, idleTimeoutMs, person } = catalogs(
     providers,
     env,
     budget,
@@ -109,20 +120,29 @@ async function main() {
   const ops = new Operations(
     db,
     (subject) => {
-      // Only authorized callers reach this registry. Cleanup remains possible
-      // for revoked admins, subject to the lease's provider credential binding.
-      requireThat(!live || subject === owner || budget, "PROVIDER_UNAVAILABLE");
-      return registry;
+      const mine = person(connections?.provider(subject));
+      // Only authorized callers reach the shared registry. Cleanup remains
+      // possible for revoked admins, subject to the lease's provider
+      // credential binding. Everyone keeps their own account.
+      if (!live || subject === owner || budget) return mine.registry;
+      requireThat(mine.alone, "PROVIDER_UNAVAILABLE");
+      return mine.alone;
     },
-    registry,
+    connections
+      ? (subject) => person(connections.provider(subject)).registry
+      : registry,
     idleTimeoutMs,
   );
   const restrictedOps = new Operations(
     db,
-    () => {
-      throw new Fault("PROVIDER_UNAVAILABLE");
+    (subject) => {
+      const mine = person(connections?.provider(subject)).alone;
+      if (!mine) throw new Fault("PROVIDER_UNAVAILABLE");
+      return mine;
     },
-    publicCatalog,
+    connections
+      ? (subject) => person(connections.provider(subject)).restricted
+      : publicCatalog,
   );
   const app = http(ops, {
     studio:
@@ -153,6 +173,7 @@ async function main() {
         ? googlePipes(env.WORKOS_API_KEY)
         : undefined,
     budget,
+    connections,
     audit: live ? (event) => console.info(JSON.stringify(event)) : undefined,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),
