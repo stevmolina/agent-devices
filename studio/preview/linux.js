@@ -2,9 +2,9 @@ import { beta } from "./sync.js";
 import { safeViewerUrl } from "./beta-viewer.js";
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 const money = (minutes) => "$" + (minutes * 0.02).toFixed(2);
-export function linux(root, esc, usage = false) {
+export function linux(root, esc) {
   root.classList.add("linuxBeta");
-  root.innerHTML = `<div role="status">Loading Linux QA…</div><div class="plan"></div><div class="history"></div>`;
+  root.innerHTML = `<div role="status">Loading…</div><div class="plan"></div><div class="history"></div>`;
   const message = root.firstChild,
     plan = root.children[1],
     history = root.lastChild;
@@ -12,16 +12,9 @@ export function linux(root, esc, usage = false) {
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
   let timer;
-  function usageCard(title, data) {
-    return `<article class="panel"><h2>${title} · ${data.runs} ${data.runs === 1 ? "run" : "runs"}</h2>
-      <p>Actual · Linux elapsed time</p><strong>${seconds(data.linuxMs)}</strong>
-      <p>External devices · 0 min · $0.00</p>
-      <hr><p>Estimated before runs</p><b>${data.estimatedMinutes} min · ${money(data.estimatedMinutes)}</b>
-      <p>Simulated after Linux passed</p><b>${data.simulatedMinutes} min · ${money(data.simulatedMinutes)}</b></article>`;
-  }
   function showPlan(data) {
-    plan.innerHTML = `<div class="panel"><h2>Huerta Humboldt · Synthetic booking</h2>
-    <p>Six Linux browser profiles. File names guide routing only. No code is uploaded.</p>
+    plan.innerHTML = `<div class="panel"><h2>New check</h2>
+    <p>File names decide what to check. No code is uploaded.</p>
     <label>Changed files<textarea rows="2" maxlength="4000">shared/native/booking.ts</textarea></label>
     <label><input type="checkbox" checked> iOS build ready</label>
     <div class="quote"></div><button class="primary" disabled>Run on Linux</button></div>`;
@@ -80,15 +73,11 @@ export function linux(root, esc, usage = false) {
     const data = await beta("runs", undefined, signal);
     if (signal.aborted || document.hidden) return;
     message.textContent = "";
-    if (usage) {
-      history.innerHTML = `<h2>Linux QA · All projects</h2><div class="betaGrid">${usageCard("You", data.user)}${usageCard("Team", data.team)}</div><p>Linux QA beta · Last 30 days · Estimates and simulations overlap. Neither is billed. Interrupted runs may lack timing.</p>`;
-      return;
-    }
     running = data.runs.some((r) => r.status === "running");
     message.textContent = running
-      ? "Running Linux checks · You can return here later."
+      ? "Running. You can come back later."
       : !data.enabled
-        ? "Preview only · Isolated runner disabled."
+        ? "Preview only. Running checks is turned off."
         : !data.canRun
           ? "Read-only access."
           : "";

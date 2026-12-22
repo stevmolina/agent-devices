@@ -182,31 +182,26 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await page.goto("/dashboard#live");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
-  await page.locator(".cloudLaunch summary").click();
-  await click("Launch Android phone");
-  await page.getByText("Launch Android phone?").waitFor();
+  await click("Android phone");
+  const confirm = page.getByRole("button", { name: /^Start/ });
+  await confirm.waitFor();
+  await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
   assert.equal(stats.acquired, 0);
-  await click("Confirm launch");
+  await click("Confirm and start");
 
-  await page.getByText("Periodic snapshots · Watch only").waitFor();
+  const watching = page.locator("canvas[width]").first();
+  await watching.waitFor();
   await page.reload();
-  await page.getByText("Periodic snapshots · Watch only").waitFor();
+  await watching.waitFor();
   await click("Record");
   await page.getByText("Save recording").waitFor();
-  await click("Stop and release");
+  await click("Stop");
+  // Leaving earlier would cut off the recording that is saved first.
+  await page.locator("#toast", { hasText: "Device stopped" }).waitFor();
+  await page.goto("/dashboard#history");
   await page.locator(".saved canvas").first().waitFor();
-  await page.route("**/studio-api/live", async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    await route.fulfill({ response, json: { ...json, frames: [] } });
-  });
-  await page.reload();
-  await page.locator(".humboldt img").first().waitFor();
-  assert.equal(await page.locator(".studioSessions video").count(), 0);
-  assert.equal(await page.getByText("My devices · 0").count(), 0);
-  assert.equal(await page.locator(".humboldt img").count(), 3);
-  assert.equal(await page.locator(".phonePicker").isVisible(), false);
-  await click("Replay");
+  await page.getByRole("button", { name: /^Play/ }).first().click();
   await page.waitForFunction(
     () =>
       document.querySelector<HTMLVideoElement>("#sheet video")!.readyState >= 2,
@@ -237,7 +232,58 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await page.goto("/studio-api/ui/dashboard#live");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
+  const confirm = page.getByRole("button", { name: /^Start/ });
+  const canvases = page.locator("canvas[width]");
+  await click("iPhone simulator");
+  await confirm.waitFor();
+  await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
+  assert.equal(stats.acquired, 0);
+  await click("Confirm and start");
+  await canvases.first().waitFor();
+  assert.equal(stats.acquired, 1);
+
+  // The first answer is lost. Trying again must send the same key.
+  const keys: string[] = [];
+  await page.route("**/studio-api/live*", async (route) => {
+    const body = route.request().postDataJSON?.();
+    if (body?.op !== "launch") return route.continue();
+    keys.push(body.key);
+    if (keys.length > 1) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  await click("Another device");
+  await confirm.click();
+  await click("Confirm and start");
+  await page.locator("#sheet .error:not([hidden])").waitFor();
+  await click("Confirm and start");
+  await page.locator("#sheet").waitFor({ state: "hidden" });
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert.equal(stats.acquired, 2);
+  await canvases.nth(1).waitFor();
+  await page.reload();
+  await canvases.nth(1).waitFor();
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await stop.first().click();
+  await page.waitForFunction(
+    () => document.querySelectorAll("canvas[width]").length === 1,
+  );
+  await stop.first().click();
+  await page.waitForFunction(
+    () => document.querySelectorAll("canvas[width]").length === 0,
+  );
+  // Start now sits where Stop was. Pressing it again must not book.
+  await confirm.click();
+  await page.locator("#sheet .cost").waitFor();
+  assert.equal(stats.acquired, 2);
+  await page.keyboard.press("Escape");
+  await page.goto("/studio-api/ui/dashboard#history");
+  await page.locator(".saved canvas").nth(1).waitFor();
+  // The saved sample screens live with the tests and fit a phone.
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/studio-api/ui/dashboard#linux");
   await page.waitForFunction(() => {
     const images = Array.from(
       document.querySelectorAll<HTMLImageElement>(".humboldt img"),
@@ -252,33 +298,6 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   });
   await click("Enlarge Android screenshot");
   await page.locator("#sheet .humboldtZoom").waitFor();
-  await page.locator("#dismiss").click();
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.locator(".cloudLaunch summary").click();
-  await click("Launch iPhone simulator");
-  await page.getByText("Launch iPhone simulator?").waitFor();
-  assert.equal(stats.acquired, 0);
-  await click("Confirm launch");
-
-  await page.getByText("Periodic snapshots · Watch only").waitFor();
-  await page.locator(".cloudLaunch summary").click();
-  await click("Launch Android phone");
-  await click("Confirm launch");
-  await page.getByText("My devices · 2").waitFor();
-  await page.reload();
-  await page.locator(".deviceView canvas").nth(1).waitFor();
-  await page.getByRole("button", { name: "Stop and release" }).first().click();
-  await page.getByText("My devices · 1").waitFor();
-
-  await page
-    .getByText("iPhone Studio session", { exact: false })
-    .first()
-    .waitFor();
-  await click("Stop and release");
-  await page.locator(".saved canvas").first().waitFor();
-  await page.reload();
-  await page.locator(".saved canvas").nth(1).waitFor();
-  assert.equal(await page.locator(".humboldt img").count(), 3);
   assert.equal(stats.acquired, 2);
   assert.equal(stats.released, 2);
 });

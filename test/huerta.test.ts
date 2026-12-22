@@ -228,7 +228,7 @@ test("Signed-in Live devices isolates Huerta by user, org and tab, away from dem
   await page.locator("#create").waitFor();
   assert.equal(await page.locator(".huerta").count(), 0);
   assert.deepEqual(reads, []);
-  await page.goto("/dashboard#live");
+  await page.goto("/dashboard#linux");
   const capture = page.locator(
     ".huerta article.iphone .shell .view img:visible",
   );
