@@ -77,6 +77,14 @@ Shiply tries the next provider only when all of this holds:
 
 Timeouts, lost replies, failures after create, budget refusals and changed routes never move. `maxCents` covers the sum of every reservation sent to a provider, because the shared ledger keeps a refused one. Each attempt is its own lease. The refused one stays as `unbooked`, the decision lists it in `failedOver`, and the same key returns the final lease. If nothing else fits, you get the first error. `task_run` can move only when you pass `maxCents` and `allowCharges`.
 
+## Free devices and `device_start`
+
+A provider marked free costs nothing to anyone, such as the self-hosted Linux runner. It is priced 0, ranks before every paid offer, is never metered and needs no `maxCents`. A free device that fails never moves to a paid one. One account holds at most 3 free leases, and they do not count against the one shared lease of a member. A provider can also admit only some people. Others never see, plan or use it.
+
+`device_list`, `device_route`, `device_start` and `device_next` use the ranking above, across kinds of device. `device_start` reuses a ready free lease of the same task first. It tries at most 3 devices, only when nothing was created, and never a dearer one than was chosen or approved. An unclear create is never retried. The goal is read without a model call, in English and Spanish. A browser is never an iPhone or Android device.
+
+The InstaBox Android container only runs x86_64 apps without Google Play. A goal does not say what an app needs, so `device_start` uses the container only when it is named with `device`.
+
 ## History
 
 Live servers keep start times, start results and real use in `routing.sqlite` for 30 days. Start success looks at the last 20 starts in one day, so a provider recovers. Startup time is the mean of successful ones among the last 20 in 7 days. Connected personal accounts are left out. The file holds no money or task data and is safe to delete.

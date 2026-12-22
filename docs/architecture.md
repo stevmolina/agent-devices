@@ -17,17 +17,17 @@ devices resume --task T --step build-ios --key build-1
 devices status --task T
 ```
 
-| MCP tool | CLI equivalent | Result or invariant |
-| --- | --- | --- |
-| device_plan | plan | Read-only list of eligible targets, excluded options with reasons, estimated total, minimum charge, expiration and evidence quality. |
-| task_create | task create | Stable task, explicit owner, budget and allowed device classes. |
-| device_acquire | acquire | Asynchronous operation ID, ready lease, actual provider, device kind, deadline, actions and cost reservation. Same request key returns the same operation. |
-| device_act | exec, screen, tap, install | Typed, scoped action on a ready lease. Reject unsupported actions. Separate screen observation from input control. |
-| task_checkpoint | checkpoint | Validated artifact reference and new revision. Reject stale writers. |
-| task_resume | resume | Resolve the next recipe, re-evaluate grants, allocate a compatible device and verify artifact bytes. A retry must not repeat a completed external action. |
-| task_status | status | Progress, current operator, billed and reserved amounts, evidence and release status. |
-| device_release | release | Pause, detach or destroy according to ownership and provider support. Return a receipt or a pending cleanup operation. |
-| access_request | access request | Human decision for a specific account, action and target. Approval and revocation are owner operations outside the agent's tool set. |
+| MCP tool        | CLI equivalent             | Result or invariant                                                                                                                                        |
+| --------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| device_plan     | plan                       | Read-only list of eligible targets, excluded options with reasons, estimated total, minimum charge, expiration and evidence quality.                       |
+| task_create     | task create                | Stable task, explicit owner, budget and allowed device classes.                                                                                            |
+| device_acquire  | acquire                    | Asynchronous operation ID, ready lease, actual provider, device kind, deadline, actions and cost reservation. Same request key returns the same operation. |
+| device_act      | exec, screen, tap, install | Typed, scoped action on a ready lease. Reject unsupported actions. Separate screen observation from input control.                                         |
+| task_checkpoint | checkpoint                 | Validated artifact reference and new revision. Reject stale writers.                                                                                       |
+| task_resume     | resume                     | Resolve the next recipe, re-evaluate grants, allocate a compatible device and verify artifact bytes. A retry must not repeat a completed external action.  |
+| task_status     | status                     | Progress, current operator, billed and reserved amounts, evidence and release status.                                                                      |
+| device_release  | release                    | Pause, detach or destroy according to ownership and provider support. Return a receipt or a pending cleanup operation.                                     |
+| access_request  | access request             | Human decision for a specific account, action and target. Approval and revocation are owner operations outside the agent's tool set.                       |
 
 One service implements all operations. Wrap it in Streamable HTTP MCP and a versioned API for the CLI. Resolve owner identity from authentication and validate token audience on both paths. Bind each device and artifact lookup to that owner. Keep provider keys in the adapter service. Distinguish a provider that books hardware from a driver that sends input and from the broker that performs an authorized account action.
 
@@ -43,13 +43,13 @@ An owned device can only be attached after enrollment and consent. Use an outbou
 
 ## What survives
 
-| State | Where it lives | Restore rule |
-| --- | --- | --- |
-| Goal, agent ID, task ID, revision, next step, completion receipts | Coordinator | Commit atomically. Fence out the previous worker with a new lease generation. |
-| Source, lockfile, approved assets, build outputs | Private object store scoped to owner and task | Upload an explicit file list. Verify sizes and content hashes against trusted metadata before publishing the revision. Reject path traversal, unwanted symlinks and secret material. |
-| Toolchain, CPU architecture, signing needs | Versioned build recipe | Select a compatible image and rebuild dependencies. Never copy a running Linux environment into macOS. |
-| Auth, browser data, signed-in native apps | Broker or original trusted device | Store only opaque references in the coordinator. Re-evaluate on every use. Require human sign-in when a new endpoint needs it. |
-| Evidence | Private, expiring artifacts | Redact by default. Record source revision, build ID, observed UI value and device kind. Human live-view links are short-lived and revocable. |
+| State                                                             | Where it lives                                | Restore rule                                                                                                                                                                         |
+| ----------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Goal, agent ID, task ID, revision, next step, completion receipts | Coordinator                                   | Commit atomically. Fence out the previous worker with a new lease generation.                                                                                                        |
+| Source, lockfile, approved assets, build outputs                  | Private object store scoped to owner and task | Upload an explicit file list. Verify sizes and content hashes against trusted metadata before publishing the revision. Reject path traversal, unwanted symlinks and secret material. |
+| Toolchain, CPU architecture, signing needs                        | Versioned build recipe                        | Select a compatible image and rebuild dependencies. Never copy a running Linux environment into macOS.                                                                               |
+| Auth, browser data, signed-in native apps                         | Broker or original trusted device             | Store only opaque references in the coordinator. Re-evaluate on every use. Require human sign-in when a new endpoint needs it.                                                       |
+| Evidence                                                          | Private, expiring artifacts                   | Redact by default. Record source revision, build ID, observed UI value and device kind. Human live-view links are short-lived and revocable.                                         |
 
 A worker can disappear before upload, after upload or after the commit. In the first two cases resume the previous complete revision and remove abandoned uploads later. In the last case resume the new one exactly once. Ignore late writes from the old lease. Treat a checksum as integrity evidence only when its expected value comes from the trusted coordinator.
 
@@ -62,14 +62,14 @@ A worker can disappear before upload, after upload or after the commit. In the f
 5. Close all leases, verify provider receipts and compare the final cost with the quote. Repeat with a different word and access retained. The second run must read B. Try the same compatible build on Run Cloud to isolate vendor-specific assumptions.
 6. For a physical iPhone trial, rebuild for the device and use [Apple signing and provisioning](https://developer.apple.com/help/account/provisioning-profiles/create-a-development-provisioning-profile/) compatible with the provider. Confirm entitlements and any provider re-signing. For a spare Android phone use [owner-authorized debugging](https://developer.android.com/tools/adb) and a test APK. Log the device class visibly.
 
-| Failure to inject | Required observation |
-| --- | --- |
-| Request a real iPhone on a simulator-only account | No booking, explicit reason and priced alternatives. |
-| Allocation response lost | At most one billable instance. Reservation remains until reconciled. |
-| Original worker restarts or two agents try to resume | One active writer. Old lease gets a stale-generation error. |
-| Changed artifact, wrong account or cross-tenant viewer | Refuse before executing code or returning data. |
-| Agent disconnects, runs over time or loses a provider | Expiry still triggers cleanup. Billable unknowns stay visible and block duplicate spend. |
-| Human takes over or revokes inbox access | Old controls stop working. Unrelated build continues. No outgoing message. |
+| Failure to inject                                      | Required observation                                                                     |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Request a real iPhone on a simulator-only account      | No booking, explicit reason and priced alternatives.                                     |
+| Allocation response lost                               | At most one billable instance. Reservation remains until reconciled.                     |
+| Original worker restarts or two agents try to resume   | One active writer. Old lease gets a stale-generation error.                              |
+| Changed artifact, wrong account or cross-tenant viewer | Refuse before executing code or returning data.                                          |
+| Agent disconnects, runs over time or loses a provider  | Expiry still triggers cleanup. Billable unknowns stay visible and block duplicate spend. |
+| Human takes over or revokes inbox access               | Old controls stop working. Unrelated build continues. No outgoing message.               |
 
 For each run capture time to readiness, time to visible marker, provider, region, device type, image and SDK versions, cost quote, final spend, retry count, grant decision, evidence location and cleanup receipt. Report both cold and warm runs. Two repeats can demonstrate the workflow. Measure distributions over more trials before promising latency.
 

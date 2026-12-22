@@ -176,7 +176,9 @@ export async function guided(call: Call, input: Input) {
   );
   const provider: string = selected.provider;
   requireThat(
-    provider === "fixture" || input.allowCharges === true,
+    provider === "fixture" ||
+      selected.free === true ||
+      input.allowCharges === true,
     "CHARGES_NOT_ALLOWED",
   );
 
