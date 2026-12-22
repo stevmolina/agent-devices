@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { setup, book, png, mp4, until } from "./hosts-fixture.js";
+import { Sessions } from "../src/sessions.js";
+import type { Caller } from "../src/access.js";
 
 test("sessions, frames, control and replays of one person", async (t) => {
   const s = await setup();
@@ -195,4 +197,40 @@ test("a free lease ends when idle unless a person holds control", async (t) => {
   const ended = await s.json("alice", "session_get", pair);
   assert.equal(ended.endReason, "idle");
   assert.equal(ended.replay.state, "saving");
+});
+
+test("lowered access cannot watch or drive a shared device", async (t) => {
+  const s = await setup();
+  t.after(s.close);
+  const pair = await book(s.json, "alice", "Shared simulator", {
+    os: "ios",
+    kind: "simulator",
+    capabilities: ["screen"],
+  });
+  const sessions = new Sessions(s.ops);
+  const team: Caller = {
+    subject: "alice",
+    account: "alice",
+    role: "team",
+    personal: true,
+    link: { id: "phone", scopes: new Set(["devices", "control"]) },
+  };
+  const take = { ...pair, holder: randomUUID(), op: "take" };
+  await assert.rejects(sessions.input(team, take), /DENIED/);
+  await assert.rejects(
+    sessions.input(team, { ...take, op: "resume" }),
+    /DENIED/,
+  );
+  await assert.rejects(sessions.frame(team, pair.task, pair.lease), /DENIED/);
+  assert.equal(s.ops.controlled(pair.lease), false);
+  // Their record stays readable.
+  assert.equal(sessions.get(team, pair.task, pair.lease).lease, pair.lease);
+  const owner: Caller = { ...team, role: "owner" };
+  // The same request reaches the device for someone with full access: this
+  // one only lacks a way to tap.
+  await sessions.frame(owner, pair.task, pair.lease);
+  assert.equal(
+    (await sessions.get(owner, pair.task, pair.lease)).device.where,
+    "cloud",
+  );
 });

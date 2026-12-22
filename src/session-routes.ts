@@ -48,7 +48,7 @@ export function sessionRoutes({
     };
   router.get("/session/frame", scope("devices"), async (req, res) => {
     const { task, lease } = pair.parse(req.query);
-    const frame = await sessions.frame(res.locals.caller.subject, task, lease);
+    const frame = await sessions.frame(res.locals.caller, task, lease);
     if (!frame) return void res.status(204).end();
     res.set("ETag", frame.etag);
     if (req.get("If-None-Match") === frame.etag)

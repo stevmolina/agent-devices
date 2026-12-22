@@ -2,7 +2,7 @@
 // it. Studio, MCP, the API and linked apps all see the same leases.
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { Caller } from "./access.js";
+import { privileged, type Caller } from "./access.js";
 import { imageType, type HostFleet } from "./hosts.js";
 import type { Operations } from "./operations.js";
 import { normalizedModel, requireThat } from "./provider.js";
@@ -120,6 +120,15 @@ export class Sessions {
     requireThat(l, "NOT_FOUND");
     return { t, l };
   }
+  // Watching and driving. A device that is free or on their own account is
+  // always theirs. A shared one needs the same right as acting on it, so
+  // someone whose access was lowered keeps no way in.
+  private reach(caller: Caller, l: Lease) {
+    requireThat(
+      l.free || l.personal || privileged(caller) || caller.role === "member",
+      "DENIED",
+    );
+  }
   private control(caller: Caller, l: Lease) {
     if (closed(l)) return "agent";
     const grant = this.grants.get(l.id);
@@ -195,8 +204,10 @@ export class Sessions {
   }
   // Viewers share one capture. Looking never counts as activity and never
   // wakes a device that is not running.
-  async frame(subject: string, task: string, lease: string) {
+  async frame(caller: Caller, task: string, lease: string) {
+    const { subject } = caller;
     const { l } = this.find(subject, task, lease);
+    this.reach(caller, l);
     for (const [id, f] of this.frames)
       if (!f.pending && f.at < Date.now() - 60_000) this.frames.delete(id);
     if (
@@ -241,6 +252,7 @@ export class Sessions {
     const q = controlRequest.parse(raw);
     const { subject } = caller;
     const { l } = this.find(subject, q.task, q.lease);
+    this.reach(caller, l);
     const at = { task: q.task, lease: q.lease };
     const view = (body: object): Promise<any> =>
       this.ops.view(subject, true, { ...at, ...body });

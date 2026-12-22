@@ -129,6 +129,7 @@ export class HostFleet {
     this.db = new DatabaseSync(file);
     this.db.exec(`
  CREATE TABLE IF NOT EXISTS hosts(id TEXT PRIMARY KEY,subject TEXT,name TEXT,link TEXT,seen INTEGER);
+ CREATE TABLE IF NOT EXISTS owners(id TEXT PRIMARY KEY,subject TEXT);
  CREATE TABLE IF NOT EXISTS stops(host TEXT,device TEXT,lease TEXT,PRIMARY KEY(host,lease));`);
     for (const row of this.db.prepare("SELECT * FROM hosts").all())
       this.hosts.set(
@@ -304,7 +305,11 @@ export class HostFleet {
     { id, name }: { id: string; name: string },
   ) {
     let host = this.hosts.get(id);
-    requireThat(!host || host.subject === subject, "HOST_TAKEN");
+    // An id stays with its first owner, also after the computer is forgotten.
+    const owner = this.db
+      .prepare("SELECT subject FROM owners WHERE id=?")
+      .get(id);
+    requireThat(!owner || owner.subject === subject, "HOST_TAKEN");
     if (!host) {
       const mine = this.owned(subject);
       if (mine.length >= maxHosts) {
@@ -318,6 +323,9 @@ export class HostFleet {
     }
     host.name = name;
     host.link = link;
+    this.db
+      .prepare("INSERT OR IGNORE INTO owners VALUES(?,?)")
+      .run(id, subject);
     this.db
       .prepare(
         "INSERT INTO hosts VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,link=excluded.link,seen=excluded.seen",

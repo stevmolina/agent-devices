@@ -90,10 +90,11 @@ export function http(
     return caller;
   }
   const events = config.events ?? new Events();
-  ops.store.onChange = (owner, task, lease) => {
-    events.publish(owner, { type: "session", task, lease });
-    events.publish(owner, { type: "devices" });
-  };
+  if (ops.store)
+    ops.store.onChange = (owner, task, lease) => {
+      events.publish(owner, { type: "session", task, lease });
+      events.publish(owner, { type: "devices" });
+    };
   const sessions = new Sessions(
     ops,
     config.hosts,

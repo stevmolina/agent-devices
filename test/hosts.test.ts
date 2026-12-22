@@ -76,7 +76,7 @@ test("a busy or silent computer never leaves a false booking", async (t) => {
 });
 
 test("two computers, duplicate and late replies, limits and ownership", async (t) => {
-  const s = await setup({ actionMs: 500 });
+  const s = await setup({ actionMs: 2000 });
   t.after(s.close);
   const first = s.fakeHost("alice+mac", "Studio Mac");
   const second = s.fakeHost("alice+mini", "Mac mini");
@@ -154,6 +154,13 @@ test("two computers, duplicate and late replies, limits and ownership", async (t
   // At most 8 computers for a person.
   for (let i = 0; i < 6; i++) await s.fakeHost("alice+n" + i).poll();
   await assert.rejects(s.fakeHost("alice+more").poll(), /HOST_LIMIT/);
+  // A long unseen computer makes room, and its id still cannot be claimed.
+  (s.hosts as any).hosts.get(first.id).seen = 0;
+  await s.fakeHost("alice+more").poll();
+  await assert.rejects(
+    s.fakeHost("mallory+pc", "Mine", first.id).poll(),
+    /HOST_TAKEN/,
+  );
 });
 
 test("a computer that goes away ends the lease and is told to stop", async (t) => {
