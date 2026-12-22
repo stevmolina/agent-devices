@@ -115,8 +115,8 @@ function fake(t: TestContext) {
         ? "x86_64,arm64-v8a\n"
         : script.includes("monkey")
           ? "Events injected: 1\n"
-          : script.includes("pm path")
-            ? "package:/data/app/base.apk\n"
+          : script.includes("sha256sum")
+            ? "a".repeat(64) + "  file\n"
             : "",
       stderr: "",
       exitCode: 0,
@@ -524,13 +524,27 @@ test("only an x86_64 or pure APK reaches adb install", async (t) => {
     await install(apk(...names));
     assert.deepEqual(
       f.state.execs.map((e) => e.argv[0] + " " + e.argv[1]),
-      ["python3 -I", "adb install", "adb shell", "rm -rf", "adb shell"],
+      [
+        "python3 -I",
+        "adb install",
+        "sha256sum " + f.state.execs[2]!.argv[1],
+        "adb shell",
+        "rm -rf",
+        "adb shell",
+      ],
     );
     assert.ok(scripts(f).at(-1)!.includes("monkey -p com.example.app"));
   }
+  // The app is there, but it is an older copy: the file sent was another app.
+  f.state.execs.length = 0;
   f.state.exec = (e) =>
-    e.argv[0] === "python3" ? { stdout: "abis:\n" } : { stdout: "" };
+    e.argv[0] === "python3"
+      ? { stdout: "abis:\n" }
+      : e.argv.join(" ").includes("pm path com.example.app")
+        ? { stdout: "b".repeat(64) + "  /data/app/base.apk\n" }
+        : undefined;
   await assert.rejects(install(apk("a")), /INSTALLED_APP_MISMATCH/);
+  assert.ok(!scripts(f).some((s) => s.includes("monkey")));
 });
 
 test("install-url downloads over https only and deletes the file", async (t) => {
@@ -671,6 +685,12 @@ test("actual cost rounds up, is zero on free and unknown on trouble", async (t) 
   const h = "linux:m_" + "a".repeat(26);
   // 1 vCPU-hour and 2 GiB-hours: 0.85 cents.
   assert.equal(await f.p.actualCents!(h), 1);
+  const booked = Date.UTC(2026, 10, 1);
+  await f.p.actualCents!(h, booked);
+  assert.equal(
+    f.state.calls.at(-1)!.url.searchParams.get("from"),
+    new Date(booked).toISOString(),
+  );
   f.state.hook = () => Response.json({ vcpuSeconds: "1" });
   assert.equal(await f.p.actualCents!(h), undefined);
   f.state.hook = () => fail(500);

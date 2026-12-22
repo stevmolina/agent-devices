@@ -393,12 +393,14 @@ export function instabox(
     if (list && !list.split(",").includes("x86_64"))
       throw new Fault("ANDROID_ABI_UNSUPPORTED");
     await run(id, ["adb", "install", "-r", apk], "APP_INSTALL_FAILED", 180);
+    // An older copy of the app may already be there, so compare the file itself.
+    const [sent] = (await run(id, ["sha256sum", apk])).split(" ");
     const installed = await adb(
       id,
-      `pm path ${appId}`,
+      `p=$(pm path ${appId} | head -n 1) && sha256sum "\${p#package:}"`,
       "INSTALLED_APP_MISMATCH",
     );
-    if (!installed.startsWith("package:"))
+    if (!/^[a-f0-9]{64}$/.test(sent!) || installed.split(" ")[0] !== sent)
       throw new Fault("INSTALLED_APP_MISMATCH");
   }
 
@@ -911,12 +913,12 @@ export function instabox(
       }
     },
 
-    async actualCents(handle) {
+    async actualCents(handle, since = Date.now() - 7 * 86_400_000) {
       try {
         const { id } = parse(handle);
         if (seen?.tier === "free") return 0;
         // The default window starts this month and would cut a lease in two.
-        const from = new Date(Date.now() - 7 * 86_400_000).toISOString();
+        const from = new Date(since).toISOString();
         const { vcpuSeconds, memGiBSeconds } = await json(
           "GET",
           `/v1/machines/${id}/usage?${new URLSearchParams({ from })}`,

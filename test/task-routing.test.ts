@@ -762,6 +762,13 @@ test("members see no reliability, price source or private provider", async (t) =
     plan.decision.summary.startsWith("Agent Computer ranks first"),
     true,
   );
+  // A pin keeps its comparison, as it does for everyone else.
+  const pinned = await call("device_plan", {
+    ...linux,
+    expectedProvider: "agent-computer",
+  });
+  assert.equal(pinned.decision.savings.versus, "instabox");
+  assert(pinned.decision.savings.cents < 0);
   const { task } = await call("task_create", { goal: "g", key: "t" });
   const lease = await call("device_acquire", {
     ...linux,
@@ -772,7 +779,7 @@ test("members see no reliability, price source or private provider", async (t) =
   });
   assert.equal(lease.state, "ready");
   const status = await call("task_status", { task });
-  for (const seen of [plan, lease, status]) {
+  for (const seen of [plan, pinned, lease, status]) {
     const text = JSON.stringify(seen);
     assert(
       !/fail|reliab|1234|"runs"|private|priceSource|Test rate/i.test(text),

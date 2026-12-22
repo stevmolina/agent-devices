@@ -1137,7 +1137,7 @@ export class Operations {
         this.measure(p, l);
         if (p.actualCents) {
           const remote = l.remote;
-          actualCents = () => p.actualCents!(remote);
+          actualCents = () => p.actualCents!(remote, l.until - 86_400_000);
         }
       } else if (
         (l.personal || p.selfDeletes) &&

@@ -268,8 +268,8 @@ export function http(
             },
       );
       result.selected = result.offers.find((o) => !o.reason) ?? null;
-      // Worded again from what the member can see.
-      if ("decision" in result) {
+      // Already worded for a member. Only the shell rule above can change it.
+      if ("decision" in result && request.capabilities.includes("exec")) {
         const basis = result.decision?.basis;
         const again = decide(result.offers, result.selected, {
           ...request,

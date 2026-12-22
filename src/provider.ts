@@ -174,7 +174,8 @@ export interface Provider {
   observe?(target: Target, startupMs: number, success: boolean): void;
   // How long a released lease was used, from ready to released.
   observeUse?(target: Target, seconds: number): void;
-  actualCents?(remote: string): Promise<number | undefined>;
+  // since is a time in ms before the machine was made.
+  actualCents?(remote: string, since?: number): Promise<number | undefined>;
   metered?: boolean;
   // Billed to the signed-in person's own account and present only in their
   // registry. Never metered against the shared budget.

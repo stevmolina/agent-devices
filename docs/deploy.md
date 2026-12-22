@@ -64,6 +64,8 @@ Doppler project. Use a dedicated T3 webhook for Steven. Keep the spending
 database at `/data/spending.sqlite` on the same persistent volume and back it
 up with the tasks. Never remove it to retry a failed deployment.
 `/data/routing.sqlite` only helps [ranking](routing.md#history). It is safe to lose.
+After a rollback, an older server answers a repeated booking key with the first
+lease. If that booking moved provider, read the final lease from `task_status`.
 
 The server reserves USD cents before the provider create call. All members, admins and
 providers share **$10 per UTC day and $50 per UTC calendar month**. Limits
