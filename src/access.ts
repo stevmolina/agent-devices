@@ -20,7 +20,13 @@ export const linkScopes = [
   "host",
 ] as const;
 export type LinkScope = (typeof linkScopes)[number];
-const free = new Set<Command>(["device_plan", "task_create", "task_status"]);
+const free = new Set<Command>([
+  "device_plan",
+  "task_create",
+  "task_status",
+  "session_list",
+  "session_get",
+]);
 const execution = new Set<Command>([
   "task_run",
   "device_acquire",
@@ -45,7 +51,7 @@ type Status = {
   next?: string;
   leases?: Pick<Lease, "state" | "until">[];
   offers?: { reason: string | null }[];
-  selected?: { personal?: boolean } | null;
+  selected?: { personal?: boolean; provider?: string } | null;
   connect?: string;
 };
 export function guidance(
@@ -145,6 +151,10 @@ export function guidance(
   if (error && error !== "BOOKINGS_DISABLED" && error !== "BUDGET_UNAVAILABLE")
     return step(
       "Call task_status before retrying. Release any outstanding lease with device_release.",
+    );
+  if (status.selected?.provider === "host")
+    return step(
+      "Book the free device on your computer. Call task_create if you have no task, then device_acquire with the same fields, a stable key and the selected quoteId.",
     );
   if (status.selected?.personal)
     return step(

@@ -11,6 +11,11 @@ import { schemas, type Command } from "./schema.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 import type { Connections } from "./connections.js";
+import { Events } from "./events.js";
+import type { HostFleet } from "./hosts.js";
+import { requireScope } from "./links.js";
+import { Sessions } from "./sessions.js";
+import { sessionRoutes } from "./session-routes.js";
 const descriptions: Record<Command, string> = {
   device_plan:
     "Compare eligible devices without booking. Supply minutes (default 5), task for reuse, strategy and maxCents. Check selected, exclusions and USD estimates. Pass selected.quoteId with the same requirements to book. Capacity may be unconfirmed.",
@@ -29,6 +34,9 @@ const descriptions: Record<Command, string> = {
   device_release: "Destroy a borrowed worker. Only released confirms cleanup.",
   inbox_read: "Read the synthetic test inbox if the owner allowed it.",
   artifact_read: "Read one private source file or screen by task and revision.",
+  session_list:
+    "List your own device sessions, active first then newest, at most 50. Each has the device, state, time limit, cost, who has control, and its replay.",
+  session_get: "Read one of your own device sessions by task and lease.",
 };
 const ownMacs =
   " On your own connected Mac (macos vm), exec runs a shell command in the ~/shiply folder, and upload and download move files by path.";
@@ -46,7 +54,14 @@ export function http(
     resource: string;
     verify: (
       token: string,
-    ) => Promise<string | { subject: string; org?: string }>;
+    ) => Promise<
+      string | { subject: string; org?: string; link?: Caller["link"] }
+    >;
+    // Linked computers and the change feed behind the app routes.
+    hosts?: HostFleet;
+    events?: Events;
+    heartbeatMs?: number;
+    recheckMs?: number;
     executorEmails?: ReadonlySet<string>;
     executorOrg?: string;
     audit?: (event: Record<string, unknown>) => void;
@@ -68,16 +83,35 @@ export function http(
   const app = express();
   const root = new URL(config.resource);
   async function authenticate(token: string): Promise<Caller> {
-    return resolveCaller(await config.verify(token), token);
+    const identity = await config.verify(token);
+    const caller = await resolveCaller(identity, token);
+    if (typeof identity !== "string" && identity.link)
+      caller.link = identity.link;
+    return caller;
   }
+  const events = config.events ?? new Events();
+  ops.store.onChange = (owner, task, lease) => {
+    events.publish(owner, { type: "session", task, lease });
+    events.publish(owner, { type: "devices" });
+  };
+  const sessions = new Sessions(
+    ops,
+    config.hosts,
+    config.studio && ((task) => config.studio!.taskUrl(task)),
+  );
   async function resolveCaller(
     identity: string | { subject: string; org?: string },
     token: string,
     verified?: string,
   ): Promise<Caller> {
     const caller = await identify(identity, token, verified);
-    // A connected account lets this person use their own Mac, nothing shared.
-    if (config.connections?.connected(caller.subject)) caller.personal = true;
+    // A connected account or a linked computer lets this person use their own
+    // devices, nothing shared.
+    if (
+      config.connections?.connected(caller.subject) ||
+      config.hosts?.has(caller.subject)
+    )
+      caller.personal = true;
     return caller;
   }
   async function identify(
@@ -152,6 +186,17 @@ export function http(
     studioView: boolean,
   ): Promise<Record<string, unknown>> => {
     requireThat(permitted(caller, name), "TEAM_ACCESS_RESTRICTED");
+    if (name === "session_list" || name === "session_get") {
+      requireScope(caller, "devices");
+      if (name === "session_get") {
+        const input = schemas.session_get.safeParse(args);
+        requireThat(input.success, "INVALID_INPUT");
+        return sessions.get(caller, input.data.task, input.data.lease);
+      }
+      const input = schemas.session_list.safeParse(args ?? {});
+      requireThat(input.success, "INVALID_INPUT");
+      return sessions.list(caller, input.data.limit);
+    }
     const run =
       name === "task_run" ? schemas.task_run.safeParse(args) : undefined;
     if (run) {
@@ -358,6 +403,9 @@ export function http(
           return {
             subject: caller.subject,
             execute: permitted(caller, "device_act"),
+            // Their own free devices, for the person who booked them.
+            ownView: (request: unknown) =>
+              ops.view(caller.subject, true, request),
             view:
               privileged(caller) && caller.account === config.allowedOwner
                 ? (request: unknown) => ops.view(caller.subject, true, request)
@@ -431,6 +479,18 @@ export function http(
     }
     next();
   });
+  app.use(
+    "/api/v1",
+    sessionRoutes({
+      ops,
+      sessions,
+      events,
+      hosts: config.hosts,
+      authenticate,
+      heartbeatMs: config.heartbeatMs,
+      recheckMs: config.recheckMs,
+    }),
+  );
   app.use(express.json({ limit: "256kb" }));
   app.post("/viewer", async (req, res) => {
     const caller: Caller = res.locals.caller;
@@ -549,11 +609,13 @@ export function http(
                   {
                     type: "image" as const,
                     data: base64,
-                    mimeType: "image/png",
+                    mimeType: base64.startsWith("/9j/")
+                      ? "image/jpeg"
+                      : "image/png",
                   },
                   {
                     type: "text" as const,
-                    text: `${width}x${height} PNG. tap, drag and scroll coordinates are pixels of this image.`,
+                    text: `${width}x${height} ${base64.startsWith("/9j/") ? "JPEG" : "PNG"}. tap, drag and scroll coordinates are pixels of this image.`,
                   },
                 ],
                 structuredContent: { width, height },

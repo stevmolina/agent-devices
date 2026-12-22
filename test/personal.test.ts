@@ -539,6 +539,8 @@ test("a team caller keeps plan, create and status, and gains only their own Mac"
     r.tools.map((x) => x.name).sort();
   assert.deepEqual(tools(await w.rpc("carol")), [
     "device_plan",
+    "session_get",
+    "session_list",
     "task_create",
     "task_status",
   ]);

@@ -127,7 +127,7 @@ Limits and the stop button are in Studio only.
 A Pokebots host with the `host` scope offers its own booted simulators. It calls `host/poll` again and again. Shiply never calls the computer.
 
 - Request: `{host:{id, name}, devices:[{id, name, os, kind, model, osVersion, capabilities}], replies:[{id, ok, data?, error?}]}`. `host.id` is a UUID that the computer makes once. A frame reply carries base64 JPEG.
-- Answer, after at most 20 seconds: `{commands:[{id, device, lease, action, deadline}], leases:[{lease, device, until}], epoch}`.
+- Answer, after at most 20 seconds: `{commands:[{id, device, lease, action, deadline}], leases:[{lease, task, device, until}], epoch}`.
 - `action` is `{type:"start"}`, `{type:"stop"}`, `{type:"screen"}`, or an input action of `device_act`.
 - A host is offline 45 seconds after its last poll. Its lease then shows `offline`, and ends after 90 seconds. A host that comes back gets `stop` for a lease that ended meanwhile.
 - The host keeps the last word: it can refuse a device that a local person uses, and it answers `busy`.

@@ -68,18 +68,20 @@ export function catalogs(
     registry,
     publicCatalog,
     idleTimeoutMs,
-    // One person's registries. Their own provider is added last and is never
-    // metered or blocked, so shared limits and switches cannot reach it. With
-    // no own provider these are the shared registries themselves.
-    person(own: Provider | undefined) {
+    // One person's registries. Their own providers (their Namespace account,
+    // their linked computers) are added last and are never metered or blocked,
+    // so shared limits and switches cannot reach them. With no own provider
+    // these are the shared registries themselves.
+    person(...providers: (Provider | undefined)[]) {
+      const own = providers.filter((p): p is Provider => !!p);
       return {
-        registry: own
-          ? new Registry([...configured, own], routes, blocked)
+        registry: own.length
+          ? new Registry([...configured, ...own], routes, blocked)
           : registry,
-        restricted: own
-          ? new Registry([...publicProviders, own], routes)
+        restricted: own.length
+          ? new Registry([...publicProviders, ...own], routes)
           : publicCatalog,
-        alone: own ? new Registry([own], routes) : undefined,
+        alone: own.length ? new Registry(own, routes) : undefined,
       };
     },
   };

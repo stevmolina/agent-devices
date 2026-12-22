@@ -163,6 +163,8 @@ test("verified public sign-in runs own tasks over MCP with isolation, cleanup an
     "device_act",
     "device_plan",
     "device_release",
+    "session_get",
+    "session_list",
     "task_checkpoint",
     "task_create",
     "task_resume",
@@ -207,7 +209,7 @@ test("verified public sign-in runs own tasks over MCP with isolation, cleanup an
     await sign("alice", "org_B"),
     await sign("alice"),
   ]) {
-    assert.equal((await rpc(stranger)).tools.length, 10);
+    assert.equal((await rpc(stranger)).tools.length, 12);
     await deny(stranger, "device_acquire", input, "NOT_FOUND");
     await deny(stranger, "task_status", { task }, "NOT_FOUND");
   }
@@ -395,9 +397,9 @@ test("verified public sign-in runs own tasks over MCP with isolation, cleanup an
     "SPENDING_LIMIT_REACHED",
   );
   config.publicAccess = false;
-  assert.equal((await rpc(bob)).tools.length, 3);
+  assert.equal((await rpc(bob)).tools.length, 5);
   await deny(bob, "task_run", run, "TEAM_ACCESS_RESTRICTED");
-  assert.equal((await rpc(visitor)).tools.length, 10);
+  assert.equal((await rpc(visitor)).tools.length, 12);
   for (const auth of [token, await sign("visitor", "org_B")]) {
     const res = await realFetch(resource, {
       method: "POST",

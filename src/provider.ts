@@ -145,6 +145,12 @@ export interface Provider {
   replay?(
     id: string,
   ): Promise<{ data: Buffer; mime: "video/webm" | "video/mp4" } | undefined>;
+  // What to call one device, kept on the lease.
+  label?(
+    target: Target,
+  ): { name: string; host: { id: string; name: string } } | undefined;
+  // True when the device of this allocation is gone and the lease must end.
+  lost?(allocation: string): boolean;
   budgetRemainingCents?(): number;
   noteBudgetDenial?(allocation: string, cents: number): void;
   acquire(input: {

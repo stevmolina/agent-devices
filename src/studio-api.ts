@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import type { AuthKit, Identity } from "./studio-auth.js";
 import { workspace, selection } from "./studio-state.js";
+import { sendVideo } from "./video.js";
 
 const nonce = () => randomBytes(32).toString("base64url");
 const hash = (value: string) =>
@@ -429,7 +430,12 @@ export function studioApi(
         "SELECT kind,length(body) AS size FROM clips WHERE scope=? AND id=?",
       )
       .get(scope, req.params.id);
-    if (!info) return res.sendStatus(404);
+    if (!info) {
+      const id = String(req.params.id);
+      return store && sendVideo(store, connectionSubject(res), id, req, res)
+        ? undefined
+        : res.sendStatus(404);
+    }
     const size = Number(info.size);
     const ranges = req.range(size);
     let start = 0,

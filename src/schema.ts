@@ -159,6 +159,8 @@ export const schemas = {
     revision: z.int().positive(),
     name: z.union([filename, z.literal("screen")]),
   }),
+  session_list: z.strictObject({ limit: z.int().min(1).max(50).optional() }),
+  session_get: z.strictObject({ task, lease }),
 };
 export type Command = keyof typeof schemas;
 export type Inputs = { [K in Command]: z.infer<(typeof schemas)[K]> };

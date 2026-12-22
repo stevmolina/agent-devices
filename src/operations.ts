@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { studio, studioFiles, readStudio, studioId } from "./studio.js";
 import { appId, marker, readMarker } from "./marker.js";
 import {
+  type Provider,
   Fault,
   BookingConflict,
   KeyRejected,
@@ -52,10 +53,21 @@ const viewRequest = z.discriminatedUnion("op", [
 
 // How long past its booking an own Mac is still looked for.
 const unverifiedMs = 30 * 60_000;
-function pngSize(data?: Buffer) {
-  return data && data.length >= 24
-    ? { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
-    : {};
+// PNG from a cloud Mac. A linked computer may also send JPEG.
+function imageSize(data?: Buffer) {
+  if (!data || data.length < 24) return {};
+  if (data.readUInt16BE(0) !== 0xffd8)
+    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+  for (let i = 2; i + 9 < data.length && data[i] === 0xff;) {
+    const marker = data[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc3)
+      return {
+        width: data.readUInt16BE(i + 7),
+        height: data.readUInt16BE(i + 5),
+      };
+    i += 2 + data.readUInt16BE(i + 2);
+  }
+  return {};
 }
 function receipt(l: Lease, alias?: LeaseAlias) {
   const { id, provider, target, state, until, releasedAt } = l;
@@ -141,6 +153,71 @@ export class Operations {
     this.prune();
     return new Map([...this.viewers].map(([id, s]) => [id, s.allocation]));
   }
+  get store() {
+    return this.db;
+  }
+  controlled(lease: string) {
+    return !!this.controller(lease);
+  }
+  // A frame for a viewer. It never counts as activity and takes no turn.
+  async peek(owner: string, task: string, lease: string) {
+    const t = this.db.get(owner, task);
+    const l = current(t, lease);
+    return (await this.act(t, l, { type: "screen" })).data;
+  }
+  // The pause of an app controller ends by itself at this time.
+  pauseUntil(owner: string, task: string, lease: string, at: number) {
+    const t = this.db.get(owner, task);
+    const l = current(t, lease);
+    l.resumeAt = at;
+    this.db.save(t);
+  }
+  // The agent goes on after an app controller's control ran out.
+  unpause(owner: string, task: string, lease: string) {
+    const t = this.db.get(owner, task);
+    const l = current(t, lease);
+    requireThat(!this.controller(l.id), "BUSY");
+    if (!l.humanPaused) return;
+    requireThat(l.resumeAt, "DENIED");
+    this.resume(l);
+    this.db.save(t);
+  }
+  private resume(l: Lease) {
+    delete l.humanPaused;
+    delete l.resumeAt;
+    // The agent gets the whole idle time again.
+    if (l.free) l.lastActivityAt = Date.now();
+  }
+  private lapse(t: Task) {
+    for (const l of t.leases)
+      if (
+        l.resumeAt &&
+        l.resumeAt <= Date.now() &&
+        !closed(l) &&
+        !this.controller(l.id)
+      ) {
+        this.resume(l);
+        this.db.save(t);
+      }
+  }
+  // One video per lease, sent by the computer that ran it.
+  async attachReplay(owner: string, task: string, lease: string, data: Buffer) {
+    const deadline = Date.now() + this.turnMs;
+    while (this.db.busy.has(task) && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 50));
+    const t = this.db.get(owner, task);
+    return this.lock(t, async () => {
+      const l = t.leases.find((l) => l.id === lease);
+      requireThat(l, "NOT_FOUND");
+      requireThat(!l.replayId, "REPLAY_EXISTS");
+      const id = this.db.saveReplay(owner, task, lease, data, "video/mp4");
+      requireThat(id, "REPLAY_LIMIT");
+      l.replayId = id;
+      l.replay = "ready";
+      this.db.save(t);
+      return id;
+    });
+  }
   async view(owner: string, canControl: boolean, raw: unknown) {
     const q = viewRequest.parse(raw);
     const t = this.db.get(owner, q.task);
@@ -212,13 +289,14 @@ export class Operations {
       if (q.op === "take") {
         requireThat(!this.controller(l.id), "BUSY");
         l.humanPaused = true;
+        delete l.resumeAt;
         this.db.save(t);
         s.epoch = randomUUID();
         return { epoch: s.epoch };
       }
       requireThat("epoch" in q && q.epoch === s.epoch && s.epoch, "DENIED");
       if (q.op === "resume") {
-        delete l.humanPaused;
+        this.resume(l);
         this.db.save(t);
         delete s.epoch;
         return {};
@@ -282,7 +360,12 @@ export class Operations {
     const args = { ...input.data, operation: name } as {
       [K in Command]: Inputs[K] & { operation: K };
     }[Command];
-    requireThat(args.operation !== "task_run", "INVALID_OPERATION");
+    requireThat(
+      args.operation !== "task_run" &&
+        args.operation !== "session_list" &&
+        args.operation !== "session_get",
+      "INVALID_OPERATION",
+    );
     if ("goal" in args) {
       const previous = this.db.find(owner, args.key);
       if (previous) {
@@ -370,8 +453,15 @@ export class Operations {
       if (args.operation === "device_release") {
         const l = t.leases.find((l) => l.id === args.lease);
         requireThat(l, "NOT_FOUND");
-        return this.release(t, l);
+        return this.release(
+          t,
+          l,
+          l.state === "checking" || l.state === "pending"
+            ? "cancelled"
+            : "released",
+        );
       }
+      this.lapse(t);
       const l = current(t, args.lease);
       requireThat(
         !l.humanPaused ||
@@ -466,7 +556,7 @@ export class Operations {
             exitCode: result.exitCode,
             base64: result.data?.toString("base64"),
             // A tap on their own Mac uses these pixels.
-            ...(own && a.type === "screen" ? pngSize(result.data) : {}),
+            ...(own && a.type === "screen" ? imageSize(result.data) : {}),
           };
         });
       }
@@ -709,7 +799,7 @@ export class Operations {
       const l = current(t, selected.reuseLease);
       const provider = this.boundProvider(t, l);
       // A lease on the person's own account is outside the shared ledger.
-      if (member && !(l.personal && provider.personal))
+      if (member && !provider.free && !(l.personal && provider.personal))
         requireThat(
           !provider.privateOwner && billedTo(provider, member.budget),
           "BUDGET_UNAVAILABLE",
@@ -730,7 +820,8 @@ export class Operations {
     const { provider, target, quoteId, estimatedCents, reservationCents } =
       selected;
     const adapter = registry.get(provider);
-    if (member) {
+    // A free device needs no cost approval and never touches the budget.
+    if (member && !adapter.free) {
       // A new paid member booking needs a caller-approved ceiling. Retries
       // and zero-cost lease reuse above do not create a new reservation.
       requireThat(input.maxCents !== undefined, "COST_CAP_REQUIRED");
@@ -773,6 +864,8 @@ export class Operations {
       accountTag: adapter.accountTag,
       privateOwner: adapter.privateOwner,
       ...(adapter.personal ? { personal: true as const } : {}),
+      ...(adapter.free ? { free: true as const } : {}),
+      ...(adapter.label?.(target) ? { label: adapter.label(target) } : {}),
       quoteId,
       requestedQuoteId: input.quoteId,
       estimatedCents,
@@ -832,6 +925,9 @@ export class Operations {
       l.state = "ready";
       l.lastActivityAt = Date.now();
       ready(l);
+      l.startedAt = Date.now();
+      // A linked computer sends its video later.
+      l.replay = adapter.replay || provider === "host" ? "recording" : "none";
       observe(true);
       if ("ifRevision" in input) {
         await this.restore(t, l, files);
@@ -845,6 +941,8 @@ export class Operations {
       // The provider says it created nothing, so there is nothing to clean up.
       if (e instanceof NotCreated) {
         lease.state = "unbooked";
+        lease.endReason = "failed";
+        lease.endedAt = Date.now();
         this.db.save(saved);
         throw e;
       }
@@ -854,6 +952,8 @@ export class Operations {
         (dispatchFailed && e === dispatchFailure)
       ) {
         lease.state = e instanceof BookingConflict ? "conflict" : "unbooked";
+        lease.endReason = "failed";
+        lease.endedAt = Date.now();
         this.db.save(saved);
         if (lease.state === "unbooked" && e instanceof Fault) throw e;
         throw new Fault(
@@ -862,7 +962,7 @@ export class Operations {
       }
       if (!startupObserved) observe(false);
       lease.remote ||= l.remote;
-      await this.release(saved, lease);
+      await this.release(saved, lease, "failed");
       if (lease.state !== "released")
         throw new Fault(
           lease.remote ? "CLEANUP_PENDING" : "UNKNOWN_ALLOCATION",
@@ -919,18 +1019,26 @@ export class Operations {
       this.db.save(t, new Map([["screen", data]]));
     }
   }
-  private async release(t: Task, l: Lease) {
+  private async release(
+    t: Task,
+    l: Lease,
+    reason: NonNullable<Lease["endReason"]>,
+  ) {
     if (closed(l)) return receipt(l);
+    // The first reason stays when cleanup takes several tries.
+    l.endReason ??= reason;
     for (const [id, s] of this.viewers)
       if (s.lease === l.id) this.viewers.delete(id);
     if (l.state === "checking") {
       l.state = "unbooked";
+      l.endedAt = Date.now();
       this.db.save(t);
       return receipt(l);
     }
     l.state = "cleanup";
     this.db.save(t);
     let actualCents: (() => Promise<number | undefined>) | undefined;
+    let video: Provider["replay"];
     try {
       const p = this.boundProvider(t, l, true);
       const known = !!l.remote;
@@ -938,6 +1046,11 @@ export class Operations {
       if (l.remote && (await p.release(l.remote))) {
         l.state = "released";
         l.releasedAt = Date.now();
+        if (l.replay === "recording") l.replay = "saving";
+        if (p.replay && l.replay === "saving") {
+          const remote = l.remote;
+          video = () => p.replay!(remote);
+        }
         if (p.actualCents) {
           const remote = l.remote;
           actualCents = () => p.actualCents!(remote);
@@ -978,6 +1091,7 @@ export class Operations {
       /* Otherwise keep the reservation until destruction is verified. */
     }
     this.db.save(t);
+    if (video) await this.keepReplay(t, l, video);
     if (actualCents) {
       let cents: number | undefined;
       const timeout = new AbortController();
@@ -998,6 +1112,36 @@ export class Operations {
     }
     return receipt(l);
   }
+  private async keepReplay(
+    t: Task,
+    l: Lease,
+    video: NonNullable<Provider["replay"]>,
+  ) {
+    const timeout = new AbortController();
+    let id: string | null = null;
+    try {
+      const saved = await Promise.race([
+        video(l.remote!),
+        wait(20_000, undefined, { signal: timeout.signal }),
+      ]);
+      if (saved)
+        id = this.db.saveReplay(t.owner, t.id, l.id, saved.data, saved.mime);
+    } catch {
+      // A missing video never changes the verified release.
+    } finally {
+      timeout.abort();
+    }
+    if (id) l.replayId = id;
+    l.replay = id ? "ready" : "none";
+    this.db.save(t);
+  }
+  private lost(t: Task, l: Lease) {
+    try {
+      return !!this.boundProvider(t, l, true).lost?.(l.allocation);
+    } catch {
+      return false;
+    }
+  }
   private hasViewer(l: Lease) {
     const operations: Operations & {
       activePeers?: () => ReadonlyMap<string, string>;
@@ -1011,7 +1155,9 @@ export class Operations {
       !l.recording &&
       l.lastActivityAt !== undefined &&
       now - l.lastActivityAt >= this.idleTimeoutMs &&
-      !this.hasViewer(l)
+      // On a free device only a person in control holds it open. Watching
+      // does not.
+      (l.free ? !l.humanPaused && !this.controller(l.id) : !this.hasViewer(l))
     );
   }
   async sweep() {
@@ -1019,13 +1165,19 @@ export class Operations {
       this.db.active().map(async (t) => {
         if (this.db.busy.has(t.id)) return;
         await this.lock(t, async () => {
+          this.lapse(t);
           for (const l of t.leases) {
+            if (closed(l)) continue;
             const now = Date.now();
-            if (
-              !closed(l) &&
-              (l.state !== "ready" || l.until <= now || this.idle(l, now))
-            )
-              await this.release(t, l);
+            const reason =
+              l.until <= now
+                ? "expired"
+                : l.state !== "ready" || this.lost(t, l)
+                  ? "failed"
+                  : this.idle(l, now)
+                    ? "idle"
+                    : undefined;
+            if (reason) await this.release(t, l, reason);
           }
         });
       }),

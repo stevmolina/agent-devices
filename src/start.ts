@@ -3,6 +3,8 @@ import { isolated } from "./qa/isolated.js";
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
 import { privateFleet } from "./private.js";
+import { Events } from "./events.js";
+import { HostFleet } from "./hosts.js";
 import { googlePipes } from "./google.js";
 import { catalogs } from "./catalog.js";
 import { existsSync } from "node:fs";
@@ -111,16 +113,29 @@ async function main() {
           db,
         )
       : undefined;
-  const { registry, publicCatalog, idleTimeoutMs, person } = catalogs(
-    providers,
-    env,
-    budget,
-  );
+  const { idleTimeoutMs, person } = catalogs(providers, env, budget);
+  const events = new Events();
+  // Linked computers. Never with a private fleet.
+  const hosts = fleet
+    ? undefined
+    : new HostFleet(
+        resolve(
+          dataDir,
+          live ? "live" : "fixture",
+          digest(issuer),
+          "hosts.sqlite",
+        ),
+        db,
+        events,
+      );
+  // A person's own providers: their Namespace account and their computers.
+  const mineOf = (subject: string) =>
+    person(connections?.provider(subject), hosts?.provider(subject));
 
   const ops = new Operations(
     db,
     (subject) => {
-      const mine = person(connections?.provider(subject));
+      const mine = mineOf(subject);
       // Only authorized callers reach the shared registry. Cleanup remains
       // possible for revoked admins, subject to the lease's provider
       // credential binding. Everyone keeps their own account.
@@ -128,21 +143,17 @@ async function main() {
       requireThat(mine.alone, "PROVIDER_UNAVAILABLE");
       return mine.alone;
     },
-    connections
-      ? (subject) => person(connections.provider(subject)).registry
-      : registry,
+    (subject) => mineOf(subject).registry,
     idleTimeoutMs,
   );
   const restrictedOps = new Operations(
     db,
     (subject) => {
-      const mine = person(connections?.provider(subject)).alone;
+      const mine = mineOf(subject).alone;
       if (!mine) throw new Fault("PROVIDER_UNAVAILABLE");
       return mine;
     },
-    connections
-      ? (subject) => person(connections.provider(subject)).restricted
-      : publicCatalog,
+    (subject) => mineOf(subject).restricted,
   );
   const audit = live
     ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
@@ -179,6 +190,8 @@ async function main() {
         : undefined,
     budget,
     connections,
+    hosts,
+    events,
     audit,
     restrictedOps,
     checkFreeTask: (subject, key) => db.checkFreeTask(subject, key),
