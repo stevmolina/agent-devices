@@ -1,3 +1,4 @@
+import { includedOwner } from "./included.js";
 import { z } from "zod";
 import { billedTo } from "./spending.js";
 import { randomUUID } from "node:crypto";
@@ -1030,7 +1031,30 @@ export class Operations {
                 !(booking.strict && registry.bookingsDisabled)),
             "BOOKINGS_DISABLED",
           );
-          if (adapter.free) this.freeSlot(t.owner);
+          if (includedOwner(t.owner)) {
+            const tier = this.db.included;
+            requireThat(tier && !tier.limits.stopped, "INCLUDED_DISABLED");
+            requireThat(
+              input.minutes <= tier.limits.maxMinutes,
+              "INCLUDED_DURATION",
+            );
+            requireThat(
+              member && !adapter.personal && !adapter.privateOwner,
+              "INCLUDED_UNAVAILABLE",
+            );
+            if (!adapter.free) {
+              this.memberBooking(t, input, member, adapter, selected);
+              requireThat(
+                tier.approved(
+                  adapter.id,
+                  selected.target,
+                  input.minutes,
+                  selected.reservationCents,
+                ),
+                "INCLUDED_UNAVAILABLE",
+              );
+            }
+          } else if (adapter.free) this.freeSlot(t.owner);
           else {
             if (member) this.memberBooking(t, input, member, adapter, selected);
             // Atomic, and before anything can be created.
@@ -1258,6 +1282,16 @@ export class Operations {
       try {
         requireThat(Date.now() < l.until, "LEASE_EXPIRED");
         requireThat(!this.policy?.stopped(), "BOOKINGS_STOPPED");
+        if (includedOwner(t.owner) && !adapter.free)
+          requireThat(
+            this.db.included?.approved(
+              provider,
+              target,
+              input.minutes,
+              reservationCents,
+            ),
+            "INCLUDED_UNAVAILABLE",
+          );
         this.boundProvider(t, l);
         const fresh = this.registry(t.owner).select(request, {
           ...options,

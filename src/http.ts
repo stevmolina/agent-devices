@@ -1,3 +1,4 @@
+import { includedHint, includedOwner } from "./included.js";
 import { namespaceCapabilities } from "./namespace.js";
 import { change } from "./qa/beta.js";
 import { guidance, permitted, privileged, type Caller } from "./access.js";
@@ -101,6 +102,10 @@ export function http(
   const app = express();
   const root = new URL(config.resource);
   async function authenticate(token: string): Promise<Caller> {
+    if (token.startsWith("pbi_")) {
+      requireThat(ops.store.included, "UNAUTHORIZED");
+      return ops.store.included.authenticate(token);
+    }
     if (config.links && token.startsWith("shl_")) return linked(token);
     const identity = await config.verify(token);
     const caller = await resolveCaller(identity, token);
@@ -163,6 +168,7 @@ export function http(
         : identity;
     // Preserve the existing unscoped namespace. A signed organization gets
     // its own namespace even for an identical WorkOS subject and request key.
+    requireThat(!includedOwner(sub), "UNAUTHORIZED");
     const subject = scopedSubject(sub, org);
     const shared =
       config.executorEmails?.size ||
@@ -201,6 +207,13 @@ export function http(
       ? config.allowBookings !== true || !config.budget
       : config.allowBookings === false);
   const spending = (caller: Caller) => {
+    if (caller && includedOwner(caller.subject)) {
+      try {
+        return { usage: ops.store.included!.usage(caller.subject) };
+      } catch {
+        return { usage: null };
+      }
+    }
     if (!caller || !privileged(caller) || !config.budget) return;
     try {
       return { spending: config.budget.status() };
@@ -212,9 +225,11 @@ export function http(
   const explain = (caller: Caller, e: unknown) => ({
     error: safe(e),
     ...spending(caller),
-    ...(!privileged(caller)
-      ? guidance(caller, bookingsDisabled("device_acquire"), {}, safe(e))
-      : {}),
+    ...(includedOwner(caller.subject) && safe(e).startsWith("INCLUDED_")
+      ? { nextStep: includedHint(safe(e)) }
+      : !privileged(caller)
+        ? guidance(caller, bookingsDisabled("device_acquire"), {}, safe(e))
+        : {}),
   });
   // Who is asking, and whether shared paid bookings are open to them.
   const startContext = (caller: Caller): StartContext => {
@@ -456,6 +471,8 @@ export function http(
     try {
       const result = await dispatch(caller, name, args, freshOnly, studioView);
       if (typeof result.state === "string") outcome = result.state;
+      if (includedOwner(caller.subject))
+        return { ...result, ...spending(caller) };
       if (
         config.studio &&
         [
@@ -566,6 +583,27 @@ export function http(
       resource_name: "Agent Devices",
     });
   });
+  if (ops.store?.included) {
+    const router = express.Router();
+    router.post("/", express.json({ limit: "4kb" }), async (req, res) => {
+      res.set("Cache-Control", "no-store");
+      try {
+        requireThat(
+          typeof req.body?.proof === "string" &&
+            Object.keys(req.body).length === 1,
+          "UNAUTHORIZED",
+        );
+        res.json(await ops.store.included!.exchange(req.body.proof));
+      } catch {
+        res.status(401).json({ error: "UNAUTHORIZED" });
+      }
+    });
+    router.use(((_e, _req, res, _next) =>
+      res
+        .status(400)
+        .json({ error: "INVALID_INPUT" })) as express.ErrorRequestHandler);
+    app.use("/link/included", router);
+  }
   if (config.links) app.use("/link", linkRoutes(config.links));
   if (config.fleet)
     app.post("/runner", express.json({ limit: "12mb" }), (req, res) => {
