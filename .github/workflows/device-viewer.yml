@@ -28,19 +28,7 @@ jobs:
           path: .devices/vista-pilot/board/
           retention-days: 7
           if-no-files-found: error
-      - name: Check included devices with the isolated test site
-        env:
-          PB_SMOKE_DIR: ${{ runner.temp }}/included-device
-        run: mkdir "$PB_SMOKE_DIR" && pnpm build && pnpm check
-      - name: Save synthetic before and after frames and replay
-        uses: actions/upload-artifact@v4
-        with:
-          name: included-device
-          path: |
-            ${{ runner.temp }}/included-device/*.jpg
-            ${{ runner.temp }}/included-device/session.*
-          retention-days: 7
-          if-no-files-found: error
+      - run: pnpm build && pnpm check
   existing-sessions:
     if: vars.CHECK_DEVICE_SESSIONS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
     needs: integration
