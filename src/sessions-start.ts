@@ -366,6 +366,22 @@ function readRequest(
   ctx: StartContext,
   input: { goal: string; platform?: Platform },
 ) {
+  // The included Linux worker only offers browsers. Never silently run a
+  // native desktop task in one, even when the caller pinned a Linux profile.
+  if (
+    includedOwner(ctx.owner) &&
+    (!input.platform || input.platform === "linux" || input.platform === "web")
+  ) {
+    const nativeLinux =
+      /\b(?:native linux|linux native|linux (?:app|desktop|binary)|(?:app|aplicación) nativa (?:de |para )?linux)\b/i.test(
+        input.goal,
+      );
+    requireThat(
+      !nativeLinux &&
+        !(input.platform === "linux" && readGoal(input.goal).needs.native),
+      "INCLUDED_UNSUPPORTED",
+    );
+  }
   const read = readGoal(input.goal, input.platform);
   if (includedOwner(ctx.owner) && read.needs.native && !input.platform) {
     // A URL in a native goal is often an app link, not a web task.

@@ -320,6 +320,8 @@ export class Included {
 
 export function includedHint(code: string) {
   switch (code) {
+    case "INCLUDED_UNSUPPORTED":
+      return "Choose a compatible device or link your own native device.";
     case "INCLUDED_RATE":
       return "Too many starts or requests. Wait before trying again.";
     case "INCLUDED_BUSY":

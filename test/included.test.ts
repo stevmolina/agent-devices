@@ -695,6 +695,15 @@ test("shorter operator duration applies to Auto and mismatched devices stay unsu
     device: "linux:chromium",
   });
   assert.equal(native.code, "INCLUDED_UNSUPPORTED");
+  for (const platform of [undefined, "linux", "web"]) {
+    const result = await s.call(a, "device_start", {
+      key: randomUUID(),
+      platform,
+      goal: "Test a native Linux app",
+    });
+    assert.equal(result.error, "INCLUDED_UNSUPPORTED");
+    assert.equal(result.usage.remainingStarts, 3);
+  }
   const result = await s.call(a, "device_start", start);
   assert.equal(result.usage.maxMinutes, 2);
   assert.ok(result.session.until <= Date.now() + 120000);
