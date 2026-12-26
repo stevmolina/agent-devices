@@ -1,3 +1,4 @@
+import { includedOwner } from "./included.js";
 import { connect } from "node:net";
 import { isolated } from "./qa/isolated.js";
 import { studioApi } from "./studio-api.js";
@@ -143,7 +144,26 @@ async function main() {
     } catch {
       console.error("Routing history unavailable. Ranking without it.");
     }
-  const { idleTimeoutMs, person } = catalogs(providers, env, budget, history);
+  const { idleTimeoutMs, person, registry } = catalogs(
+    providers,
+    env,
+    budget,
+    history,
+  );
+  const included =
+    live && !fleet && env.POKEBOTS_PUBLIC_KEY
+      ? db.enableIncluded(
+          env.POKEBOTS_PUBLIC_KEY,
+          JSON.parse(env.POKEBOTS_LIMITS ?? "{}"),
+        )
+      : undefined;
+  const includedRegistry = included?.registry(
+    registry,
+    !!budget &&
+      !!webhook &&
+      allowBookings &&
+      env.DEVICES_ALLOW_BOOKINGS === "1",
+  );
   const events = new Events();
   const studioAuth =
     live && env.STUDIO_ORIGIN
@@ -185,6 +205,7 @@ async function main() {
   const ops = new Operations(
     db,
     (subject) => {
+      if (includedOwner(subject)) return includedRegistry ?? registry;
       const mine = mineOf(subject);
       // Only authorized callers reach the shared registry. Cleanup remains
       // possible for revoked admins, subject to the lease's provider
@@ -194,7 +215,10 @@ async function main() {
       requireThat(mine.alone, "PROVIDER_UNAVAILABLE");
       return mine.alone;
     },
-    (subject) => mineOf(subject).registry,
+    (subject) =>
+      includedOwner(subject) && includedRegistry
+        ? includedRegistry
+        : mineOf(subject).registry,
     idleTimeoutMs,
   );
   const restrictedOps = new Operations(

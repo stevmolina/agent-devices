@@ -1,5 +1,6 @@
 // The Session view of a lease, the newest frame and one person's control of
 // it. Studio, MCP, the API and linked apps all see the same leases.
+import { includedOwner } from "./included.js";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { privileged, type Caller } from "./access.js";
@@ -181,7 +182,9 @@ export class Sessions {
         mime: saved ? saved.mime : null,
       },
       endReason: l.endReason ?? null,
-      viewerUrl: this.taskUrl?.(t.id) ?? null,
+      viewerUrl: includedOwner(caller.subject)
+        ? null
+        : (this.taskUrl?.(t.id) ?? null),
     };
   }
   list(caller: Caller, limit = 50) {

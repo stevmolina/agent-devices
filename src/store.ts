@@ -1,3 +1,4 @@
+import { Included, includedOwner } from "./included.js";
 import type { FailoverRecovery } from "./recovery.js";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
@@ -123,6 +124,18 @@ export type Task = {
 };
 export class Store {
   private db: DatabaseSync;
+  included?: Included;
+  enableIncluded(key: string, settings: unknown = {}, now = Date.now) {
+    const tier = new Included(this.db, key, settings, now);
+    tier.recover(
+      this.db
+        .prepare("SELECT body FROM tasks WHERE owner LIKE 'pb:%'")
+        .all()
+        .map((row) => JSON.parse(String(row.body)) as Task),
+    );
+    this.included = tier;
+    return tier;
+  }
   readonly busy = new Set<string>();
   // Who waits for which task, first come first served.
   readonly turns = new Map<string, symbol[]>();
@@ -233,13 +246,21 @@ export class Store {
     return Buffer.from(row.data as Uint8Array);
   }
   save(t: Task, files?: Map<string, Buffer>) {
-    const before = this.onChange
-      ? this.db
-          .prepare("SELECT body FROM tasks WHERE owner=? AND id=?")
-          .get(t.owner, t.id)
-      : undefined;
+    const before =
+      this.onChange || includedOwner(t.owner)
+        ? this.db
+            .prepare("SELECT body FROM tasks WHERE owner=? AND id=?")
+            .get(t.owner, t.id)
+        : undefined;
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      if (includedOwner(t.owner)) {
+        requireThat(this.included || before, "INCLUDED_DISABLED");
+        this.included?.save(
+          t,
+          before ? (JSON.parse(String(before.body)) as Task) : undefined,
+        );
+      }
       if (files) {
         t.revision++;
         t.files = {};

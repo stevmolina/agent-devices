@@ -1,6 +1,7 @@
 // device_list, device_route, device_start, device_next and the spending
 // approval, as docs/pokebots.md describes them. Everything books through
 // Operations, so tasks, leases, budget and cleanup stay the same.
+import { includedOwner, includedHint } from "./included.js";
 import { z } from "zod";
 import { readGoal, type Platform, type Reading, type Stage } from "./goal.js";
 import type { Operations } from "./operations.js";
@@ -142,6 +143,10 @@ function inventory(ctx: StartContext) {
         (p.privateOwner === undefined || p.privateOwner === ctx.owner),
     );
 }
+const included = (ctx: StartContext) =>
+  includedOwner(ctx.owner) ? ctx.ops.store.included : undefined;
+const duration = (ctx: StartContext) =>
+  included(ctx)?.limits.maxMinutes ?? defaultMinutes;
 const stopped = (ctx: StartContext) => !!ctx.ops.policy?.stopped();
 const paidOn = (ctx: StartContext) =>
   ctx.paid && !ctx.ops.plans(ctx.owner).bookingsDisabled;
@@ -190,6 +195,13 @@ function eligible(
           (o) => o.provider === provider.id && targetMatches(asked, o.target),
         );
       if (!offer) continue;
+      const tier = included(ctx);
+      if (
+        tier &&
+        !provider.free &&
+        !tier.approved(provider.id, target, minutes, offer.reservationCents)
+      )
+        continue;
       found.push({
         id,
         provider,
@@ -251,7 +263,9 @@ function approvalFor(c: Candidate, minutes: number) {
   };
 }
 const covered = (ctx: StartContext, c: Candidate) =>
-  c.free || !!ctx.ops.policy?.covers(digest(ctx.owner), c.cost);
+  c.free ||
+  includedOwner(ctx.owner) ||
+  !!ctx.ops.policy?.covers(digest(ctx.owner), c.cost);
 
 function whyNot(
   ctx: StartContext,
@@ -260,6 +274,12 @@ function whyNot(
   pinned?: string,
 ): { reason: string; action?: string } {
   if (stopped(ctx)) return { reason: "An admin stopped all new bookings." };
+  if (includedOwner(ctx.owner) && !all.length && !pinned)
+    return {
+      reason: stage.native
+        ? "No included native provider is available for this platform. Try later or link your own compatible device."
+        : "No included browser is available. Try later.",
+    };
   if (!all.length) {
     if (pinned) return { reason: `That device cannot do this. ${stage.why}` };
     return {
@@ -277,6 +297,7 @@ function whyNot(
 }
 
 function connections(ctx: StartContext) {
+  if (includedOwner(ctx.owner)) return [];
   const registry = ctx.ops.plans(ctx.owner);
   const known = new Map(registry.providers().map((p) => [p.id, p]));
   const off = !paidOn(ctx);
@@ -341,6 +362,20 @@ function policyView(ctx: StartContext) {
 // The free capacity checks planning always runs first.
 const refresh = (ctx: StartContext) => ctx.ops.capacity(ctx.owner, true);
 
+function readRequest(
+  ctx: StartContext,
+  input: { goal: string; platform?: Platform },
+) {
+  const read = readGoal(input.goal, input.platform);
+  if (includedOwner(ctx.owner) && read.needs.native && !input.platform) {
+    // A URL in a native goal is often an app link, not a web task.
+    read.stages = read.stages.filter((s) => s.native);
+    read.needs.platforms = read.stages.map((s) => s.platform);
+    read.needs.why = read.stages.map((s) => s.why).join(" ");
+  }
+  return read;
+}
+
 export async function deviceList(ctx: StartContext) {
   await refresh(ctx);
   const devices = new Map<string, Record<string, unknown>>();
@@ -348,7 +383,7 @@ export async function deviceList(ctx: StartContext) {
   for (const p of inventory(ctx)) {
     for (const target of p.targets) {
       if (!target.capabilities.includes("screen")) continue;
-      const price = quotePrice(p, target, defaultMinutes);
+      const price = quotePrice(p, target, duration(ctx));
       const capacity = p.availability?.(target);
       let availability = "available",
         note: string | null = null;
@@ -356,6 +391,23 @@ export async function deviceList(ctx: StartContext) {
         availability = "off";
         note = why;
       };
+      const tier = included(ctx);
+      if (tier) {
+        try {
+          tier.check(ctx.owner, price.reservationCents ?? 0);
+          if (
+            !p.free &&
+            !tier.approved(p.id, target, duration(ctx), price.reservationCents)
+          )
+            off("No confirmed provider price.");
+        } catch (e) {
+          off(
+            e instanceof Fault
+              ? includedHint(e.message)
+              : "Cannot check device limits.",
+          );
+        }
+      }
       if (stopped(ctx)) off("New bookings are stopped.");
       else if (!p.free && !paid) off("Paid devices are off on this server.");
       else if (!p.free && !p.personal && ctx.personalOnly)
@@ -367,7 +419,7 @@ export async function deviceList(ctx: StartContext) {
       } else if (capacity === "unavailable" || capacity === "unknown") {
         availability = "offline";
         note = "Not answering.";
-      } else if (target.limits) note = appNote;
+      } else if (target.limits && !note) note = appNote;
       const { provider, ...device } = describe(p.id, target);
       if (devices.has(device.id)) continue;
       devices.set(device.id, {
@@ -399,8 +451,8 @@ export async function deviceRoute(
   input: Inputs["device_route"],
 ) {
   await refresh(ctx);
-  const read: Reading = readGoal(input.goal, input.platform);
-  const minutes = input.minutes ?? defaultMinutes;
+  const read = readRequest(ctx, input);
+  const minutes = input.minutes ?? duration(ctx);
   // A named device is shown for the first stage it can do.
   const stage =
     (input.device &&
@@ -416,7 +468,10 @@ export async function deviceRoute(
     minutes,
     input.device,
   );
+  const tier = included(ctx);
+  if (tier) requireThat(minutes <= tier.limits.maxMinutes, "INCLUDED_DURATION");
   const [first, ...rest] = stopped(ctx) ? [] : rank(all, paidOn(ctx));
+  if (tier && first) tier.check(ctx.owner, first.cost);
   return {
     needs: read.needs,
     stages: read.stages,
@@ -584,7 +639,7 @@ async function bookStage(
   requireThat(!stopped(ctx), "BOOKINGS_STOPPED");
   let list = rank(all, paidOn(ctx)).filter((c) => !s.failed.includes(c.id));
   let approved: Candidate | undefined;
-  if (approval !== undefined && paidOn(ctx)) {
+  if (approval !== undefined && paidOn(ctx) && !includedOwner(ctx.owner)) {
     requireThat(ctx.ops.policy, "APPROVAL_INVALID");
     const { binding } = ctx.ops.policy.peek(digest(ctx.owner), approval);
     approved = list.find((c) => c.offer.quoteId === binding.quoteId);
@@ -697,7 +752,9 @@ async function bookStage(
   return {
     state: "unavailable",
     task: id,
-    reason: `No device started. ${stage.why}`,
+    reason: includedOwner(ctx.owner)
+      ? "The included provider could not start this device. Try later or link your own compatible device."
+      : `No device started. ${stage.why}`,
     attempts,
   };
 }
@@ -728,6 +785,11 @@ function once(
 
 export function deviceStart(ctx: StartContext, input: Inputs["device_start"]) {
   const { approval, key, ...wanted } = input;
+  if (included(ctx))
+    requireThat(
+      (input.minutes ?? duration(ctx)) <= duration(ctx),
+      "INCLUDED_DURATION",
+    );
   const fingerprint = digest(JSON.stringify(wanted));
   return once(ctx, "start\n" + key, fingerprint, async () => {
     const known = ctx.ops.db.find(ctx.owner, key);
@@ -763,7 +825,7 @@ export function deviceStart(ctx: StartContext, input: Inputs["device_start"]) {
       return bookStage(ctx, task.id, { approval });
     }
     requireThat(!stopped(ctx), "BOOKINGS_STOPPED");
-    const read = readGoal(input.goal, input.platform);
+    const read = readRequest(ctx, input);
     const created = await ctx.ops.call(ctx.owner, "task_create", {
       goal: input.goal,
       key,
@@ -778,7 +840,7 @@ export function deviceStart(ctx: StartContext, input: Inputs["device_start"]) {
       stage: 0,
       device: input.device,
       browser: input.browser,
-      minutes: input.minutes ?? defaultMinutes,
+      minutes: input.minutes ?? duration(ctx),
       open: input.open,
       failures: 0,
       failed: [],
