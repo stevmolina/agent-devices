@@ -2,6 +2,7 @@ import { z } from "zod";
 import { studioBeta } from "./studio-beta.js";
 import { studioAssets, studioRoot } from "./studio-web.js";
 import { huertaFeed } from "./huerta.js";
+import { initFrames, putFrame } from "./studio-frames.js";
 import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
 import { digest, scopedSubject, type Store } from "./store.js";
 import { people, saveReplay } from "./replays.js";
@@ -69,12 +70,12 @@ export function studioApi(
     flow = prefix + "flow";
   const db = new DatabaseSync(file);
   db.exec(`
- CREATE TABLE IF NOT EXISTS frames(scope TEXT,os TEXT,id TEXT,lease TEXT,created INTEGER,kind TEXT,body BLOB,PRIMARY KEY(scope,os));
  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,identity TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS states(scope TEXT PRIMARY KEY,rev INTEGER,body TEXT);
  CREATE TABLE IF NOT EXISTS devices(scope TEXT PRIMARY KEY,models TEXT);
  CREATE TABLE IF NOT EXISTS clips(scope TEXT,id TEXT,kind TEXT,created INTEGER,body BLOB,PRIMARY KEY(scope,id));
  `);
+  initFrames(db);
   const router = express.Router();
   router.use((req, res, next) => {
     res.set({
@@ -573,6 +574,7 @@ export function studioApi(
         .leases.find((l) => l.id === lease);
       if (
         !current ||
+        current.privateOwner ||
         !studioDevice(current.target) ||
         base64.length > 16 * 1024 * 1024
       )
@@ -586,22 +588,14 @@ export function studioApi(
       const scope = hash(
         JSON.stringify([auth.client, caller.org ?? "", caller.account]),
       );
-      const id = hash(lease + ":" + base64);
-      if (
-        db
-          .prepare("SELECT 1 FROM frames WHERE scope=? AND os=? AND id=?")
-          .get(scope, current.target.os, id)
-      )
-        return;
-      db.prepare("INSERT OR REPLACE INTO frames VALUES(?,?,?,?,?,?,?)").run(
-        scope,
-        current.target.os,
-        id,
+      putFrame(db, scope, {
+        os: current.target.os,
+        id: hash(lease + ":" + base64),
+        task,
         lease,
-        Date.now(),
         kind,
-        Buffer.from(base64, "base64"),
-      );
+        body: Buffer.from(base64, "base64"),
+      });
     },
     saveRecording(
       account: string,

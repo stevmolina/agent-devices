@@ -116,52 +116,67 @@ export function studioLive(
   router.get("/frames/:id", (req, res) => {
     if (!res.locals.access.execute) return res.sendStatus(403);
     const frame = db
-      .prepare("SELECT kind,body FROM frames WHERE scope=? AND id=?")
-      .get(res.locals.scope, req.params.id);
+      .prepare(
+        "SELECT kind,body FROM frames WHERE scope=? AND id=? AND expires>?",
+      )
+      .get(res.locals.scope, req.params.id, Date.now());
     if (!frame) return res.sendStatus(404);
     res.type(String(frame.kind)).end(frame.body);
   });
   router.get("/", (_req, res) => {
     const { subject, book, execute, view, ownView } = res.locals
       .access as Access;
-    const tasks = store.owned(subject).map((t) => ({
-      task: t.id,
-      goal: safeGoal(t.goal),
-      revision: t.revision,
-      next: t.next,
-      leases: t.leases
-        .filter((l) => !closed(l))
-        .map((l) => ({
-          lease: l.id,
-          os: l.target.os,
-          kind: l.target.kind,
-          paused: !!l.humanPaused,
-          name: deviceName(l),
-          own: ownDevice(l),
-          watchable:
-            !l.privateOwner &&
-            (ownDevice(l) || studioDevice(l.target)) &&
-            l.target.capabilities.includes("screen"),
-          controllable:
-            !l.privateOwner &&
-            !!(ownDevice(l) ? ownView : view) &&
-            l.target.capabilities.includes("tap"),
-          ...(l.decision ? { decision: l.decision } : {}),
-          ...(l.usedSeconds !== undefined
-            ? { usedSeconds: l.usedSeconds }
-            : {}),
-          ...(l.measuredCents !== undefined
-            ? { measuredCents: l.measuredCents }
-            : {}),
-          state:
-            l.until <= Date.now() && l.state === "ready" ? "Expired" : l.state,
-          until: l.until,
-          recording: !!l.recording,
-          capabilities: l.target.capabilities.filter((c) =>
-            ["tap", "input", "record", "screen"].includes(c),
-          ),
-        })),
-    }));
+    const now = Date.now();
+    const owned = store.owned(subject);
+    const taskByLease = new Map(
+      owned.flatMap((t) => t.leases.map((l) => [l.id, t.id] as const)),
+    );
+    const tasks = owned.map((t) => {
+      const current = t.leases.findLast((l) => !closed(l)) ?? t.leases.at(-1);
+      return {
+        task: t.id,
+        created: t.created ?? null,
+        state:
+          current?.state === "ready" && current.until <= now
+            ? "Expired"
+            : (current?.state ?? null),
+        releasedAt: current?.releasedAt ?? null,
+        goal: safeGoal(t.goal),
+        revision: t.revision,
+        next: t.next,
+        leases: t.leases
+          .filter((l) => !closed(l))
+          .map((l) => ({
+            lease: l.id,
+            os: l.target.os,
+            kind: l.target.kind,
+            paused: !!l.humanPaused,
+            name: deviceName(l),
+            own: ownDevice(l),
+            watchable:
+              !l.privateOwner &&
+              (ownDevice(l) || studioDevice(l.target)) &&
+              l.target.capabilities.includes("screen"),
+            controllable:
+              !l.privateOwner &&
+              !!(ownDevice(l) ? ownView : view) &&
+              l.target.capabilities.includes("tap"),
+            ...(l.decision ? { decision: l.decision } : {}),
+            ...(l.usedSeconds !== undefined
+              ? { usedSeconds: l.usedSeconds }
+              : {}),
+            ...(l.measuredCents !== undefined
+              ? { measuredCents: l.measuredCents }
+              : {}),
+            state: l.until <= now && l.state === "ready" ? "Expired" : l.state,
+            until: l.until,
+            recording: !!l.recording,
+            capabilities: l.target.capabilities.filter((c) =>
+              ["tap", "input", "record", "screen"].includes(c),
+            ),
+          })),
+      };
+    });
     const clips = db
       .prepare(
         "SELECT r.task,r.lease,r.id,c.created FROM replays r JOIN clips c ON c.scope=r.scope AND c.id=r.id WHERE r.scope=? ORDER BY c.created DESC",
@@ -173,17 +188,21 @@ export function studioLive(
     const active = new Set(
       tasks.flatMap((t) =>
         t.leases
-          .filter((l) => l.state === "ready" && l.until > Date.now())
+          .filter((l) => l.state === "ready" && l.until > now)
           .map((l) => l.lease),
       ),
     );
     const frames = execute
       ? db
           .prepare(
-            "SELECT id,os,lease,created FROM frames WHERE scope=? ORDER BY created DESC",
+            "SELECT id,os,task,lease,created,expires FROM frames WHERE scope=? AND expires>? ORDER BY created DESC",
           )
-          .all(res.locals.scope)
+          .all(res.locals.scope, now)
           .filter((f) => !active.has(String(f.lease)))
+          .map((f) => ({
+            ...f,
+            task: f.task ?? taskByLease.get(String(f.lease)) ?? null,
+          }))
       : [];
     res.json({
       frames,
@@ -270,7 +289,19 @@ export function studioLive(
         task,
         lease,
       });
-      return res.json({ state, releaseNote });
+      const frame =
+        state === "released"
+          ? db
+              .prepare(
+                "SELECT id,os,lease,created,expires FROM frames WHERE scope=? AND lease=? AND expires>?",
+              )
+              .get(res.locals.scope, lease, Date.now())
+          : undefined;
+      return res.json({
+        state,
+        releaseNote,
+        ...(frame ? { frame: { ...frame, task } } : {}),
+      });
     }
     if (
       !(ownDevice(current) || studioDevice(current.target)) ||

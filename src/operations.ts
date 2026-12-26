@@ -501,6 +501,7 @@ export class Operations {
       }
       const task: Task = {
         id: randomUUID(),
+        created: Date.now(),
         key: args.key,
         owner,
         goal: args.goal,

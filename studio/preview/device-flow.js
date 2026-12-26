@@ -105,9 +105,10 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
           goal: tasks.find((t) => t.task === c.task)?.goal || "Recording",
           url: "/studio-api/clips/" + c.id,
         })),
-        frames: selectedTask
-          ? []
-          : (data.frames ?? []).map((f) => ({ ...f, name: deviceName(f) })),
+        frames: own(data.frames ?? []).map((f) => ({
+          ...f,
+          name: deviceName(f),
+        })),
       });
     } catch (e) {
       for (const lease of [...screens.keys()]) disconnect(lease);
@@ -340,15 +341,15 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
           if (d.recording) await liveRequest({ ...pair, op: "saveRecording" });
         } catch {
           toast("Recording could not be saved. Stopping the device.");
-        } finally {
-          const result = await liveRequest({ ...pair, op: "stop" });
-          toast(
-            result.releaseNote ??
-              (result.state === "released"
-                ? "Device stopped"
-                : "Still stopping. Check again shortly."),
-          );
         }
+        const result = await liveRequest({ ...pair, op: "stop" });
+        toast(
+          result.releaseNote ??
+            (result.state === "released"
+              ? "Device stopped"
+              : "Still stopping. Check again shortly."),
+        );
+        return result;
       }),
     // Draws the last screen of a stopped device onto a new canvas.
     async lastScreen(frame) {

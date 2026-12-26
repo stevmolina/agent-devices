@@ -854,6 +854,10 @@ fieldset legend {
 .tools h2 {
   margin-bottom: 14px;
 }
+.tools .recovery {
+  margin-bottom: 8px;
+  font-size: var(--small);
+}
 .tools .link {
   min-height: 36px;
 }
@@ -1006,6 +1010,28 @@ fieldset legend {
 .rows .link {
   min-height: 44px;
   text-align: right;
+}
+.rows.task-rows li {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 250px);
+}
+.task-outcome {
+  padding: 8px 0;
+}
+.task-outcome time {
+  display: block;
+  color: var(--grey);
+}
+.saved-detail div {
+  min-height: 0;
+}
+.saved-detail canvas {
+  max-height: 60vh;
+}
+@media (max-width: 550px) {
+  .rows.task-rows li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 .rows + .link {
   min-height: 56px;
@@ -1914,12 +1940,16 @@ dialog::backdrop {
 }
 
 /* Middle sizes --------------------------------------------------------------- */
-/* On a phone the bar at the bottom also carries the time left. */
-.devices .bartime {
+/* On a phone the bar at the bottom carries the time left and booking status. */
+.devices .bartime,
+.devices .bar-status {
   display: none;
 }
 @media (max-width: 820px) {
-  .devices[data-view="live"] .bartime {
+  .devices .booking-status {
+    display: none;
+  }
+  .devices[data-view="live"] :is(.bartime, .bar-status:not([hidden])) {
     display: block;
   }
   .devices[data-view="live"] .money p {

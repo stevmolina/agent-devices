@@ -3,7 +3,11 @@
 // Everything about booking and control lives in device-flow.js.
 import { deviceFlow, phones, timeLeft } from "./device-flow.js";
 import { appNeeds, costFacts, otherFacts } from "./routing-choice.js";
-import { playRecording } from "./history.js";
+import {
+  playRecording,
+  savedScreenAction,
+  showSavedScreen,
+} from "./history.js";
 
 const kinds = {
   android: { word: "Android", name: phones.android },
@@ -26,6 +30,29 @@ const stills = {
 };
 const twoTone = (dark, grey) => `${dark}. <span>${grey}</span>`;
 
+export function bookingStatus(device, disconnected, now = Date.now()) {
+  const stopping = device.state === "cleanup";
+  return {
+    timer: timeLeft(device.until, now) + " left",
+    message: disconnected
+      ? stopping
+        ? "Still stopping. Reconnect to check release."
+        : "Reconnecting. Last known time left."
+      : stopping
+        ? "Still stopping. Shiply retries automatically."
+        : "",
+    stopping,
+  };
+}
+
+export function controlRecovery(device, screen) {
+  if (!screen?.controllable) return "";
+  if (screen.mine) return "Choose Give back control to resume your agent.";
+  return device.paused
+    ? "To resume your agent, choose Take control, then Give back control."
+    : "";
+}
+
 export function devices(body, { ask, esc, toast, task }) {
   const root = document.createElement("div");
   root.className = "devices";
@@ -43,7 +70,7 @@ export function devices(body, { ask, esc, toast, task }) {
               `<button type="button" data-os="${key}" aria-label="${name}" aria-describedby="from-${key}" aria-pressed="false">${word}<small id="from-${key}">${key === "mac" ? "Your account" : "&nbsp;"}</small></button>`,
           )
           .join("")}</div></div>
-      <div data-for="live"><h1 tabindex="-1" data-name></h1><p class="time" data-time></p></div>
+      <div data-for="live"><h1 tabindex="-1" data-name></h1><p class="time" data-time></p><p class="booking-status" data-booking-status role="status" hidden></p></div>
       <div data-for="off"><h1 data-off></h1></div>
       <div class="foot">
         <p data-stopped role="status" hidden></p>
@@ -71,12 +98,13 @@ export function devices(body, { ask, esc, toast, task }) {
         <h2 data-status role="status"></h2>
         <form data-type hidden><input required maxlength="256" aria-label="Text to type" placeholder="Type on the device" autocomplete="off"><button class="link">Type</button></form>
         <button type="button" class="link" data-control hidden></button>
+        <p class="recovery" data-recovery role="status" hidden></p>
         <button type="button" class="link" data-record hidden></button>
         <button type="button" class="link" data-why hidden></button>
       </div>
       <div class="buy">
         <h2 data-title></h2>
-        <div class="money"><div><p class="bartime" data-bartime aria-hidden="true"></p><div aria-live="polite"><p data-expected></p><p data-most></p></div></div><div data-action></div></div>
+        <div class="money"><div><p class="bartime" data-bartime aria-hidden="true"></p><p class="bar-status" data-bar-status role="status" hidden></p><div aria-live="polite"><p data-expected></p><p data-most></p></div></div><div data-action></div></div>
         <div class="note" data-note></div>
       </div>
     </div>
@@ -376,10 +404,27 @@ export function devices(body, { ask, esc, toast, task }) {
   app.onchange = () => showPrice();
 
   // Running ----------------------------------------------------------------
+  function stopped(d, saved) {
+    const line = find("[data-stopped]");
+    const frame =
+      saved ??
+      flow.state.frames.find((f) => f.task === d.task && f.lease === d.lease);
+    line.innerHTML = esc(d.name) + " stopped.";
+    if (frame && frame.task === d.task && frame.lease === d.lease) {
+      line.innerHTML +=
+        "<br>" + savedScreenAction(frame, esc, "See its last screen");
+      const link = line.querySelector("button");
+      if (link)
+        link.onclick = () =>
+          showSavedScreen(ask, flow.lastScreen, { ...frame, name: d.name });
+    }
+    line.hidden = false;
+  }
   async function stop(d, b) {
     b.disabled = true;
     if (b.classList.contains("primary")) b.textContent = "Stopping…";
-    await flow.stop(d);
+    const result = await flow.stop(d);
+    if (result?.state === "released") stopped(d, result.frame);
     b.disabled = false;
     if (b.classList.contains("primary")) b.textContent = "Stop";
   }
@@ -389,18 +434,62 @@ export function devices(body, { ask, esc, toast, task }) {
     controlling: ["You are in control", "Your agent is paused."],
     paused: ["Screen paused", "Trying again."],
   };
+  function drawBookingStatus(d, disconnected) {
+    const { timer, message, stopping } = bookingStatus(d, disconnected);
+    for (const place of ["[data-time]", "[data-bartime]"]) text(place, timer);
+    for (const place of ["[data-booking-status]", "[data-bar-status]"]) {
+      text(place, message);
+      find(place).hidden = !message;
+    }
+    return stopping;
+  }
+  function drawReconnect(d) {
+    turnTo("live");
+    drawOthers([]);
+    text("[data-name]", d.name);
+    drawBookingStatus(d, true);
+    picture(pictureOf(d), "dark");
+    device.classList.remove("mine");
+    caption("");
+    find("[data-title]").replaceChildren();
+    text("[data-status]", "Connection lost");
+    delete find("[data-status]").dataset.line;
+    money("", "");
+    note.replaceChildren();
+    for (const selector of [
+      "[data-control]",
+      "[data-recovery]",
+      "[data-type]",
+      "[data-record]",
+      "[data-why]",
+    ])
+      find(selector).hidden = true;
+    if (!action.querySelector("[data-reconnect]")) {
+      button("Reconnect", "", async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        await flow.refresh();
+        b.disabled = false;
+      }).dataset.reconnect = "";
+    }
+  }
   function drawLive(d) {
     current = d;
     const screen = flow.screen(d);
     facts = d.decision ? costFacts(d.decision) : undefined;
     text("[data-name]", d.name);
-    text("[data-time]", timeLeft(d.until) + " left");
-    text("[data-bartime]", timeLeft(d.until) + " left");
-    picture(pictureOf(d), "live", screen?.canvas);
+    const stopping = drawBookingStatus(d, false);
+    picture(pictureOf(d), stopping ? "dark" : "live", screen?.canvas);
     find("[data-title]").replaceChildren();
     money(
-      facts ? facts.expected + " expected" : d.own ? "Free" : "",
-      facts ? facts.most + " reserved" : "",
+      stopping
+        ? ""
+        : facts
+          ? facts.expected + " expected"
+          : d.own
+            ? "Free"
+            : "",
+      stopping || !facts ? "" : facts.most + " reserved",
     );
     note.replaceChildren();
     if (d.canStop && !action.querySelector("[data-stop]")) {
@@ -420,12 +509,16 @@ export function devices(body, { ask, esc, toast, task }) {
       const mine = !!screen?.mine;
       let [dark, grey] = screen
         ? words[screen.status]
-        : d.ready
-          ? ["Running", "This device has no screen."]
-          : ({
-              ready: ["Running", "Its screen is not shown here."],
-              acquiring: ["Starting", "One moment."],
-            }[d.state] ?? ["Not ready", "Status: " + d.state + "."]);
+        : ({
+            cleanup: ["Still stopping", "Waiting for release confirmation."],
+            acquiring: ["Starting", "One moment."],
+            ready: [
+              "Running",
+              d.ready
+                ? "This device has no screen."
+                : "Its screen is not shown here.",
+            ],
+          }[d.state] ?? ["Not ready", "Status: " + d.state + "."]);
       if (current.paused && !mine && screen?.status === "watching")
         grey = "Your agent is paused.";
       const status = find("[data-status]"),
@@ -435,15 +528,18 @@ export function devices(body, { ask, esc, toast, task }) {
         status.innerHTML = line;
       }
       caption(
-        !screen
+        !screen && !stopping
           ? "No screen"
-          : screen.status === "connecting"
+          : screen?.status === "connecting"
             ? "Connecting…"
             : "",
       );
       device.classList.toggle("mine", mine);
       control.hidden = !screen?.controllable;
       control.textContent = mine ? "Give back control" : "Take control";
+      const recovery = controlRecovery(current, screen);
+      text("[data-recovery]", recovery);
+      find("[data-recovery]").hidden = !recovery;
       type.hidden = !(mine && screen.canType);
       record.hidden = !(current.canRecord || screen?.canCapture);
       record.textContent = screen?.saving
@@ -489,7 +585,11 @@ export function devices(body, { ask, esc, toast, task }) {
           : d.own
             ? "Free"
             : "",
-        d.paused ? "agent paused" : "",
+        d.state === "cleanup"
+          ? bookingStatus(d, false).message
+          : d.paused
+            ? "agent paused"
+            : "",
       ]
         .filter(Boolean)
         .join(", ");
@@ -524,6 +624,7 @@ export function devices(body, { ask, esc, toast, task }) {
     root.dataset.phase = state.phase;
     find("[data-sample]").hidden = !state.sample;
     if (state.phase === "error") {
+      if (current && current.lease === lease) return drawReconnect(current);
       root.dataset.view = "off";
       drawOthers([]);
       text("[data-off]", "Not connected");
@@ -574,7 +675,15 @@ export function devices(body, { ask, esc, toast, task }) {
     const line = find(".taskline");
     line.hidden = false;
     line.innerHTML = `<a class="link" href="/studio-api/ui/dashboard#live">All devices</a>${state.clips.map((_, i) => `<button type="button" class="link" data-clip="${i}">Play recording${state.clips.length > 1 ? " " + (i + 1) : ""}</button>`).join("")}`;
+    line.innerHTML += state.frames
+      .map((f) => savedScreenAction(f, esc, "See last screen of " + f.name))
+      .join("");
     line.onclick = (e) => {
+      const frame = state.frames.find(
+        (f) =>
+          f.id === e.target.closest("[data-saved-screen]")?.dataset.savedScreen,
+      );
+      if (frame) showSavedScreen(ask, flow.lastScreen, frame);
       const i = e.target.closest("[data-clip]")?.dataset.clip;
       if (i !== undefined) playRecording(ask, state.clips[i]);
     };
@@ -588,7 +697,10 @@ export function devices(body, { ask, esc, toast, task }) {
       const recovered = phase !== "ready" && state.phase === "ready";
       phase = state.phase;
       if (state.phase === "error") {
-        opened = false;
+        // Keep the selected booking through a connection loss unless access changed.
+        if (state.error === "Access changed. Reload to check your account.")
+          current = undefined;
+        if (!current || current.lease !== lease) opened = false;
         // A price that arrives late must not put Start on this screen.
         asked++;
         draw();
@@ -606,9 +718,7 @@ export function devices(body, { ask, esc, toast, task }) {
         const ended = current;
         lease = state.devices[0]?.lease;
         if (!lease && ended) {
-          const line = find("[data-stopped]");
-          line.innerHTML = `${esc(ended.name)} stopped.<br><a href="#history">See its last screen</a>`;
-          line.hidden = false;
+          stopped(ended);
           const kind = pictureOf(ended);
           return choose(kind);
         }
