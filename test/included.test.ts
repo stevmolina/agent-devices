@@ -369,11 +369,19 @@ test(
         },
       },
     });
-    const s = await setup(t, [real], {}, true),
+    // Inject a local test site in place of the worker's bundled demo.
+    // The public API continues to accept only HTTPS domains.
+    const demo: Provider = {
+      ...real,
+      acquire(input) {
+        return real.acquire({ ...input, open: { url: "http://shop.test/" } });
+      },
+    };
+    const s = await setup(t, [demo], {}, true),
       a = await s.login();
     const result = await s.call(a, "device_start", {
       ...start,
-      open: { url: "http://shop.test/" },
+      open: { app: "huerta" },
     });
     assert.equal(result.state, "ready", JSON.stringify(result));
     assert.equal(result.session.free, true);
@@ -649,4 +657,45 @@ test("fixture only: approved iOS simulator and Mac VM route natively with bounde
       "released",
     );
   }
+});
+
+test("fixture only: refusal after dispatch holds startup cost, preflight is free", async (t) => {
+  for (const dispatched of [true, false]) {
+    const s = await setup(
+      t,
+      [
+        {
+          ...android,
+          async acquire(input) {
+            if (dispatched) input.dispatch!();
+            throw new NotCreated("PROVIDER_FAILED");
+          },
+        },
+      ],
+      terms,
+    );
+    const token = await s.login();
+    const result = await s.call(token, "device_start", {
+      ...start,
+      platform: "android",
+      minutes: 3,
+    });
+    assert.equal(result.state, "unavailable", JSON.stringify(result));
+    assert.equal(result.usage.remainingCents, dispatched ? 0 : 72);
+    assert.equal(result.usage.remainingStarts, 2);
+    assert.equal(s.store.active().length, 0);
+  }
+});
+test("shorter operator duration applies to Auto and mismatched devices stay unsupported", async (t) => {
+  const s = await setup(t, [web], { maxMinutes: 2 }, true);
+  const a = await s.login();
+  const native = await s.call(a, "device_start", {
+    key: "pin",
+    goal: "Test iPhone app",
+    device: "linux:chromium",
+  });
+  assert.equal(native.code, "INCLUDED_UNSUPPORTED");
+  const result = await s.call(a, "device_start", start);
+  assert.equal(result.usage.maxMinutes, 2);
+  assert.ok(result.session.until <= Date.now() + 120000);
 });

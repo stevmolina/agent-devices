@@ -99,6 +99,21 @@ export function withRouting(
 }
 
 const ledgers = new WeakMap<Provider, Budget>();
+// Narrow an existing adapter without losing the association with the
+// budget that its dispatch hook actually charges.
+export function restrictTargets(
+  provider: Provider,
+  targets: Target[],
+): Provider {
+  const view = {
+    ...provider,
+    targets,
+    refresh: targets.length ? provider.refresh : undefined,
+  };
+  const ledger = ledgers.get(provider);
+  if (ledger) ledgers.set(view, ledger);
+  return view;
+}
 export function billedTo(provider: Provider, budget: object | undefined) {
   return !!budget && ledgers.get(provider) === budget;
 }

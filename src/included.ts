@@ -2,6 +2,7 @@ import { randomBytes, createPublicKey } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { jwtVerify } from "jose";
 import { z } from "zod";
+import { restrictTargets } from "./spending.js";
 import type { Caller } from "./access.js";
 import { Registry, requireThat, type Target } from "./provider.js";
 import { rateKey, quotePrice } from "./routing.js";
@@ -155,11 +156,7 @@ export class Included {
                 quotePrice(p, t, this.limits.maxMinutes).reservationCents,
               ),
           );
-          return {
-            ...p,
-            targets,
-            refresh: targets.length ? p.refresh : undefined,
-          };
+          return restrictTargets(p, targets);
         }),
       {},
       !paid || base.bookingsDisabled,
@@ -245,22 +242,19 @@ export class Included {
       ) {
         // Unknown/partial costs retain the upper bound. Never refund a
         // conflict or an unconfirmed release.
-        const cost =
-          l.state === "unbooked"
-            ? 0
-            : l.state === "released"
-              ? l.actualCents
-              : undefined;
+        // A provider can report no device after a billable startup.
+        // Only a refusal before dispatch is known to have cost nothing.
+        const preflight = l.state === "unbooked" && old.state === "checking";
+        const cost = preflight
+          ? 0
+          : l.state === "released"
+            ? l.actualCents
+            : undefined;
         this.db
           .prepare(
             "UPDATE pb_usage SET active=0, cost=CASE WHEN ? OR finalUsage THEN coalesce(?,reserved) ELSE reserved END WHERE allocation=? AND person=?",
           )
-          .run(
-            Number(l.state === "unbooked"),
-            cost ?? null,
-            l.allocation,
-            person,
-          );
+          .run(Number(preflight), cost ?? null, l.allocation, person);
       }
     }
   }

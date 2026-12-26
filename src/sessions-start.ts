@@ -606,6 +606,7 @@ async function bookStage(
       return {
         state: "unavailable",
         task: id,
+        ...(includedOwner(ctx.owner) && { code: "INCLUDED_UNSUPPORTED" }),
         reason: `That device cannot do this. ${stage.why}`,
         attempts: [],
       };
@@ -666,6 +667,10 @@ async function bookStage(
     return {
       state: "unavailable",
       task: id,
+      ...(includedOwner(ctx.owner) && {
+        code:
+          pin && !all.length ? "INCLUDED_UNSUPPORTED" : "INCLUDED_UNAVAILABLE",
+      }),
       ...whyNot(ctx, stage, all, pin),
       attempts: [],
     };
@@ -752,6 +757,7 @@ async function bookStage(
   return {
     state: "unavailable",
     task: id,
+    ...(includedOwner(ctx.owner) && { code: "INCLUDED_UNAVAILABLE" }),
     reason: includedOwner(ctx.owner)
       ? "The included provider could not start this device. Try later or link your own compatible device."
       : `No device started. ${stage.why}`,
