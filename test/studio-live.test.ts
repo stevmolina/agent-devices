@@ -165,6 +165,29 @@ test("Studio device bridge validates booking intent, identity, lease, expiration
   assert.equal((await second(undefined, path)).status, 200);
   assert.equal((await other(undefined, path)).status, 404);
   assert.equal((await bob(undefined, path)).ok, false);
+  assert.equal(frame.task, task);
+  assert.equal(frame.expires - frame.created, 7 * 24 * 60 * 60 * 1000);
+
+  const again = await (await alice({ ...launch, key: randomUUID() })).json();
+  assert.ok(again.task && again.lease);
+  const nextPair = { task: again.task, lease: again.lease };
+  assert.ok((await alice({ ...nextPair, op: "screen" })).ok);
+  const stopped = await (await alice({ ...nextPair, op: "stop" })).json();
+  assert.equal(stopped.state, "released");
+  assert.equal(stopped.frame.task, nextPair.task);
+  assert.equal(stopped.frame.lease, nextPair.lease);
+
+  const history = await (await second()).json();
+  assert.deepEqual(
+    history.frames.map((f: { task: string }) => f.task),
+    [nextPair.task, task],
+  );
+  assert.equal(history.frames[1].id, frame.id);
+  assert.equal((await second(undefined, path)).status, 200);
+  assert.deepEqual((await (await other()).json()).frames, []);
+  const done = history.tasks.find((t: { task: string }) => t.task === task);
+  assert.equal(done.state, "released");
+  assert.ok(done.created > 0 && done.releasedAt >= done.created);
 });
 
 test("Dashboard launches only on confirmation and saves replay before release", async (t) => {
@@ -179,7 +202,12 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   });
   const state = new URL(start.headers().location).searchParams.get("state");
   await page.request.get("/studio-api/callback?code=alice&state=" + state);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.route("**/workspace.js*", (route) => route.abort(), { times: 1 });
   await page.goto("/dashboard#live");
+  await page.getByText("Retry loading workspace").click();
+  await page.locator("#startup").waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1280, height: 715 });
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   // With booking off the page still shows the devices, but no way to start.
@@ -206,6 +234,9 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   await click("Stop");
   // Leaving earlier would cut off the recording that is saved first.
   await page.locator("#toast", { hasText: "Device stopped" }).waitFor();
+  await page.locator("[data-stopped] [data-saved-screen]").click();
+  await page.locator("#sheet .saved canvas").waitFor();
+  await page.keyboard.press("Escape");
   await page.goto("/dashboard#history");
   await page.locator(".saved canvas").first().waitFor();
   await page.getByRole("button", { name: /^Play/ }).first().click();

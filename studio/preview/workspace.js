@@ -1388,6 +1388,7 @@ async function boot() {
   draw();
 }
 await boot();
+document.getElementById("startup")?.remove();
 setInterval(() => {
   if (
     local &&

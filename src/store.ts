@@ -90,6 +90,7 @@ export function closed(l: Pick<Lease, "state">) {
 }
 export type Task = {
   id: string;
+  created?: number;
   owner: string;
   goal: string;
   key: string;
