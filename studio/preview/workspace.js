@@ -1358,20 +1358,14 @@ async function boot() {
       };
       const check = async () => {
         if (document.hidden || busy) return;
-        try {
-          if (
-            (await checkSession()) &&
-            !busy &&
-            !document.querySelector(
-              "dialog[open], input:focus, select:focus",
-            ) &&
-            // A pasted key that is not sent yet must survive the reload.
-            !document.querySelector("#connectForm input")?.value
-          )
-            location.reload();
-        } catch {
-          location.replace("/");
-        }
+        if (
+          (await checkSession()) &&
+          !busy &&
+          !document.querySelector("dialog[open], input:focus, select:focus") &&
+          // A pasted key that is not sent yet must survive the reload.
+          !document.querySelector("#connectForm input")?.value
+        )
+          location.reload();
       };
       setInterval(check, 60000);
       document.addEventListener("visibilitychange", check);
@@ -1380,15 +1374,21 @@ async function boot() {
       section.hidden = false;
       section.innerHTML =
         '<div class="stack" id="auth"><h1>Workspace unavailable</h1><p>' +
-        esc(e.message) +
-        '</p><a href="/dashboard">Retry hosted sign-in</a><a href="/local">Open local profiles</a><a href="/dashboard?demo=1">Continue as demo</a><a href="/qa">Explore the demo report</a></div>';
+        esc(
+          e.status === 403
+            ? e.message
+            : e.name === "TimeoutError"
+              ? "Checking your workspace took too long."
+              : "Check your connection and try again.",
+        ) +
+        '</p><button type="button" class="link" id="retryWorkspace">Retry loading workspace</button><a href="/local">Open local profiles</a><a href="/dashboard?demo=1">Continue as demo</a><a href="/qa">Explore the demo report</a></div>';
+      $("retryWorkspace").onclick = () => location.reload();
       return;
     }
   }
   draw();
 }
 await boot();
-document.getElementById("startup")?.remove();
 setInterval(() => {
   if (
     local &&

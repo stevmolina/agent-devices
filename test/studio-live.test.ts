@@ -203,10 +203,16 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   const state = new URL(start.headers().location).searchParams.get("state");
   await page.request.get("/studio-api/callback?code=alice&state=" + state);
   await page.setViewportSize({ width: 360, height: 640 });
-  await page.route("**/workspace.js*", (route) => route.abort(), { times: 1 });
+  await page.route("**/workspace.js*", (route) => route.abort(), { times: 2 });
   await page.goto("/dashboard#live");
-  await page.getByText("Retry loading workspace").click();
+  const failed = page.getByText("Shiply couldn’t start.");
+  const retry = page.getByRole("link", { name: "Retry loading workspace" });
+  await failed.waitFor();
+  await retry.click();
+  await failed.waitFor();
+  await retry.click();
   await page.locator("#startup").waitFor({ state: "detached" });
+  assert.equal(page.url(), base + "/dashboard#live");
   await page.setViewportSize({ width: 1280, height: 715 });
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
@@ -338,6 +344,54 @@ test("Studio opens the confirmed iPhone screen automatically", async (t) => {
   await page.locator("#sheet .humboldtZoom").waitFor();
   assert.equal(stats.acquired, 2);
   assert.equal(stats.released, 2);
+});
+
+test("Stalled dashboard reads can be retried at the same task address", async (t) => {
+  const { base, stats, close } = await fixture();
+  t.after(close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    baseURL: base,
+    viewport: { width: 360, height: 640 },
+  });
+  const start = await page.request.get("/studio-api/login", {
+    maxRedirects: 0,
+  });
+  const state = new URL(start.headers().location).searchParams.get("state");
+  await page.request.get("/studio-api/callback?code=alice&state=" + state);
+
+  const task = randomUUID();
+  const path = `/studio-api/ui/dashboard?task=${task}#live`;
+  await page.route("**/studio-api/workspace", () => {}, { times: 1 });
+  await page.goto(path, { waitUntil: "commit" });
+  await page.getByText("Shiply is taking longer to load.").waitFor();
+  await page
+    .getByRole("heading", { name: "Workspace unavailable" })
+    .waitFor({ timeout: 15000 });
+
+  await page.route("**/studio-api/live", () => {}, { times: 1 });
+  await page.getByRole("button", { name: "Retry loading workspace" }).click();
+  const reconnect = page.getByRole("button", { name: "Try again" });
+  await reconnect.waitFor({ timeout: 16000 });
+  assert.equal(page.url(), base + path);
+  await page.waitForTimeout(1000);
+  assert(await reconnect.isVisible());
+  await reconnect.click();
+  await page.getByRole("heading", { name: "Nothing running" }).waitFor();
+  assert.equal(page.url(), base + path);
+  assert.equal(stats.acquired, 0);
+
+  // A 401 from an intermediary may lack the WorkOS login header.
+  await page.route(
+    "**/studio-api/workspace",
+    (route) => route.fulfill({ status: 401 }),
+    { times: 1 },
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await page.waitForURL(base + "/");
 });
 
 // A signed-in Studio caller for the fixture's sample users.
