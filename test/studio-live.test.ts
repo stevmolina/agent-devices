@@ -203,13 +203,15 @@ test("Dashboard launches only on confirmation and saves replay before release", 
   const state = new URL(start.headers().location).searchParams.get("state");
   await page.request.get("/studio-api/callback?code=alice&state=" + state);
   await page.setViewportSize({ width: 360, height: 640 });
-  await page.route("**/workspace.js*", (route) => route.abort(), { times: 2 });
+  const moduleUrl = "**/workspace.js*";
+  await page.route(moduleUrl, (route) => route.abort());
   await page.goto("/dashboard#live");
   const failed = page.getByText("Shiply couldn’t start.");
   const retry = page.getByRole("link", { name: "Retry loading workspace" });
   await failed.waitFor();
   await retry.click();
   await failed.waitFor();
+  await page.unroute(moduleUrl);
   await retry.click();
   await page.locator("#startup").waitFor({ state: "detached" });
   assert.equal(page.url(), base + "/dashboard#live");
