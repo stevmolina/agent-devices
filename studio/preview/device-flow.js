@@ -41,6 +41,9 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
   const screens = new Map();
   let closed = false,
     working = false,
+    reading = false,
+    latestRead = 0,
+    poll,
     previous;
 
   function set(next) {
@@ -69,10 +72,13 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
   }
   async function refresh() {
     if (closed || document.hidden) return;
+    clearTimeout(poll);
+    const read = ++latestRead;
+    reading = true;
     try {
       const data = await liveRequest();
       const text = JSON.stringify(data);
-      if (closed || previous === text) return;
+      if (closed || read !== latestRead || previous === text) return;
       previous = text;
       const own = (list) =>
         selectedTask ? list.filter((x) => x.task === selectedTask) : list;
@@ -111,9 +117,19 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
         })),
       });
     } catch (e) {
+      if (closed || read !== latestRead) return;
       for (const lease of [...screens.keys()]) disconnect(lease);
       previous = undefined;
-      if (!closed) set({ ...state, phase: "error", error: e.message });
+      set({ ...state, phase: "error", error: e.message });
+    } finally {
+      if (read === latestRead) {
+        reading = false;
+        // Wait after a read settles so a timeout leaves time to use Retry.
+        if (!closed)
+          poll = setTimeout(() => {
+            if (!working) refresh();
+          }, 12000);
+      }
     }
   }
 
@@ -269,11 +285,8 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
     return screen;
   }
 
-  const poll = setInterval(() => {
-    if (!working) refresh();
-  }, 12000);
   const wake = () => {
-    if (!working) refresh();
+    if (!working && !reading) refresh();
   };
   document.addEventListener("visibilitychange", wake);
   // After the caller has the returned object, so onChange can use it.
@@ -363,7 +376,7 @@ export function deviceFlow({ toast, selectedTask, onChange }) {
     },
     close() {
       closed = true;
-      clearInterval(poll);
+      clearTimeout(poll);
       document.removeEventListener("visibilitychange", wake);
       for (const lease of [...screens.keys()]) disconnect(lease);
     },

@@ -1,15 +1,22 @@
 let revision, binding;
 const endpoint = "/studio-api/";
+const readDeadline = 12000;
 export async function readWorkspace() {
-  const res = await fetch(endpoint + "workspace", { cache: "no-store" });
+  const res = await fetch(endpoint + "workspace", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(readDeadline),
+  });
   // An unconfigured coordinator also returns 401 from the MCP middleware.
   if (res.status === 401 && res.headers.get("X-Studio-Auth") === "workos")
     return null;
   if (!res.ok)
-    throw Error(
-      res.status === 403
-        ? "Your workspace access has changed."
-        : "Workspace unavailable. Try again later.",
+    throw Object.assign(
+      Error(
+        res.status === 403
+          ? "Your workspace access has changed."
+          : "Workspace unavailable. Try again later.",
+      ),
+      { status: res.status },
     );
   return res.json();
 }
@@ -21,9 +28,15 @@ export async function connect() {
   return data;
 }
 export async function checkSession() {
-  const data = await readWorkspace();
-  if (!data || data.binding !== binding) location.replace("/");
-  return data?.revision !== revision;
+  try {
+    const data = await readWorkspace();
+    if (data && data.binding === binding) return data.revision !== revision;
+    location.replace("/");
+  } catch (error) {
+    // A disconnected tab should keep its workspace until access is checked.
+    if ([401, 403].includes(error.status)) location.replace("/");
+  }
+  return false;
 }
 async function write(path, body, type, method) {
   const res = await fetch(endpoint + path, {
@@ -92,22 +105,29 @@ export async function endSession() {
 }
 
 export async function liveRequest(action) {
-  const response = await fetch(endpoint + "live", {
-    method: action ? "POST" : "GET",
-    cache: "no-store",
-    redirect: "error",
-    headers: { "X-Studio": binding, "Content-Type": "application/json" },
-    body: action ? JSON.stringify(action) : undefined,
-  });
-  if ([401, 403].includes(response.status))
-    throw Error("Access changed. Reload to check your account.");
-  if (!response.ok)
-    throw Error(
-      response.status === 413
-        ? "Recording exceeds private storage limits."
-        : "Device unavailable. Refresh to check the session before retrying.",
-    );
-  return action?.op === "screen" ? response.blob() : response.json();
+  try {
+    const response = await fetch(endpoint + "live", {
+      method: action ? "POST" : "GET",
+      cache: "no-store",
+      redirect: "error",
+      headers: { "X-Studio": binding, "Content-Type": "application/json" },
+      body: action ? JSON.stringify(action) : undefined,
+      signal: action ? undefined : AbortSignal.timeout(readDeadline),
+    });
+    if ([401, 403].includes(response.status))
+      throw Error("Access changed. Reload to check your account.");
+    if (!response.ok)
+      throw Error(
+        response.status === 413
+          ? "Recording exceeds private storage limits."
+          : "Device unavailable. Refresh to check the session before retrying.",
+      );
+    return action?.op === "screen" ? response.blob() : await response.json();
+  } catch (error) {
+    if (error.name === "TimeoutError")
+      throw Error("Checking your devices took too long. Try again.");
+    throw error;
+  }
 }
 
 export function saveCapture({ task, lease }, blob) {
