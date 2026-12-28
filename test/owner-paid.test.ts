@@ -12,7 +12,7 @@ import { catalogs } from "../src/catalog.js";
 import { serverConfig } from "../src/config.js";
 import { http } from "../src/http.js";
 import { Operations } from "../src/operations.js";
-import { Policy } from "../src/policy.js";
+import { noLimits, Policy } from "../src/policy.js";
 import type { Provider } from "../src/provider.js";
 import { digest, Store } from "../src/store.js";
 
@@ -82,6 +82,13 @@ test("paid devices are for the owner, inside the standing limits", async (t) => 
     DEVICES_ADMIN_EMAILS: "owner@example.org,admin@example.org",
   };
   assert.throws(() => serverConfig({ ...env, DEVICES_OWNER_PAID: "yes" }));
+  // Everyone else must stay closed out before the limit goes away.
+  assert.throws(() => serverConfig({ ...env, DEVICES_NO_LIMIT: "1" }));
+  assert.equal(
+    serverConfig({ ...env, DEVICES_OWNER_PAID: "1", DEVICES_NO_LIMIT: "1" })
+      .noLimit,
+    true,
+  );
   const { ownerPaid, adminEmails, publicAccess, allowBookings } = serverConfig({
     ...env,
     DEVICES_OWNER_PAID: "1",
@@ -146,4 +153,11 @@ test("paid devices are for the owner, inside the standing limits", async (t) => 
   policy.setLimits(digest("owner"), none);
   await call("owner", "device_list", {});
   assert.deepEqual(policy.limits(digest("owner")), none);
+
+  // No limit: books with no approval, and the choice survives a restart.
+  policy.setLimits(digest("owner"), noLimits);
+  const free = await call("owner", "device_start", start("n"));
+  assert.equal(free.state, "ready", JSON.stringify(free));
+  assert.deepEqual(policy.limits(digest("owner")), noLimits);
+  assert.equal(policy.covers(digest("owner"), 900_000), true);
 });

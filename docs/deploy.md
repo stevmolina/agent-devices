@@ -114,6 +114,12 @@ Set `DEVICES_OWNER_PAID=1` when one person pays. Then:
   owner book inside them with no approval for each device. A limit that the
   owner saved in Studio, even 0, always wins.
 
+Add `DEVICES_NO_LIMIT=1` to remove the shared daily and monthly limits. It needs
+`DEVICES_OWNER_PAID=1`, so only the owner can spend. The owner then starts with no
+limit of their own, and an empty field in Studio means the same. The ledger still
+records each booking, one booking still ends after 15 minutes, and the stop button
+still works. Use the billing limits of the providers as the last guard.
+
 With bookings on, set `SHIPLY_SESSION_SOCKET` and `SHIPLY_TUNNEL_BLOCK`
 explicitly. The host fallback for the free browsers works only while bookings
 are off.

@@ -158,7 +158,10 @@ export async function coordinate(
       jobs,
       minutes: jobs.length * config.minutes,
       cents,
-      remainingBefore: Math.min(daily.remainingCents, monthly.remainingCents),
+      remainingBefore: Math.min(
+        daily.remainingCents ?? Infinity,
+        monthly.remainingCents ?? Infinity,
+      ),
       native: "pending",
     };
     if (

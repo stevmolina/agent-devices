@@ -201,3 +201,17 @@ test("a failed alert write rolls back the entire reservation", (t) => {
   reopened.reserve("one", 800);
   assert.equal(reopened.pending().length, 2);
 });
+
+test("no limit: bookings pass a full ledger and stay recorded", (t) => {
+  const { file, budget } = setup(t);
+  budget.reserve("old", 1000);
+  const open = new Budget(file, () => Date.parse("2026-12-01T12:00:00Z"), null);
+  t.after(() => open.close());
+  open.reserve("large", 500_000);
+  const { daily, monthly } = open.status();
+  for (const window of [daily, monthly]) {
+    assert.equal(window.limitCents, null);
+    assert.equal(window.reservedCents, 501_000);
+    assert.deepEqual([window.blocked, window.denied], [false, false]);
+  }
+});

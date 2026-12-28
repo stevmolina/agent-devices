@@ -641,7 +641,7 @@ test("zero-cost, disabled bookings and a spent or broken budget never stop an ow
     await w.connect("alice", KEY);
     await w.connect("owner", KEY_B);
     if (mode === "spent")
-      w.budget.reserve("fill", w.budget.status().daily.remainingCents);
+      w.budget.reserve("fill", w.budget.status().daily.remainingCents!);
     if (mode === "broken")
       t.mock.method(w.budget, "status", () => {
         throw new Error("budget broken");

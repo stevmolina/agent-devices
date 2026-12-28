@@ -128,6 +128,17 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
   );
   const ownerPaid = ownerPaidSetting === "1";
   requireThat(!ownerPaid || owner, "DEVICES_OWNER_PAID requires a live owner");
+  const noLimitSetting = env.DEVICES_NO_LIMIT ?? "0";
+  requireThat(
+    noLimitSetting === "0" || noLimitSetting === "1",
+    "DEVICES_NO_LIMIT must be 0 or 1",
+  );
+  const noLimit = noLimitSetting === "1";
+  // Without the owner gate, everyone with access could spend with no limit.
+  requireThat(
+    !noLimit || ownerPaid,
+    "DEVICES_NO_LIMIT requires DEVICES_OWNER_PAID=1",
+  );
   const revision = env.DEVICES_REVISION;
   requireThat(
     revision === undefined || /^[0-9a-f]{40}$/i.test(revision),
@@ -148,6 +159,7 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     dataDir,
     allowBookings: !zeroCost(env) && allowBookings,
     ownerPaid,
+    noLimit,
     revision,
   };
 }

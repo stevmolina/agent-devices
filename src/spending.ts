@@ -123,7 +123,10 @@ export function metered(provider: Provider, budget: Budget): Provider {
     metered: true,
     budgetRemainingCents() {
       const { daily, monthly } = budget.status();
-      return Math.min(daily.remainingCents, monthly.remainingCents);
+      return Math.min(
+        daily.remainingCents ?? Infinity,
+        monthly.remainingCents ?? Infinity,
+      );
     },
     noteBudgetDenial(allocation, cents) {
       budget.reserve(allocation, cents, true);

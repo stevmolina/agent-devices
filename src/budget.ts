@@ -12,10 +12,21 @@ const usd = (cents: number) => "$" + (cents / 100).toFixed(2);
 
 function periodStatus(
   period: string,
-  limitCents: number,
+  limitCents: number | null,
   reservedCents: number,
   denied: boolean,
 ) {
+  // No limit: nothing to warn about or to block.
+  if (limitCents === null)
+    return {
+      period,
+      limitCents,
+      reservedCents,
+      remainingCents: null,
+      warnings: [],
+      blocked: false,
+      denied: false,
+    };
   return {
     period,
     limitCents,
@@ -37,12 +48,14 @@ export class Budget {
   constructor(
     file: string,
     private now: () => number = Date.now,
-    private dailyLimitCents = sharedLimits.dailyLimitCents,
+    // null: no daily and no monthly limit. The ledger still records.
+    private dailyLimitCents: number | null = sharedLimits.dailyLimitCents,
   ) {
     requireThat(
-      Number.isSafeInteger(dailyLimitCents) &&
-        dailyLimitCents >= 0 &&
-        dailyLimitCents <= sharedLimits.dailyLimitCents,
+      dailyLimitCents === null ||
+        (Number.isSafeInteger(dailyLimitCents) &&
+          dailyLimitCents >= 0 &&
+          dailyLimitCents <= sharedLimits.dailyLimitCents),
       "INVALID_DAILY_LIMIT",
     );
     requireThat(file && file !== ":memory:", "INVALID_BUDGET_FILE");
@@ -140,7 +153,7 @@ export class Budget {
       ),
       monthly: periodStatus(
         month,
-        sharedLimits.monthlyLimitCents,
+        this.dailyLimitCents === null ? null : sharedLimits.monthlyLimitCents,
         Number(row.monthly),
         Boolean(row.monthDenied),
       ),
@@ -159,7 +172,8 @@ export class Budget {
       );
       const { daily, monthly } = this.status();
       const allow =
-        cents <= daily.remainingCents && cents <= monthly.remainingCents;
+        (daily.remainingCents === null || cents <= daily.remainingCents) &&
+        (monthly.remainingCents === null || cents <= monthly.remainingCents);
       if (allow && denyOnly) return true;
       if (allow) {
         this.db
@@ -176,6 +190,7 @@ export class Budget {
         ["monthly", monthly],
       ] as const) {
         const { period, reservedCents, remainingCents, limitCents } = window;
+        if (limitCents === null || remainingCents === null) continue;
         const total = allow ? reservedCents + cents : reservedCents;
         const alert = (event: string, detail: string) =>
           enqueue.run(
