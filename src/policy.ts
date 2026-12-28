@@ -18,7 +18,16 @@ export type Binding = {
   target: Target;
   minutes: number;
 };
-export type Limits = { dailyLimitCents: number; monthlyLimitCents: number };
+// null: no limit. Stored as -1.
+export type Limits = {
+  dailyLimitCents: number | null;
+  monthlyLimitCents: number | null;
+};
+export const noLimits: Limits = {
+  dailyLimitCents: null,
+  monthlyLimitCents: null,
+};
+const read = (value: unknown) => (Number(value) < 0 ? null : Number(value));
 
 // Field order and capability order must not change what was approved.
 function canonical({ quoteId, provider, target, minutes }: Binding) {
@@ -98,8 +107,8 @@ export class Policy {
       .get(account);
     return (
       row && {
-        dailyLimitCents: Number(row.daily),
-        monthlyLimitCents: Number(row.monthly),
+        dailyLimitCents: read(row.daily),
+        monthlyLimitCents: read(row.monthly),
       }
     );
   }
@@ -109,14 +118,15 @@ export class Policy {
   // Only the person sets these, in Studio.
   setLimits(account: string, { dailyLimitCents, monthlyLimitCents }: Limits) {
     requireThat(
-      cents(dailyLimitCents) && cents(monthlyLimitCents),
+      (dailyLimitCents === null || cents(dailyLimitCents)) &&
+        (monthlyLimitCents === null || cents(monthlyLimitCents)),
       "INVALID_LIMIT",
     );
     this.db
       .prepare(
         "INSERT INTO limits VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET daily=excluded.daily, monthly=excluded.monthly",
       )
-      .run(account, dailyLimitCents, monthlyLimitCents);
+      .run(account, dailyLimitCents ?? -1, monthlyLimitCents ?? -1);
   }
 
   // The operator's standing approval, for the owner only. A limit the person
@@ -144,18 +154,18 @@ export class Policy {
   private fits(account: string, limit: Limits, amount: number) {
     const spent = this.spent(account);
     return (
-      spent.spentTodayCents + amount <= limit.dailyLimitCents &&
-      spent.spentMonthCents + amount <= limit.monthlyLimitCents
+      spent.spentTodayCents + amount <= (limit.dailyLimitCents ?? Infinity) &&
+      spent.spentMonthCents + amount <= (limit.monthlyLimitCents ?? Infinity)
     );
   }
   // Would a booking of this size pass on the person's own limit, without an
-  // approval? Both limits must be set above zero.
+  // approval? Neither limit may be zero.
   covers(account: string, amount: number) {
     const limit = this.row(account);
     return (
       !!limit &&
-      limit.dailyLimitCents > 0 &&
-      limit.monthlyLimitCents > 0 &&
+      limit.dailyLimitCents !== 0 &&
+      limit.monthlyLimitCents !== 0 &&
       this.fits(account, limit, amount)
     );
   }
@@ -226,9 +236,12 @@ export class Policy {
           .run(this.now(), digest(input.approval));
       } else {
         const limit = this.row(account);
-        if (input.strict && !limit?.dailyLimitCents)
-          throw new Fault("SPENDING_APPROVAL_REQUIRED");
-        if (input.strict && !limit?.monthlyLimitCents)
+        if (
+          input.strict &&
+          (!limit ||
+            limit.dailyLimitCents === 0 ||
+            limit.monthlyLimitCents === 0)
+        )
           throw new Fault("SPENDING_APPROVAL_REQUIRED");
         if (limit)
           requireThat(

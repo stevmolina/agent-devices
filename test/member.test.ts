@@ -375,7 +375,7 @@ test("verified public sign-in runs own tasks over MCP with isolation, cleanup an
   assert.equal(recovered.structuredContent.priorLease.state, "released");
   await deny(token, "device_acquire", book, "BOOKINGS_DISABLED");
   config.budget = budget;
-  budget.reserve("fill", budget.status().daily.remainingCents - 25);
+  budget.reserve("fill", budget.status().daily.remainingCents! - 25);
   const release = providers[0].release;
   providers[0].release = async () => false;
   const finalRun = { ...run, key: "last", maxCents: undefined };

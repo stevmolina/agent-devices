@@ -27,7 +27,7 @@ const cookie = (req: express.Request, key: string) =>
     .find((pair) => pair.startsWith(key + "="))
     ?.slice(key.length + 1) ?? "";
 const MB = 1024 * 1024;
-const amount = z.int().min(0).max(maxLimitCents);
+const amount = z.int().min(0).max(maxLimitCents).nullable();
 const policyChange = z.union([
   z.strictObject({ dailyLimitCents: amount, monthlyLimitCents: amount }),
   z.strictObject({ stopped: z.boolean() }),

@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import { isolated } from "./qa/isolated.js";
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
-import { Policy } from "./policy.js";
+import { noLimits, Policy } from "./policy.js";
 import { privateFleet } from "./private.js";
 import { Events } from "./events.js";
 import { HostFleet } from "./hosts.js";
@@ -45,6 +45,7 @@ async function main() {
     dataDir,
     allowBookings,
     ownerPaid,
+    noLimit,
     revision,
   } = serverConfig(env);
   const resource = origin + "/mcp";
@@ -120,7 +121,7 @@ async function main() {
       adminEmails.size > 0 ||
       executorEmails.size > 0 ||
       existsSync(file))
-      ? new Budget(file)
+      ? new Budget(file, Date.now, noLimit ? null : undefined)
       : undefined;
   const webhook = env.DEVICES_SPENDING_WEBHOOK;
   if (budget && webhook) {
@@ -263,7 +264,10 @@ async function main() {
     studio,
     seen(caller) {
       if (ownerPaid && caller.account === owner)
-        policy.defaultLimits(digest(caller.subject), sharedLimits);
+        policy.defaultLimits(
+          digest(caller.subject),
+          noLimit ? noLimits : sharedLimits,
+        );
       studio?.seen(caller.subject, caller.account, caller.org);
       linux?.permit(
         caller.subject,

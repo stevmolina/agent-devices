@@ -51,6 +51,10 @@ function badgeFor(status) {
   return ["Connected since " + since, true];
 }
 
+// An empty field is no limit.
+const shown = (cents) => (cents === null ? "" : (cents / 100).toFixed(2));
+const typed = (field) =>
+  field.value === "" ? null : Math.round(Number(field.value) * 100);
 const usd = (cents) => "$" + (cents / 100).toFixed(2);
 
 // Paid devices only. Free devices never count here.
@@ -63,17 +67,17 @@ function spending(body, toast) {
   const failed = "Could not reach Shiply. Try again.";
   function render(p) {
     root.innerHTML = `<div class="row"><h2>Spending</h2>${p.stopped ? '<span class="badge">New bookings stopped</span>' : ""}</div>
-    <p>Paid devices need your approval. With a limit above $0, bookings inside it need no approval. Free devices cost nothing.</p>
+    <p>Paid devices need your approval. With a limit above $0, bookings inside it need no approval. An empty field means no limit. Free devices cost nothing.</p>
     <p>Spent today ${usd(p.spentTodayCents)}. Spent this month ${usd(p.spentMonthCents)}.</p>
     <form class="stack" id="limitForm">
-      <label>Daily limit (USD)<input type="number" id="dailyLimit" min="0" max="10000" step="0.01" required></label>
-      <label>Monthly limit (USD)<input type="number" id="monthlyLimit" min="0" max="10000" step="0.01" required></label>
+      <label>Daily limit (USD)<input type="number" id="dailyLimit" min="0" max="10000" step="0.01" placeholder="No limit"></label>
+      <label>Monthly limit (USD)<input type="number" id="monthlyLimit" min="0" max="10000" step="0.01" placeholder="No limit"></label>
       <div><button class="primary">Save limits</button></div>
     </form>
     ${p.admin ? `<div><button type="button" class="outline danger" id="stopButton">${p.stopped ? "Allow new bookings" : "Stop all new bookings"}</button></div>` : ""}`;
     const find = (id) => root.querySelector("#" + id);
-    find("dailyLimit").value = (p.dailyLimitCents / 100).toFixed(2);
-    find("monthlyLimit").value = (p.monthlyLimitCents / 100).toFixed(2);
+    find("dailyLimit").value = shown(p.dailyLimitCents);
+    find("monthlyLimit").value = shown(p.monthlyLimitCents);
     const send = async (change, done) => {
       try {
         const next = await policyRequest(change);
@@ -88,10 +92,8 @@ function spending(body, toast) {
       e.preventDefault();
       send(
         {
-          dailyLimitCents: Math.round(Number(find("dailyLimit").value) * 100),
-          monthlyLimitCents: Math.round(
-            Number(find("monthlyLimit").value) * 100,
-          ),
+          dailyLimitCents: typed(find("dailyLimit")),
+          monthlyLimitCents: typed(find("monthlyLimit")),
         },
         "Limits saved",
       );
