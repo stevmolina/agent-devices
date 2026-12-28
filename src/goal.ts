@@ -49,6 +49,10 @@ const natives: [Platform, string][] = [
   ],
 ];
 const generic = word("native app|app nativa|aplicacion nativa|nativ[oa]s?");
+const phoneApp = word(
+  "(?:phone|mobile) app|(?:app|aplicacion) (?:movil|(?:de |del )(?:celular|telefono|movil))",
+);
+const installs = word("install|instalar?|instale");
 // Words that ask for a web check even when a native one is asked for too.
 const web =
   /(?:https?:\/\/|\bwww\.|\b(?:web|website|webpage|web app|site|page|landing|url|browser|responsive|sitio|pagina|navegador)\b)/;
@@ -99,7 +103,14 @@ export function readGoal(goal: string, platform?: Platform): Reading {
     )
     .map(([name]) => name);
   // Any phone answers a generic native goal, so take the cheaper one.
-  if (!found.length && mentions(plain, generic)) found.push("android");
+  // A page about a phone app is still a page, unless the goal installs the app.
+  if (
+    !found.length &&
+    (mentions(plain, generic) ||
+      (mentions(plain, phoneApp) &&
+        (!web.test(text) || mentions(plain, installs))))
+  )
+    found.push("android");
   if (!found.length) {
     const why = "The goal needs a web page only.";
     return {
