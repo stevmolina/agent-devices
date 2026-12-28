@@ -835,6 +835,42 @@ test("Android types literal text only into focus, and rejects failures without l
   for (const home of s.homes) assert(!existsSync(home));
 });
 
+test("Android installs, launches and opens links, and waits for the package", async () => {
+  const lease = await stub().book("emulator");
+  const appId = "run.example.app";
+  const url = "https://example.com/app.apk";
+  const ack = { ok: true, instanceId: "android_one" };
+  let checks = 0;
+  let sent = response(ack);
+  const s = stub(async (args) => {
+    assert.equal(flag(args, "--id"), "android_one");
+    if (args[1] !== "adb-shell") return sent;
+    assert.deepEqual(args.slice(-4), ["--", "sh", "-c", "pm path " + appId]);
+    const ready = ++checks > 1;
+    return response({
+      stdout: ready ? "package:/data/app/base.apk\n" : "",
+      stderr: "",
+      exitCode: ready ? 0 : 1,
+    });
+  });
+  const p = await installedLimrun(secret, androidRunner(s.run));
+  await p.act(lease, { type: "install-url", url, appId });
+  assert.equal(checks, 2);
+  assert.deepEqual(s.calls[0].slice(-2), ["android_one", url]);
+  await p.act(lease, { type: "launch", appId });
+  assert.deepEqual(s.calls.at(-1)!.slice(-4), [
+    appId,
+    "--detach",
+    "--mode",
+    "RelaunchIfRunning",
+  ]);
+  await p.act(lease, { type: "open-url", url });
+  assert.deepEqual(s.calls.at(-1)!.slice(-2), ["android_one", url]);
+  sent = response({ ...ack, instanceId: "other" });
+  await assert.rejects(p.act(lease, { type: "install-url", url, appId }));
+  assert.equal(checks, 2);
+});
+
 test("Android stops only its own recording after restart and returns bounded MP4 bytes", async () => {
   const lease = await stub().book("emulator");
   const recordingId = "agentdevices-" + lease.split(":")[2];
