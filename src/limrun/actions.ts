@@ -2,6 +2,7 @@ import { studioId } from "../studio.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import type { Platform } from "../limrun.js";
 import type { Action, Result } from "../provider.js";
 import { object, type Call } from "./cli.js";
@@ -97,6 +98,12 @@ async function recording(file: string): Promise<Result> {
   return { data };
 }
 
+function confirmed(value: unknown, id: string) {
+  const ack = object(value);
+  if (ack.ok === false || (ack.instanceId && ack.instanceId !== id))
+    throw new Error("Unconfirmed Android action");
+}
+
 async function android(
   call: Call,
   file: string,
@@ -115,6 +122,39 @@ async function android(
     )
       throw new Error("Unconfirmed Android input");
     return {};
+  }
+  switch (action.type) {
+    case "install-url": {
+      confirmed(await call("install", action.url), id);
+      // The acknowledgement can come before the package manager is done.
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const { text } = await execute(
+          "android",
+          call,
+          `pm path ${action.appId}`,
+        );
+        if (text?.includes("package:")) return {};
+        if (Date.now() >= deadline)
+          throw new Error("Android app was not installed");
+        await wait(1000);
+      }
+    }
+    case "launch":
+      confirmed(
+        await call(
+          "launch-app",
+          action.appId,
+          "--detach",
+          "--mode",
+          "RelaunchIfRunning",
+        ),
+        id,
+      );
+      return {};
+    case "open-url":
+      confirmed(await call("open-url", action.url), id);
+      return {};
   }
   if (action.type !== "record") throw new Error("Unsupported Limrun action");
 
