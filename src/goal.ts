@@ -29,7 +29,9 @@ const names: Record<Platform, string> = {
 const sizes =
   /\b(?:(?:iphone|ipad|android|phone|mobile|tablet)[\s-]*(?:sized?|width|viewport|resolution)|(?:tamano|ancho) (?:de |del )?(?:un )?(?:iphone|ipad|android|celular|telefono|movil|tablet))\b/g;
 const word = (pattern: string) => `(?:${pattern})`;
+// Cheapest first: an Android minute costs less than an Apple one.
 const natives: [Platform, string][] = [
+  ["android", word("android|apk|kotlin|emulator|emulador|play store")],
   [
     "ios",
     word("iphones?|ios|swift|swiftui|xcode|testflight|ipa|simulator|simulador"),
@@ -41,7 +43,6 @@ const natives: [Platform, string][] = [
       "apple watch|watchos|watch app|(?:on|en) (?:the |my |el |mi )?(?:watch|reloj)",
     ),
   ],
-  ["android", word("android|apk|kotlin|emulator|emulador|play store")],
   [
     "macos",
     word("macos|mac os|mac ?app|mac desktop|app (?:de |para )?(?:la )?mac"),
@@ -83,10 +84,22 @@ export function readGoal(goal: string, platform?: Platform): Reading {
       "android",
     )
     .replace(/\b(ipad|apple watch|watch) (?:simulator|simulador)\b/g, "$1 app");
+  // An "emulator" of a named Apple device is that device, not Android.
+  const apple = natives.some(
+    ([name, pattern]) => name !== "android" && mentions(plain, pattern),
+  );
   const found = natives
-    .filter(([, pattern]) => mentions(plain, pattern))
+    .filter(([name, pattern]) =>
+      mentions(
+        plain,
+        name === "android" && apple
+          ? word("android|apk|kotlin|play store")
+          : pattern,
+      ),
+    )
     .map(([name]) => name);
-  if (!found.length && mentions(plain, generic)) found.push("ios");
+  // Any phone answers a generic native goal, so take the cheaper one.
+  if (!found.length && mentions(plain, generic)) found.push("android");
   if (!found.length) {
     const why = "The goal needs a web page only.";
     return {

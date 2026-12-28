@@ -72,7 +72,7 @@ After a rollback, an older server answers a repeated booking key with the first
 lease. If that booking moved provider, read the final lease from `task_status`.
 
 The server reserves USD cents before the provider create call. All members, admins and
-providers share **$10 per UTC day and $50 per UTC calendar month**. Limits
+providers share **$10 per UTC day and $20 per UTC calendar month**. Limits
 apply to bookings started in each period. Each attempt counts at full estimated
 cost even if the provider times out or the device is released early. Retrying
 the same operation key cannot book a second device. A refused request needs a
@@ -101,6 +101,22 @@ private alerts at 50% and 80% and the first denial per day or month. Delivery
 retries every 30 seconds until T3 accepts the notice. T3 reads the latest
 aggregate alert on OVH. The private T3 client needs SSH access to OVH.
 No account details, user emails, task data or provider keys go in the notice.
+
+### Paid devices for the owner only
+
+Set `DEVICES_OWNER_PAID=1` when one person pays. Then:
+
+- Only `DEVICES_OWNER` can plan or book a shared paid device. Everyone else gets
+  `PAID_DEVICES_RESTRICTED`, admins and included Pokebots accounts too.
+  Personal accounts stay open to them. The free Linux browsers stay open to the
+  people who could already use them: the owner, the admins and included accounts.
+- The owner starts with the shared limits as their own limits, so agents of the
+  owner book inside them with no approval for each device. A limit that the
+  owner saved in Studio, even 0, always wins.
+
+With bookings on, set `SHIPLY_SESSION_SOCKET` and `SHIPLY_TUNNEL_BLOCK`
+explicitly. The host fallback for the free browsers works only while bookings
+are off.
 
 ## Spending rules for each person
 

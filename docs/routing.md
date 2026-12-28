@@ -97,6 +97,11 @@ Timeouts, lost replies, failures after create, budget refusals and changed route
 
 ## Free devices and `device_start`
 
+A goal that names no device runs in a free Linux browser, when the server has
+one and the caller may use it. "Native app" with no
+platform means Android, the cheaper phone. A goal that names Android and iOS
+runs Android first. Apple devices run only for a goal that names them.
+
 A provider marked free costs nothing to anyone, such as the self-hosted Linux runner. It is priced 0, ranks before every paid offer, is never metered and needs no `maxCents`. A free device that fails never moves to a paid one. One account holds at most 3 free leases, and they do not count against the one shared lease of a member. A provider can also admit only some people. Others never see, plan or use it.
 
 `device_list`, `device_route`, `device_start` and `device_next` use the ranking above, across kinds of device. `device_start` reuses a ready free lease of the same task first. It tries at most 3 devices, only when nothing was created, and never a dearer one than was chosen or approved. An unclear create is never retried. The goal is read without a model call, in English and Spanish. A browser is never an iPhone or Android device.

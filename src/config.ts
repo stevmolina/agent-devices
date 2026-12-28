@@ -121,6 +121,13 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
         adminEmails.size === 0 &&
         executorEmails.size === 0
       : bookingSetting === "1";
+  const ownerPaidSetting = env.DEVICES_OWNER_PAID ?? "0";
+  requireThat(
+    ownerPaidSetting === "0" || ownerPaidSetting === "1",
+    "DEVICES_OWNER_PAID must be 0 or 1",
+  );
+  const ownerPaid = ownerPaidSetting === "1";
+  requireThat(!ownerPaid || owner, "DEVICES_OWNER_PAID requires a live owner");
   const revision = env.DEVICES_REVISION;
   requireThat(
     revision === undefined || /^[0-9a-f]{40}$/i.test(revision),
@@ -140,6 +147,7 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
     publicAccess,
     dataDir,
     allowBookings: !zeroCost(env) && allowBookings,
+    ownerPaid,
     revision,
   };
 }

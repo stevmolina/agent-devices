@@ -11,7 +11,7 @@ import { googlePipes } from "./google.js";
 import { catalogs } from "./catalog.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { Budget } from "./budget.js";
+import { Budget, sharedLimits } from "./budget.js";
 import { Connections } from "./connections.js";
 import { Links } from "./links.js";
 import { alertSender } from "./spending.js";
@@ -44,6 +44,7 @@ async function main() {
     publicAccess,
     dataDir,
     allowBookings,
+    ownerPaid,
     revision,
   } = serverConfig(env);
   const resource = origin + "/mcp";
@@ -162,6 +163,7 @@ async function main() {
     !!budget &&
       !!webhook &&
       allowBookings &&
+      !ownerPaid &&
       env.DEVICES_ALLOW_BOOKINGS === "1",
   );
   const events = new Events();
@@ -260,6 +262,8 @@ async function main() {
     links,
     studio,
     seen(caller) {
+      if (ownerPaid && caller.account === owner)
+        policy.defaultLimits(digest(caller.subject), sharedLimits);
       studio?.seen(caller.subject, caller.account, caller.org);
       linux?.permit(
         caller.subject,
@@ -289,6 +293,7 @@ async function main() {
     adminEmails,
     publicAccess,
     allowBookings: allowBookings && (!budget || !!webhook),
+    ownerPaid,
     revision,
   });
   const sweep = () =>
