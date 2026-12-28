@@ -8,6 +8,7 @@ test("web goals never ask for a native device", () => {
   for (const goal of [
     "test the site on an iPhone-sized screen",
     "check the checkout at phone size",
+    "check the landing page of our mobile app",
     "probá la web en el celular",
     "probá la página en tamaño celular",
     "open https://example.com/pricing",
@@ -32,6 +33,9 @@ test("native words make a native requirement", () => {
     ["check the app nativa", ["android"]],
     ["check the layout on the iPad simulator", ["ipados"]],
     ["install the APK", ["android"]],
+    ["install and launch the phone app", ["android"]],
+    ["probá la app del celular", ["android"]],
+    ["check the mobile app on iOS", ["ios"]],
     ["abrí el emulador", ["android"]],
     ["open it in the Android emulator", ["android"]],
     ["test the iOS app in an emulator", ["ios"]],
