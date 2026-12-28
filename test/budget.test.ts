@@ -104,14 +104,25 @@ test("denials commit one alert per period, keep spare cents usable and survive r
   assert.equal(replay.status().monthly.reservedCents, 1000);
   replay.reserve("next", 1000);
   deny(replay);
-  assert.equal(replay.pending().length, 3);
+  // The second full day also reaches the monthly limit.
+  assert.deepEqual(
+    replay.pending().map(({ id }) => id),
+    [
+      "2026-12:50",
+      "2026-12-02:50",
+      "2026-12-02:80",
+      "2026-12:80",
+      "2026-12-02:blocked",
+      "2026-12:blocked",
+    ],
+  );
 });
 
 test("monthly warnings and cap span UTC days and reset at the year boundary", (t) => {
   const { budget, advance } = setup(t);
   const day = 86_400_000;
-  advance(25 * day);
-  for (let i = 0; i < 5; i++) {
+  advance(28 * day);
+  for (let i = 0; i < 2; i++) {
     budget.reserve("day-" + i, 1000);
     advance(day);
   }
@@ -133,7 +144,7 @@ test("monthly warnings and cap span UTC days and reset at the year boundary", (t
   );
   advance(1);
   assert.equal(budget.status().monthly.period, "2027-01");
-  assert.equal(budget.status().monthly.remainingCents, 5000);
+  assert.equal(budget.status().monthly.remainingCents, 2000);
   assert.deepEqual(budget.status().monthly.warnings, []);
   assert.throws(() => budget.reserve("day-0", 1000), /DUPLICATE_ALLOCATION/);
   budget.reserve("new-year", 1);

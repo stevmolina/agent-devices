@@ -409,6 +409,7 @@ export const personalReasons = {
   "shared bookings are disabled": "BOOKINGS_DISABLED",
   "member action restricted": "MEMBER_ACTION_RESTRICTED",
   "shared budget unavailable": "BUDGET_UNAVAILABLE",
+  "paid devices are for the owner": "PAID_DEVICES_RESTRICTED",
 } as const;
 const notTheTarget = new Set([
   "wrong OS or kind",

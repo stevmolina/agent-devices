@@ -87,6 +87,9 @@ export function http(
     restrictedOps?: Operations;
     checkFreeTask?: (subject: string, key: string) => void;
     allowBookings?: boolean;
+    // Only the owner may use shared paid devices. Free devices and personal
+    // accounts stay open to everyone else.
+    ownerPaid?: boolean;
     budget?: Pick<Budget, "status">;
     studio?: ReturnType<typeof import("./studio-api.js").studioApi>;
     fleet?: ReturnType<typeof import("./private.js").privateFleet>;
@@ -206,6 +209,12 @@ export function http(
     config.executorEmails?.size
       ? config.allowBookings !== true || !config.budget
       : config.allowBookings === false);
+  const closedTo = (caller: Caller) =>
+    config.ownerPaid &&
+    caller.account !== config.allowedOwner &&
+    !includedOwner(caller.subject)
+      ? "paid devices are for the owner"
+      : undefined;
   const spending = (caller: Caller) => {
     if (caller && includedOwner(caller.subject)) {
       try {
@@ -236,7 +245,7 @@ export function http(
     let personalOnly: string | undefined =
       caller.role === "team" && caller.personal
         ? "member action restricted"
-        : undefined;
+        : closedTo(caller);
     let paid = !bookingsDisabled("device_acquire");
     if (config.budget || caller.role === "member")
       try {
@@ -317,7 +326,7 @@ export function http(
         ? "member action restricted"
         : (caller.personal || free) && bookingsDisabled("device_acquire")
           ? "shared bookings are disabled"
-          : undefined;
+          : closedTo(caller);
     if (!privileged(caller) && name === "task_create" && config.checkFreeTask) {
       const input = schemas.task_create.safeParse(args);
       if (input.success) config.checkFreeTask(caller.subject, input.data.key);

@@ -3,6 +3,10 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { requireThat } from "./provider.js";
 
+// Shared by every person and provider, in USD cents. Also the standing approval
+// of the owner with DEVICES_OWNER_PAID=1.
+export const sharedLimits = { dailyLimitCents: 1000, monthlyLimitCents: 2000 };
+
 const thresholds = [50, 80];
 const usd = (cents: number) => "$" + (cents / 100).toFixed(2);
 
@@ -33,12 +37,12 @@ export class Budget {
   constructor(
     file: string,
     private now: () => number = Date.now,
-    private dailyLimitCents = 1000,
+    private dailyLimitCents = sharedLimits.dailyLimitCents,
   ) {
     requireThat(
       Number.isSafeInteger(dailyLimitCents) &&
         dailyLimitCents >= 0 &&
-        dailyLimitCents <= 1000,
+        dailyLimitCents <= sharedLimits.dailyLimitCents,
       "INVALID_DAILY_LIMIT",
     );
     requireThat(file && file !== ":memory:", "INVALID_BUDGET_FILE");
@@ -136,7 +140,7 @@ export class Budget {
       ),
       monthly: periodStatus(
         month,
-        5000,
+        sharedLimits.monthlyLimitCents,
         Number(row.monthly),
         Boolean(row.monthDenied),
       ),

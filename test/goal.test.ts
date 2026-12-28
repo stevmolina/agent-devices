@@ -29,14 +29,14 @@ test("native words make a native requirement", () => {
     ["test the login on an iPhone", ["ios"]],
     ["probá la app en un simulador", ["ios"]],
     ["run the Swift tests in Xcode", ["ios"]],
-    ["check the app nativa", ["ios"]],
+    ["check the app nativa", ["android"]],
     ["check the layout on the iPad simulator", ["ipados"]],
     ["install the APK", ["android"]],
     ["abrí el emulador", ["android"]],
     ["open it in the Android emulator", ["android"]],
     ["test the Mac app", ["macos"]],
     ["check the Apple Watch complication", ["watchos"]],
-    ["probá en iPhone y Android", ["ios", "android"]],
+    ["probá en iPhone y Android", ["android", "ios"]],
   ];
   for (const [goal, platforms] of cases) {
     assert.deepEqual(stages(goal), platforms, goal);

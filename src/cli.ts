@@ -2,6 +2,7 @@
 import { schemas, type Command } from "./schema.js";
 import { Fault, requireThat } from "./provider.js";
 import { handoff } from "./handoff.js";
+import { linkedUrl, linkLogin, linkToken } from "./link-login.js";
 
 async function preview(ms: number) {
   console.error(
@@ -27,13 +28,19 @@ async function main() {
   const [name, body, ...extra] = process.argv.slice(2);
   if (!name || name === "--help") {
     console.log(
-      "devices google connect|check\ndevices view <bindings-JSON>\ndevices studio WORD RUN_KEY [--allow-charges [--try]]\ndevices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
+      "devices login\ndevices google connect|check\ndevices view <bindings-JSON>\ndevices studio WORD RUN_KEY [--allow-charges [--try]]\ndevices handoff WORD RUN_KEY [--allow-charges]\ndevices <operation> <JSON>\n" +
         Object.keys(schemas).join("\n") +
         "\n\nOptional model for device_plan, device_acquire, and task_resume.destination:\n" +
         "iOS simulator: iphone (default), ipad, watch\n" +
         "Android emulator: phone (default), tablet, foldable",
     );
     return;
+  }
+  if (name === "login") {
+    requireThat(!body, "Invalid arguments. See --help.");
+    return linkLogin(
+      new URL(process.env.DEVICES_URL ?? "https://devices.mcpbox.dev").origin,
+    );
   }
   const recipe = name === "handoff" || name === "studio";
   requireThat(
@@ -51,7 +58,9 @@ async function main() {
           !extra.length),
     "Invalid arguments. See --help.",
   );
-  const base = new URL(process.env.DEVICES_URL ?? "http://127.0.0.1:8787");
+  const base = new URL(
+    process.env.DEVICES_URL ?? linkedUrl() ?? "http://127.0.0.1:8787",
+  );
   requireThat(
     base.protocol === "https:" ||
       (base.protocol === "http:" && base.hostname === "127.0.0.1"),
@@ -59,6 +68,7 @@ async function main() {
   );
   const token =
     process.env.DEVICES_TOKEN ??
+    (await linkToken(base.origin)) ??
     (await (await import("./login.js")).login(new URL("/mcp", base)));
   requireThat(token, "Missing DEVICES_TOKEN");
   if (name === "google") {

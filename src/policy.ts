@@ -119,6 +119,12 @@ export class Policy {
       .run(account, dailyLimitCents, monthlyLimitCents);
   }
 
+  // The operator's standing approval, for the owner only. A limit the person
+  // saved in Studio, even zero, always wins.
+  defaultLimits(account: string, limits: Limits) {
+    if (!this.row(account)) this.setLimits(account, limits);
+  }
+
   private period() {
     const today = new Date(this.now()).toISOString().slice(0, 10);
     return { day: today, month: today.slice(0, 7) };

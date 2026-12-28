@@ -13,6 +13,14 @@ The two demos run offline after installation. The test harness authorizes a synt
 
 For one device, [run a guided task](guided.md) with `task_run` in MCP or the CLI. It plans, books, executes up to eight steps and checks release. A repeat cannot rerun the actions.
 
+## Sign in an agent machine
+
+`DEVICES_URL=https://devices.mcpbox.dev pnpm devices login` prints a Studio
+link. Approve it once from any device. The tokens go in
+`~/.config/shiply/link.json` (mode 0600), and later `pnpm devices` commands on
+that machine use them. The link cannot approve spending: it books paid devices
+only inside the limits of the person. Remove it in Studio, Connections.
+
 ## Sign in and try the service
 
 ```sh
