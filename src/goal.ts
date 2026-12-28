@@ -84,8 +84,19 @@ export function readGoal(goal: string, platform?: Platform): Reading {
       "android",
     )
     .replace(/\b(ipad|apple watch|watch) (?:simulator|simulador)\b/g, "$1 app");
+  // An "emulator" of a named Apple device is that device, not Android.
+  const apple = natives.some(
+    ([name, pattern]) => name !== "android" && mentions(plain, pattern),
+  );
   const found = natives
-    .filter(([, pattern]) => mentions(plain, pattern))
+    .filter(([name, pattern]) =>
+      mentions(
+        plain,
+        name === "android" && apple
+          ? word("android|apk|kotlin|play store")
+          : pattern,
+      ),
+    )
     .map(([name]) => name);
   // Any phone answers a generic native goal, so take the cheaper one.
   if (!found.length && mentions(plain, generic)) found.push("android");

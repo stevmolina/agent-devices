@@ -34,6 +34,8 @@ test("native words make a native requirement", () => {
     ["install the APK", ["android"]],
     ["abrí el emulador", ["android"]],
     ["open it in the Android emulator", ["android"]],
+    ["test the iOS app in an emulator", ["ios"]],
+    ["test the iOS app in an Android emulator", ["android", "ios"]],
     ["test the Mac app", ["macos"]],
     ["check the Apple Watch complication", ["watchos"]],
     ["probá en iPhone y Android", ["android", "ios"]],

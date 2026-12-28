@@ -163,6 +163,7 @@ async function main() {
     !!budget &&
       !!webhook &&
       allowBookings &&
+      !ownerPaid &&
       env.DEVICES_ALLOW_BOOKINGS === "1",
   );
   const events = new Events();

@@ -107,8 +107,9 @@ No account details, user emails, task data or provider keys go in the notice.
 Set `DEVICES_OWNER_PAID=1` when one person pays. Then:
 
 - Only `DEVICES_OWNER` can plan or book a shared paid device. Everyone else gets
-  `PAID_DEVICES_RESTRICTED`, admins included. Free browsers and personal
-  accounts stay open to them.
+  `PAID_DEVICES_RESTRICTED`, admins and included Pokebots accounts too.
+  Personal accounts stay open to them. The free Linux browsers stay open to the
+  people who could already use them: the owner, the admins and included accounts.
 - The owner starts with the shared limits as their own limits, so agents of the
   owner book inside them with no approval for each device. A limit that the
   owner saved in Studio, even 0, always wins.

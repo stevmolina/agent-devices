@@ -97,7 +97,8 @@ Timeouts, lost replies, failures after create, budget refusals and changed route
 
 ## Free devices and `device_start`
 
-A goal that names no device runs in a free Linux browser. "Native app" with no
+A goal that names no device runs in a free Linux browser, when the server has
+one and the caller may use it. "Native app" with no
 platform means Android, the cheaper phone. A goal that names Android and iOS
 runs Android first. Apple devices run only for a goal that names them.
 

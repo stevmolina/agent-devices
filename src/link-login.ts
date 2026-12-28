@@ -35,13 +35,13 @@ function save(value: Saved) {
   writeFileSync(next, JSON.stringify(value), { mode: 0o600 });
   renameSync(next, file);
 }
-async function post(url: string, path: string, body: object) {
+async function post(url: string, path: string, body: object, timeout = 20_000) {
   const response = await fetch(new URL(path, url), {
     method: "POST",
     redirect: "error",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(timeout),
   });
   return (await response.json()) as Record<string, unknown>;
 }
@@ -91,10 +91,18 @@ export async function linkToken(url: string) {
   try {
     const saved = fresh();
     if (typeof saved !== "object") return saved;
-    const answer = await post(url, "/link/token", {
-      grant_type: "refresh_token",
-      refresh_token: saved.refresh,
-    });
+    const refresh = () =>
+      post(
+        url,
+        "/link/token",
+        { grant_type: "refresh_token", refresh_token: saved.refresh },
+        10_000,
+      );
+    // The server takes the old token again for 60 seconds after a lost answer.
+    // Three tries end inside that time and inside the lock above.
+    const answer = await refresh()
+      .catch(() => sleep(2_000).then(refresh))
+      .catch(() => sleep(3_000).then(refresh));
     // The person removed the link, or it was idle for 90 days.
     requireThat(answer.error !== "invalid_grant", "LINK_REVOKED");
     return keep(url, answer).access;

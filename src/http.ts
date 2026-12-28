@@ -210,9 +210,7 @@ export function http(
       ? config.allowBookings !== true || !config.budget
       : config.allowBookings === false);
   const closedTo = (caller: Caller) =>
-    config.ownerPaid &&
-    caller.account !== config.allowedOwner &&
-    !includedOwner(caller.subject)
+    config.ownerPaid && caller.account !== config.allowedOwner
       ? "paid devices are for the owner"
       : undefined;
   const spending = (caller: Caller) => {

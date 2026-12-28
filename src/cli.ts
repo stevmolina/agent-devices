@@ -24,6 +24,16 @@ async function preview(ms: number) {
   });
 }
 
+function safeUrl(value: string) {
+  const url = new URL(value);
+  requireThat(
+    url.protocol === "https:" ||
+      (url.protocol === "http:" && url.hostname === "127.0.0.1"),
+    "HTTPS required",
+  );
+  return url;
+}
+
 async function main() {
   const [name, body, ...extra] = process.argv.slice(2);
   if (!name || name === "--help") {
@@ -39,7 +49,7 @@ async function main() {
   if (name === "login") {
     requireThat(!body, "Invalid arguments. See --help.");
     return linkLogin(
-      new URL(process.env.DEVICES_URL ?? "https://devices.mcpbox.dev").origin,
+      safeUrl(process.env.DEVICES_URL ?? "https://devices.mcpbox.dev").origin,
     );
   }
   const recipe = name === "handoff" || name === "studio";
@@ -58,17 +68,14 @@ async function main() {
           !extra.length),
     "Invalid arguments. See --help.",
   );
-  const base = new URL(
+  // A link cannot open the viewer or the Google connection.
+  const linkable = name !== "view" && name !== "google";
+  const base = safeUrl(
     process.env.DEVICES_URL ?? linkedUrl() ?? "http://127.0.0.1:8787",
-  );
-  requireThat(
-    base.protocol === "https:" ||
-      (base.protocol === "http:" && base.hostname === "127.0.0.1"),
-    "HTTPS required",
   );
   const token =
     process.env.DEVICES_TOKEN ??
-    (await linkToken(base.origin)) ??
+    (linkable ? await linkToken(base.origin) : undefined) ??
     (await (await import("./login.js")).login(new URL("/mcp", base)));
   requireThat(token, "Missing DEVICES_TOKEN");
   if (name === "google") {
