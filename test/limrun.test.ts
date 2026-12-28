@@ -857,7 +857,9 @@ test("Android installs, launches and opens links, and waits for the package", as
   await p.act(lease, { type: "install-url", url, appId });
   assert.equal(checks, 2);
   assert.deepEqual(s.calls[0].slice(-2), ["android_one", url]);
+  assert.equal(s.calls[0][1], "install");
   await p.act(lease, { type: "launch", appId });
+  assert.equal(s.calls.at(-1)![1], "launch-app");
   assert.deepEqual(s.calls.at(-1)!.slice(-4), [
     appId,
     "--detach",
@@ -865,6 +867,7 @@ test("Android installs, launches and opens links, and waits for the package", as
     "RelaunchIfRunning",
   ]);
   await p.act(lease, { type: "open-url", url });
+  assert.equal(s.calls.at(-1)![1], "open-url");
   assert.deepEqual(s.calls.at(-1)!.slice(-2), ["android_one", url]);
   sent = response({ ...ack, instanceId: "other" });
   await assert.rejects(p.act(lease, { type: "install-url", url, appId }));

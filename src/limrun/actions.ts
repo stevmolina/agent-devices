@@ -127,14 +127,16 @@ async function android(
     case "install-url": {
       confirmed(await call("install", action.url), id);
       // The acknowledgement can come before the package manager is done.
-      for (let i = 0; ; i++) {
+      const deadline = Date.now() + 30_000;
+      for (;;) {
         const { text } = await execute(
           "android",
           call,
           `pm path ${action.appId}`,
         );
         if (text?.includes("package:")) return {};
-        if (i === 30) throw new Error("Android app was not installed");
+        if (Date.now() >= deadline)
+          throw new Error("Android app was not installed");
         await wait(1000);
       }
     }
