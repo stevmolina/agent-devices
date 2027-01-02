@@ -167,6 +167,10 @@ export function guidance(
     return step(
       "InstaBox refused this server's account. Contact the operator, or plan again with a new booking key.",
     );
+  if (error === "TEXT_NOT_ENTERED" || error === "NO_FOCUSED_FIELD")
+    return step(
+      "The text did not show up in any field. Look at the screen, tap the field, and type again.",
+    );
   if (error?.startsWith("RUN_CLOUD_"))
     return step(
       "Run Cloud did not start this device and nothing was charged. Call device_plan again and book with a new key, or contact the operator.",

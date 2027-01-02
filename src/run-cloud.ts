@@ -98,6 +98,14 @@ function focused(nodes: SimulatorAccessibilityNode[]): boolean {
   );
 }
 
+// What the text fields hold now. An iPhone does not say which one has focus.
+function fields(nodes: SimulatorAccessibilityNode[]): string[] {
+  return nodes.flatMap(({ states, value, children }) => [
+    ...(states.editable ? [value ?? ""] : []),
+    ...fields(children),
+  ]);
+}
+
 // The element shape that iPhone automation already reads from Limrun.
 function element(node: SimulatorAccessibilityNode): object {
   const { native, bounds } = node;
@@ -265,6 +273,32 @@ export function runCloud(
     await cloud.android.pressKey(id, "v", { modifiers: ["control"] });
   }
 
+  // An iPhone drops text that arrives while the keyboard opens, and typed
+  // capitals and accents get lost. Paste, then look for the text in a field.
+  async function pasteIphone(id: string, text: string) {
+    const held = async () => fields(await tree("ios", id));
+    const settle = async (done: (now: string[]) => boolean) => {
+      const deadline = Date.now() + 3000;
+      for (;;) {
+        const now = await held();
+        if (done(now)) return now;
+        if (Date.now() > deadline) return;
+        await wait(300);
+      }
+    };
+    const before = await settle((now) => now.length > 0);
+    await cloud.ios.setClipboard(id, text);
+    for (let tries = 2; tries; tries--) {
+      await cloud.ios.pressKey(id, "v", { modifiers: ["meta"] });
+      // A game or a custom view shows no field, so there is nothing to check.
+      if (!before) return;
+      // The screen has no fields for a moment while the keyboard opens.
+      if (await settle((now) => now.length > 0 && now.join() !== before.join()))
+        return;
+    }
+    throw new Fault("TEXT_NOT_ENTERED");
+  }
+
   async function launch(platform: Platform, id: string, appId: string) {
     await steady(() =>
       cloud[platform].launchApp(id, appId, { terminateRunning: true }),
@@ -330,13 +364,7 @@ export function runCloud(
       }
       case "type":
         if (platform === "android") await paste(id, action.text);
-        else if (/^[\t\n\x20-\x7e]*$/.test(action.text))
-          await device.typeText(id, action.text);
-        else {
-          // The service types ASCII only.
-          await device.setClipboard(id, action.text);
-          await device.pressKey(id, "v", { modifiers: ["meta"] });
-        }
+        else await pasteIphone(id, action.text);
         return {};
       case "press-key": {
         const key = keys[action.key] ?? action.key;

@@ -63,6 +63,10 @@ function service(platform: "ios" | "android" = "android") {
     tags: {} as Record<string, string>,
     recording: "",
     focused: true,
+    // iPhone: the field, and how many pastes get lost first.
+    text: "",
+    lost: 0,
+    clipboard: "",
     loading: 0,
     stuck: false,
     create: [] as (() => Response | never)[],
@@ -159,7 +163,8 @@ function service(platform: "ios" | "android" = "android") {
         roots: [
           platform === "ios"
             ? {
-                ...node("Save"),
+                ...node("Save", { editable: true }),
+                value: state.text,
                 native: {
                   platform: "ios",
                   type: "Button",
@@ -175,6 +180,9 @@ function service(platform: "ios" | "android" = "android") {
     }
     if (path === at + "/interactions") {
       const { action } = body;
+      if (action === "setClipboard") state.clipboard = body.text;
+      if (action === "pressKey" && platform === "ios" && state.lost-- <= 0)
+        state.text += state.clipboard;
       return Response.json({
         ok: true,
         requestId: headers.get("x-run-cloud-request-id") ?? body.requestId,
@@ -363,6 +371,21 @@ test("Android text is pasted only into a focused field", async () => {
     /NO_FOCUSED_FIELD/,
   );
   assert.equal(s.actions().length, 2);
+});
+
+test("iPhone text is checked, and sent again when the keyboard ate it", async () => {
+  const s = service("ios");
+  const lease = await s.book();
+  await s.provider.act(lease, { type: "type", text: "Kate áé" });
+  assert.equal(s.state.text, "Kate áé");
+  s.state.lost = 1;
+  await s.provider.act(lease, { type: "type", text: "!" });
+  assert.equal(s.state.text, "Kate áé!");
+  s.state.lost = 9;
+  await assert.rejects(
+    s.provider.act(lease, { type: "type", text: "lost" }),
+    /TEXT_NOT_ENTERED/,
+  );
 });
 
 test("an iPhone app that is still opening is read once it has a screen", async () => {

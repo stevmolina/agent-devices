@@ -19,6 +19,7 @@ A request for something in the right column goes to another provider that has it
 
 - Coordinates are points on iPhone and pixels on Android, as with Limrun.
 - On Android, `type` pastes the exact text into the focused field. Without a focused field it fails with `NO_FOCUSED_FIELD`. Key events lost letters and rejected accents in live tests.
+- On an iPhone, `type` pastes too, then checks that a field changed. The keyboard drops text while it opens, so an unseen paste is sent once more. After that it fails with `TEXT_NOT_ENTERED`.
 - An iPhone app has no readable controls in its first seconds. Shiply waits up to 12 seconds, then answers `SCREEN_NOT_READY`. Safari can take longer on its first page.
 - For `install-url` the server downloads the app, up to 150 MB, from a public HTTPS name. It refuses IP addresses, private networks and other ports, also after a redirect. An iPhone app must be a zipped simulator `.app`, not an IPA. Shiply deletes the copy at Run Cloud after the install.
 
