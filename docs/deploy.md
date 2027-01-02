@@ -83,6 +83,7 @@ new key when funds are available. Cleanup never requires spare budget.
 | Agent Computer standard Linux      | $0.25 for the 55-minute provider deadline at the [E2B compute rate](https://e2b.dev/pricing) for 2 vCPU and 8 GiB, rounded up |
 | Limrun iOS simulator or Xcode      | $0.12 × (requested minutes + 1) × 3                                                                                           |
 | Limrun Android emulator            | $0.06 × (requested minutes + 1) × 3                                                                                           |
+| Run Cloud iPhone or Android        | $0.02 × (requested minutes + 1), rounded up ([list price](run-cloud.md#price))                                                |
 | InstaBox Linux or Android          | $0.10, or the price of the booking plus 300 seconds if higher ([list price](routing.md#prices-and-spending))                  |
 | Limrun macOS VM                    | $0.24 × (requested minutes + 1) × 3                                                                                           |
 | Unpriced route on a shared account | Blocked before creation                                                                                                       |

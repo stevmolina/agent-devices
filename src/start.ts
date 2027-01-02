@@ -20,6 +20,7 @@ import { computer } from "./computer.js";
 import { browserSessionConfig, serverConfig } from "./config.js";
 import { http } from "./http.js";
 import { installedLimrun } from "./limrun.js";
+import { runCloud } from "./run-cloud.js";
 import { instabox } from "./instabox.js";
 import { History } from "./history.js";
 import { linuxFromSocket } from "./linux-browser.js";
@@ -86,6 +87,7 @@ async function main() {
         !adminEmails.size &&
         !env.LIM_API_KEY &&
         !env.INSTABOX_API_KEY &&
+        !env.RUN_CLOUD_API_KEY &&
         !env.COMPUTER_API_KEY &&
         !env.DEVICES_KEYS_SECRET,
       "PRIVATE_ONLY",
@@ -94,6 +96,7 @@ async function main() {
   } else if (live) {
     if (env.COMPUTER_API_KEY) providers.push(computer(env.COMPUTER_API_KEY));
     if (env.LIM_API_KEY) providers.push(await installedLimrun(env.LIM_API_KEY));
+    if (env.RUN_CLOUD_API_KEY) providers.push(runCloud(env.RUN_CLOUD_API_KEY));
     if (env.INSTABOX_API_KEY) providers.push(instabox(env.INSTABOX_API_KEY));
   } else providers.push(offline());
   // The free Linux browser, for the owner and the admins only. http() tells it

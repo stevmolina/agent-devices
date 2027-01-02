@@ -167,6 +167,10 @@ export function guidance(
     return step(
       "InstaBox refused this server's account. Contact the operator, or plan again with a new booking key.",
     );
+  if (error?.startsWith("RUN_CLOUD_"))
+    return step(
+      "Run Cloud did not start this device and nothing was charged. Call device_plan again and book with a new key, or contact the operator.",
+    );
   if (error === "INSTABOX_NO_CAPACITY" || error === "INSTABOX_LIMIT_REACHED")
     return step(
       "InstaBox has no room now. Call device_plan again, or book without expectedProvider and quoteId, with a new booking key.",

@@ -61,6 +61,7 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
       env.COMPUTER_API_KEY?.trim() ||
         env.LIM_API_KEY?.trim() ||
         env.INSTABOX_API_KEY?.trim() ||
+        env.RUN_CLOUD_API_KEY?.trim() ||
         env.DEVICES_KEYS_SECRET?.trim() ||
         env.DEVICES_PRIVATE_RUNNERS,
       "No provider credentials",
