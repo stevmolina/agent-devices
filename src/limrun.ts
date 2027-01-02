@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import {
   BookingConflict,
   needs,
@@ -7,7 +8,7 @@ import {
   type Provider,
   type Target,
 } from "./provider.js";
-import { act } from "./limrun/actions.js";
+import { act, startReplay, stopReplay } from "./limrun/actions.js";
 import {
   androidActions,
   client,
@@ -232,6 +233,21 @@ async function book(
   return lease;
 }
 
+// A lost video must never block a booking or keep a paid device running.
+async function within<T>(ms: number, run: Promise<T>) {
+  const timer = new AbortController();
+  try {
+    return await Promise.race([
+      run,
+      wait(ms, undefined, { signal: timer.signal }),
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    timer.abort();
+  }
+}
+
 export async function installedLimrun(apiKey: string, run: Runner = runLim) {
   const [ios, android, actions] = await Promise.all([
     modelOptions("ios", run),
@@ -280,6 +296,11 @@ export function limrun(
       result: Promise<string>;
     }
   >();
+  const videos = new Map<string, Buffer>();
+  const records = (target: Target) =>
+    !!offers
+      .find((entry) => targetMatches(target, entry.target))
+      ?.target.capabilities.includes("record");
   return {
     id: "limrun",
     accountTag: createHash("sha256").update(apiKey).digest("hex"),
@@ -308,7 +329,17 @@ export function limrun(
       }
       const result = isolated(platform, undefined, (call) =>
         book(call, platform, digest, minutes, model, dispatch),
-      );
+      ).then(async (lease) => {
+        // The whole session is filmed, so its replay needs no agent action.
+        if (records(offer.target))
+          await within(
+            20_000,
+            isolated(platform, parseLease(lease).id, (call) =>
+              startReplay(call, digest),
+            ),
+          );
+        return lease;
+      });
       // Keep ambiguous outcomes fenced. The coordinator persists keys across restarts.
       bookings.set(digest, { platform, model, minutes, result });
       return result;
@@ -355,7 +386,15 @@ export function limrun(
       return result;
     },
     async release(lease) {
-      const { platform, id, digest } = parseLease(lease);
+      const { platform, id, digest, target } = parseLease(lease);
+      // The video lives on the device, so fetch it before the delete.
+      if (records(target) && !videos.has(lease)) {
+        const data = await within(
+          45_000,
+          isolated(platform, id, (call, cwd) => stopReplay(call, cwd, digest)),
+        );
+        if (data) videos.set(lease, data);
+      }
       return isolated(platform, undefined, async (call) => {
         const ack = await call("delete", id)
           .then(object)
@@ -370,6 +409,12 @@ export function limrun(
         if (gone) bookings.delete(digest);
         return gone;
       }).catch(() => false);
+    },
+    replays: records,
+    async replay(lease) {
+      const data = videos.get(lease);
+      videos.delete(lease);
+      return data && { data, mime: "video/mp4" };
     },
   };
 }

@@ -53,6 +53,16 @@ For the iOS build, leave the Xcode step unchanged. On the verification step
 use `"destination":{"os":"ios","kind":"simulator","model":"ipad"}` to install
 the universal simulator build on iPad. Omit the destination for iPhone.
 
+## Session replay
+
+Every iPhone, iPad and Android session is filmed from the start, with no agent
+action. Shiply saves the video as the private replay of that booking and then
+deletes the device. Starting waits up to 20 seconds and saving up to 45 seconds.
+A lost video never blocks a booking or a release: the replay then reads `none`.
+The session video has its own recording ID, so the `record` action still works.
+Watch, Mac and Xcode sessions have no replay. Videos over 64 MiB are not kept.
+The screen shows what is typed, so use test data only.
+
 ## Automate an Android emulator
 
 At startup the server reads `lim android type --help` and `lim android record --help`

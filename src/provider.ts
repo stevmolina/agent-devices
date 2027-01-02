@@ -230,6 +230,8 @@ export interface Provider {
   replay?(
     id: string,
   ): Promise<{ data: Buffer; mime: "video/webm" | "video/mp4" } | undefined>;
+  // Which devices have a video. Without this, all of them when replay exists.
+  replays?(target: Target): boolean;
   // What to call one device, kept on the lease.
   label?(
     target: Target,
