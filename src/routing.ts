@@ -170,6 +170,14 @@ export function defaultRate(
       validUntil: Date.UTC(2027, 2, 22),
     };
   }
+  if (key === "run-cloud/ios/simulator" || key === "run-cloud/android/emulator")
+    // Billed per second from create to release. Starting takes about 2 seconds.
+    return {
+      centsPerMinute: 2,
+      startupSeconds: 2,
+      source: "Run Cloud list price, verified 2027-01-02",
+      validUntil: Date.UTC(2027, 3, 2),
+    };
   const centsPerMinute = limrunRates[key];
   if (centsPerMinute !== undefined) {
     return {
@@ -287,6 +295,9 @@ export function quotePrice(
       reservationCents =
         3 *
         Math.max(amount(standard, seconds + 60), amount(rate, seconds + 60));
+    } else if (standard && provider.id === "run-cloud") {
+      // It deletes itself at the booked time. One create, never repeated.
+      reservationCents = Math.max(1, amount(rate, seconds + 60));
     } else if (standard && provider.id === "namespace") {
       reservationCents = amount(rate, seconds + 60);
     } else if (standard && provider.id === "agent-computer") {
@@ -767,6 +778,7 @@ const names: Record<string, string> = {
   "shiply-linux": "Shiply Linux",
   instabox: "InstaBox",
   limrun: "Limrun",
+  "run-cloud": "Run Cloud",
   "agent-computer": "Agent Computer",
   namespace: "Namespace",
 };

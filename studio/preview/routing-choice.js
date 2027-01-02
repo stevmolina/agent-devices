@@ -3,6 +3,7 @@
 const names = {
   instabox: "InstaBox",
   limrun: "Limrun",
+  "run-cloud": "Run Cloud",
   "agent-computer": "Agent Computer",
   namespace: "Namespace",
 };

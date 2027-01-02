@@ -54,6 +54,7 @@ const refusals = new Set([
 
 const providerNames: Record<string, string> = {
   limrun: "Limrun",
+  "run-cloud": "Run Cloud",
   "agent-computer": "Agent Computer",
   namespace: "Namespace",
   instabox: "InstaBox",
