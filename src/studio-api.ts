@@ -7,6 +7,7 @@ import { studioLive, saveRecording, studioDevice } from "./studio-live.js";
 import { digest, scopedSubject, type Store } from "./store.js";
 import { people, saveReplay } from "./replays.js";
 import type { Connections } from "./connections.js";
+import type { Plans } from "./plan.js";
 import { maxLimitCents, type Policy } from "./policy.js";
 import { Fault } from "./provider.js";
 import { userCode, type Links } from "./links.js";
@@ -54,6 +55,7 @@ export function studioApi(
   audit?: (event: Record<string, unknown>) => void,
   links?: Links,
   policy?: Policy,
+  plans?: Plans,
 ) {
   const url = new URL(origin);
   const secure = url.protocol === "https:";
@@ -201,7 +203,7 @@ export function studioApi(
     // and control, and /live checks what they may do on it.
     const readOnly =
       member.role === "viewer" &&
-      !/^\/(connections|links|live|policy)(\/|$)/.test(req.path);
+      !/^\/(connections|links|live|plan|policy)(\/|$)/.test(req.path);
     if (
       req.method !== "GET" &&
       (readOnly || req.get("X-Studio") !== res.locals.binding)
@@ -359,6 +361,47 @@ export function studioApi(
     });
     res.json(await policyStatus(res));
   });
+  // The paid plan. Without billing there is nothing to answer.
+  if (plans) {
+    const page = origin + "/dashboard";
+    router.get("/plan", async (req, res) => {
+      if (req.get("X-Studio") !== res.locals.binding)
+        return res.sendStatus(403);
+      res.json(await plans.current(digest(connectionSubject(res))));
+    });
+    router.post("/plan/:page", async (req, res) => {
+      const account = digest(connectionSubject(res));
+      const which = req.params.page;
+      if (which !== "checkout" && which !== "portal")
+        return res.sendStatus(404);
+      let outcome = "OK";
+      try {
+        const url =
+          which === "checkout"
+            ? await plans.checkout(account, {
+                done: page + "?plan=paid#connections",
+                back: page + "#connections",
+              })
+            : plans.portal();
+        res.json({ url });
+      } catch (e) {
+        outcome =
+          e instanceof Fault && e.message === "PLAN_ACTIVE"
+            ? "PLAN_ACTIVE"
+            : "BILLING_UNAVAILABLE";
+        res
+          .status(outcome === "PLAN_ACTIVE" ? 409 : 502)
+          .json({ error: outcome });
+      } finally {
+        audit?.({
+          at: Date.now(),
+          subject: account,
+          operation: "plan_" + which,
+          outcome,
+        });
+      }
+    });
+  }
   router.get("/devices", (_req, res) => {
     const { scope, binding, member } = res.locals;
     const row = db

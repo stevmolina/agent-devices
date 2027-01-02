@@ -3,6 +3,7 @@ import { connect } from "node:net";
 import { isolated } from "./qa/isolated.js";
 import { studioApi } from "./studio-api.js";
 import { authKit } from "./studio-auth.js";
+import { planConfig, Plans } from "./plan.js";
 import { noLimits, Policy } from "./policy.js";
 import { privateFleet } from "./private.js";
 import { Events } from "./events.js";
@@ -241,6 +242,16 @@ async function main() {
   ops.policy = policy;
   restrictedOps.policy = policy;
   restrictedOps.health = ops.health;
+  // Paid plans, off unless SHIPLY_BILLING=1. They open paid devices that
+  // DEVICES_OWNER_PAID keeps for the owner, so that gate must be on.
+  const billing = planConfig(env);
+  if (billing) {
+    requireThat(
+      live && !fleet && ownerPaid && publicAccess,
+      "SHIPLY_BILLING requires a live public server with DEVICES_OWNER_PAID=1",
+    );
+    ops.subscriptions = new Plans(resolve(dataDir, "plan.sqlite"), billing);
+  }
   const audit = live
     ? (event: Record<string, unknown>) => console.info(JSON.stringify(event))
     : undefined;
@@ -260,6 +271,7 @@ async function main() {
         audit,
         links,
         policy,
+        ops.subscriptions,
       )
     : undefined;
   const app = http(ops, {

@@ -36,6 +36,8 @@ export type Lease = {
   privateOwner?: string;
   // Booked on the person's own connected account, outside the shared budget.
   personal?: true;
+  // Paid with the minutes of the person's plan.
+  plan?: true;
   // Said on the receipt when cleanup could not be verified.
   releaseNote?: string;
   aliases?: LeaseAlias[];

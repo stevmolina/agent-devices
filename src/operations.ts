@@ -17,6 +17,7 @@ import {
   type Action,
   type Provider,
 } from "./provider.js";
+import type { Plans } from "./plan.js";
 import type { Policy } from "./policy.js";
 import { ProviderHealth } from "./health.js";
 import {
@@ -25,6 +26,7 @@ import {
   listedRate,
   masked,
   measuredPrice,
+  opensWith,
   preflightSummary,
   type Decision,
   type Offer,
@@ -227,6 +229,8 @@ function validateSource(name: string, data: Buffer | undefined) {
 export class Operations {
   // Personal limits and the emergency stop. Set once at start.
   policy?: Policy;
+  // Paid plans. Only with billing switched on.
+  subscriptions?: Plans;
   health = new ProviderHealth();
   private viewers = new Map<
     string,
@@ -641,7 +645,7 @@ export class Operations {
           requireThat(own, "UNSUPPORTED_ACTION");
         if (member && !own) {
           requireThat(
-            a.type !== "exec" && a.type !== "install-url",
+            a.type !== "exec" && (a.type !== "install-url" || l.plan === true),
             "MEMBER_ACTION_RESTRICTED",
           );
           if (a.type === "write") validateSource(a.path, Buffer.from(a.text));
@@ -1059,7 +1063,14 @@ export class Operations {
           else {
             if (member) this.memberBooking(t, input, member, adapter, selected);
             // Atomic, and before anything can be created.
-            this.reserve(t.owner, allocation, input, selected, booking);
+            if (opensWith(personalOnly, adapter.id)) {
+              requireThat(this.subscriptions, "PLAN_REQUIRED");
+              this.subscriptions.reserve(
+                digest(t.owner),
+                allocation,
+                input.minutes,
+              );
+            } else this.reserve(t.owner, allocation, input, selected, booking);
           }
         }
       } catch (e) {
@@ -1150,6 +1161,11 @@ export class Operations {
       .flatMap((o) => o.leases)
       .filter((l) => l.free && !closed(l));
     requireThat(mine.length < freeLeases, "FREE_LEASE_LIMIT");
+  }
+  // Nothing was created, so neither the limit nor the plan pays for it.
+  private refund(allocation: string) {
+    this.policy?.refund(allocation);
+    this.subscriptions?.settle(allocation, 0);
   }
   private reserve(
     owner: string,
@@ -1250,6 +1266,9 @@ export class Operations {
       privateOwner: adapter.privateOwner,
       ...(adapter.personal ? { personal: true as const } : {}),
       ...(adapter.free ? { free: true as const } : {}),
+      ...(opensWith(options.personalOnly, provider)
+        ? { plan: true as const }
+        : {}),
       ...(adapter.label?.(target) ? { label: adapter.label(target) } : {}),
       quoteId,
       requestedQuoteId: input.quoteId,
@@ -1372,7 +1391,7 @@ export class Operations {
         lease.endedAt = Date.now();
         if (lease.replay) lease.replay = "none";
         this.db.save(saved);
-        this.policy?.refund(allocation);
+        this.refund(allocation);
         throw e;
       }
       if (
@@ -1384,7 +1403,7 @@ export class Operations {
         lease.endReason = "failed";
         lease.endedAt = Date.now();
         this.db.save(saved);
-        if (lease.state === "unbooked") this.policy?.refund(allocation);
+        if (lease.state === "unbooked") this.refund(allocation);
         if (lease.state === "unbooked" && e instanceof Fault) throw e;
         throw new Fault(
           lease.state === "conflict" ? "BOOKING_CONFLICT" : "PREFLIGHT_FAILED",
@@ -1467,7 +1486,7 @@ export class Operations {
       l.state = "unbooked";
       l.endedAt = Date.now();
       this.db.save(t);
-      this.policy?.refund(l.allocation);
+      this.refund(l.allocation);
       return receipt(l);
     }
     l.state = "cleanup";
@@ -1487,6 +1506,9 @@ export class Operations {
           video = () => p.replay!(remote);
         }
         this.measure(p, l);
+        // Only the time the person could use the device.
+        if (l.plan)
+          this.subscriptions?.settle(l.allocation, l.usedSeconds ?? 0);
         if (p.actualCents) {
           const remote = l.remote;
           actualCents = () => p.actualCents!(remote, l.until - 86_400_000);
@@ -1501,6 +1523,7 @@ export class Operations {
         // A create that timed out can still make a Mac, one that never armed
         // its shutdown. So search for long, then take it as never created.
         l.state = "unbooked";
+        if (l.plan) this.subscriptions?.settle(l.allocation, 0);
       }
     } catch (e) {
       // A cancelled key or a lost stored key cannot be checked. After a wide

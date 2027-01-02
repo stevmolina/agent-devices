@@ -13,7 +13,13 @@ import {
   type Provider,
   type Target,
 } from "./provider.js";
-import { compareOffers, quotePrice, type Offer } from "./routing.js";
+import {
+  compareOffers,
+  opensWith,
+  planReason,
+  quotePrice,
+  type Offer,
+} from "./routing.js";
 import { schemas, type Inputs, type SessionCommand } from "./schema.js";
 import { closed, digest, type Lease, type Task } from "./store.js";
 
@@ -50,6 +56,8 @@ const refusals = new Set([
   "BOOKINGS_DISABLED",
   "LEASE_EXPIRED",
   "SPENDING_LIMIT_REACHED",
+  "PLAN_REQUIRED",
+  "PLAN_MINUTES_EXHAUSTED",
 ]);
 
 const providerNames: Record<string, string> = {
@@ -167,6 +175,14 @@ const appNote = "Runs x86_64 apps without Google Play only. Name it to use it.";
 const usable = (t: Target, pinned?: string) =>
   !t.limits || pinned !== undefined;
 
+// Whole minutes left in the person's plan, or nothing without a plan.
+const planLeft = (ctx: StartContext) =>
+  ctx.personalOnly === planReason
+    ? (ctx.ops.subscriptions?.minutesLeft(digest(ctx.owner)) ?? 0)
+    : undefined;
+const byPlan = (ctx: StartContext, provider: string) =>
+  opensWith(ctx.personalOnly, provider);
+
 // Every device that can do it, open or not.
 function eligible(
   ctx: StartContext,
@@ -196,6 +212,7 @@ function eligible(
           (o) => o.provider === provider.id && targetMatches(asked, o.target),
         );
       if (!offer) continue;
+      if (byPlan(ctx, provider.id) && planLeft(ctx)! < minutes) continue;
       const tier = included(ctx);
       if (
         tier &&
@@ -249,8 +266,9 @@ function visible(ctx: StartContext, c: ReturnType<typeof entry>) {
     : c;
 }
 
-function sentence(c: Candidate, stage: Stage) {
+function sentence(ctx: StartContext, c: Candidate, stage: Stage) {
   const name = deviceName(c.target);
+  if (byPlan(ctx, c.provider.id)) return `${name} on your plan. ${stage.why}`;
   return c.free
     ? `Free ${name}. ${stage.why}`
     : `${name} from ${providerNames[c.provider.id] ?? c.provider.id}, up to ${c.cost} cents. ${stage.why}`;
@@ -265,6 +283,7 @@ function approvalFor(c: Candidate, minutes: number) {
 }
 const covered = (ctx: StartContext, c: Candidate) =>
   c.free ||
+  byPlan(ctx, c.provider.id) ||
   includedOwner(ctx.owner) ||
   !!ctx.ops.policy?.covers(digest(ctx.owner), c.cost);
 
@@ -275,6 +294,12 @@ function whyNot(
   pinned?: string,
 ): { reason: string; action?: string } {
   if (stopped(ctx)) return { reason: "An admin stopped all new bookings." };
+  const left = planLeft(ctx);
+  const phone = stage.platform === "ios" || stage.platform === "android";
+  if (left !== undefined && phone && !all.some((c) => !c.offer.reason))
+    return {
+      reason: `Your plan has ${left} phone minutes left. Ask for fewer minutes, or wait until it renews.`,
+    };
   if (includedOwner(ctx.owner) && !all.length && !pinned)
     return {
       reason: stage.native
@@ -427,7 +452,9 @@ export async function deviceList(ctx: StartContext) {
       }
       if (stopped(ctx)) off("New bookings are stopped.");
       else if (!p.free && !paid) off("Paid devices are off on this server.");
-      else if (!p.free && !p.personal && ctx.personalOnly)
+      else if (byPlan(ctx, p.id)) {
+        if (planLeft(ctx)! < 1) off("No minutes left in your plan.");
+      } else if (!p.free && !p.personal && ctx.personalOnly)
         off("Shared devices are not open to you.");
       else if (price.reservationCents === null) off("No current price.");
       else if (capacity === "saturated") {
@@ -460,6 +487,9 @@ export async function deviceList(ctx: StartContext) {
     ),
     connections: connections(ctx),
     policy: policyView(ctx),
+    ...(planLeft(ctx) === undefined
+      ? {}
+      : { plan: ctx.ops.subscriptions!.status(digest(ctx.owner)) }),
   };
 }
 
@@ -495,7 +525,7 @@ export async function deviceRoute(
     choice: first ? visible(ctx, entry(first)) : null,
     alternatives: rest.slice(0, 4).map((c) => visible(ctx, entry(c))),
     reason: first
-      ? sentence(first, stage)
+      ? sentence(ctx, first, stage)
       : whyNot(ctx, stage, all, input.device).reason,
     approval:
       first && !covered(ctx, first) ? approvalFor(first, minutes) : null,
@@ -697,7 +727,7 @@ async function bookStage(
       task: id,
       approval: approvalFor(first, s.minutes),
       choice: visible(ctx, entry(first)),
-      reason: sentence(first, stage),
+      reason: sentence(ctx, first, stage),
     };
 
   const attempts: Attempt[] = [];
@@ -706,7 +736,7 @@ async function bookStage(
     if (c !== approved && !covered(ctx, c)) continue;
     task = load(ctx, id);
     const key = `${s.prefix}.${s.stage}.${stageLeases(task).length}`;
-    const reason = sentence(c, stage);
+    const reason = sentence(ctx, c, stage);
     try {
       await ctx.ops.call(
         ctx.owner,

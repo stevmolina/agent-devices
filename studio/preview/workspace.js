@@ -1,4 +1,5 @@
 import { connections } from "./connections.js";
+import { plan } from "./plan.js";
 import { linkedApps, linkCode } from "./links.js";
 import { linux } from "./linux.js";
 import { viewerSelection, watchLinux } from "./beta-viewer.js";
@@ -1156,9 +1157,11 @@ let huerta;
 const views = {
   connections() {
     heading("Apps and accounts connected to yours.");
+    const stopPlan = plan($("body"), toast);
     const stopLinks = linkedApps($("body"), ask, toast);
     const stopAccounts = connections($("body"), ask, toast);
     stopMonitors = () => {
+      stopPlan();
       stopLinks();
       stopAccounts();
     };
