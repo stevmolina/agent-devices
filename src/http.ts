@@ -11,7 +11,7 @@ import { Fault, requireThat } from "./provider.js";
 import { guided } from "./guided.js";
 import { schemas, sessionCommands, type Command } from "./schema.js";
 import { approve, sessionCall, type StartContext } from "./sessions-start.js";
-import { decide, masked, preflightSummary } from "./routing.js";
+import { decide, masked, planReason, preflightSummary } from "./routing.js";
 import type { Budget } from "./budget.js";
 import type { Operations } from "./operations.js";
 import type { Connections } from "./connections.js";
@@ -211,7 +211,9 @@ export function http(
       : config.allowBookings === false);
   const closedTo = (caller: Caller) =>
     config.ownerPaid && caller.account !== config.allowedOwner
-      ? "paid devices are for the owner"
+      ? ops.subscriptions?.active(digest(caller.subject))
+        ? planReason
+        : "paid devices are for the owner"
       : undefined;
   const spending = (caller: Caller) => {
     if (caller && includedOwner(caller.subject)) {
@@ -334,6 +336,7 @@ export function http(
         config.budget!.status();
       } catch {
         requireThat(caller.personal || free, "BUDGET_UNAVAILABLE");
+        if (personalOnly === planReason) personalOnly = undefined;
         personalOnly ??= "shared budget unavailable";
       }
     } else if (caller.personal && config.budget && !personalOnly) {
@@ -612,6 +615,28 @@ export function http(
     app.use("/link/included", router);
   }
   if (config.links) app.use("/link", linkRoutes(config.links));
+  // Called by Polar. Its signature covers the exact bytes.
+  if (ops.subscriptions)
+    app.post(
+      "/billing/webhook",
+      express.raw({ type: () => true, limit: "1mb" }),
+      async (req, res) => {
+        try {
+          const known = await ops.subscriptions!.webhook(
+            {
+              id: req.get("webhook-id"),
+              at: req.get("webhook-timestamp"),
+              signature: req.get("webhook-signature"),
+            },
+            Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
+          );
+          res.sendStatus(known ? 202 : 403);
+        } catch {
+          // Polar sends it again.
+          res.sendStatus(503);
+        }
+      },
+    );
   if (config.fleet)
     app.post("/runner", express.json({ limit: "12mb" }), (req, res) => {
       try {

@@ -259,3 +259,20 @@ export async function policyRequest(body) {
   if (!response.ok) throw Error("Policy request failed");
   return response.json();
 }
+
+// The paid plan. Undefined where billing is switched off. "checkout" and
+// "portal" answer the address of a page at Polar.
+export async function planRequest(page) {
+  const response = await fetch(endpoint + "plan" + (page ? "/" + page : ""), {
+    method: page ? "POST" : "GET",
+    cache: "no-store",
+    redirect: "error",
+    headers: { "X-Studio": binding, "Content-Type": "application/json" },
+  });
+  if (!page && response.status === 404) return;
+  if ([401, 403].includes(response.status)) location.replace("/");
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw Object.assign(Error("Plan request failed"), { code: data.error });
+  return data;
+}

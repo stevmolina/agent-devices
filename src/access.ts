@@ -137,6 +137,14 @@ export function guidance(
     return step(
       "Check device_plan and obtain spending approval before setting allowCharges on task_run.",
     );
+  if (error === "PLAN_MINUTES_EXHAUSTED")
+    return step(
+      "The person's plan has too few phone minutes left for this booking. Ask for fewer minutes, or wait until the plan renews. Studio, Connections shows the minutes left.",
+    );
+  if (error === "PLAN_COVERS_PHONES")
+    return step(
+      "The person's plan pays for iPhone simulators and Android phones only. Pick one of those, or a free browser.",
+    );
   if (error === "BOOKINGS_STOPPED")
     return step(
       "An admin stopped all new bookings. Release, status and replays still work. Ask the admin before you book again.",

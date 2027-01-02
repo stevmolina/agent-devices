@@ -1,3 +1,4 @@
+import { planProvider } from "./plan.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
@@ -421,7 +422,12 @@ export const personalReasons = {
   "member action restricted": "MEMBER_ACTION_RESTRICTED",
   "shared budget unavailable": "BUDGET_UNAVAILABLE",
   "paid devices are for the owner": "PAID_DEVICES_RESTRICTED",
+  "your plan covers phones only": "PLAN_COVERS_PHONES",
 } as const;
+// The same gate for someone with a plan. It opens one provider only.
+export const planReason = "your plan covers phones only";
+export const opensWith = (reason: string | undefined, provider: string) =>
+  reason === planReason && provider === planProvider;
 const notTheTarget = new Set([
   "wrong OS or kind",
   "wrong model",
@@ -504,6 +510,7 @@ export function planOffers(
     // stop a booking on the person's own account.
     const closed =
       options.personalOnly !== undefined &&
+      !opensWith(options.personalOnly, provider.id) &&
       !provider.personal &&
       !provider.free;
     const remaining = closed ? undefined : provider.budgetRemainingCents?.();
