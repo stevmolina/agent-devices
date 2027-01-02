@@ -89,13 +89,27 @@ function filename(platform: Platform, name: string) {
 
 const maxVideo = 64 * 1024 * 1024;
 
-async function recording(file: string): Promise<Result> {
+async function recording(file: string) {
   if ((await stat(file)).size > maxVideo)
     throw new Error("Limrun recording too large");
   const data = await readFile(file);
   if (data.subarray(4, 8).toString() !== "ftyp")
     throw new Error("Invalid Limrun recording");
   return { data };
+}
+
+// The session's own video. It has its own ID, so an agent can still start and
+// stop a recording, and a server restart does not lose the association.
+const replayId = (digest: string) => "shiply-" + digest;
+
+export async function startReplay(call: Call, digest: string) {
+  await call("record", "start", replayId(digest));
+}
+
+export async function stopReplay(call: Call, cwd: string, digest: string) {
+  const file = join(cwd, "replay.mp4");
+  await call("record", "stop", replayId(digest), "--output", file);
+  return (await recording(file)).data;
 }
 
 function confirmed(value: unknown, id: string) {

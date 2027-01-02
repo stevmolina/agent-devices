@@ -116,7 +116,10 @@ test("an allocation key gets one bounded booking, including concurrent callers a
   assert.equal(a, b);
   assert.match(a, /^ios:ios_one:[a-f0-9]{32}$/);
   assert(!a.includes(secret));
-  assert.equal(s.calls.length, 2);
+  assert.deepEqual(
+    s.calls.map((c) => c[1]),
+    ["list", "create", "record"],
+  );
   const args = s.calls[1];
   assert(args.includes("--reuse-if-exists") && args.includes("--no-open"));
   assert(!args.join(" ").includes(key));
@@ -1048,4 +1051,72 @@ test("guided CLI and MCP replay focused typing and return the MP4 from the same 
     video.length,
     "MP4 bytes matched • 2 releases • no open leases",
   );
+});
+
+test("every phone session is filmed, and its replay is saved before the device is deleted", async (t) => {
+  const video = await readFile("docs/proof/limrun-models.mp4");
+  for (const os of ["ios", "android"] as const) {
+    for (const lost of ["", "start", "stop"]) {
+      const s = stub();
+      let filming = false;
+      const verbs: string[] = [];
+      const run: Runner = async (args, options) => {
+        if (args[1] === "record") {
+          const state = args.includes("start") ? "start" : "stop";
+          verbs.push(state);
+          if (state === lost) return response({}, 1);
+          const id = state === "start" ? args.at(-1)! : args.at(-3)!;
+          assert.match(id, /^shiply-[a-f0-9]{32}$/);
+          if (state === "start") filming = true;
+          else {
+            if (!filming) return response({}, 1);
+            filming = false;
+            await writeFile(flag(args, "--output"), video);
+          }
+          return response({ ok: true });
+        }
+        if (args[1] === "delete") {
+          verbs.push("delete");
+          s.status("terminated");
+        }
+        return s.run(args, options);
+      };
+      const provider = await installedLimrun(secret, androidRunner(run));
+      const dir = await mkdtemp(join(tmpdir(), "filmed-"));
+      const db = new Store(dir);
+      t.after(async () => {
+        db.close();
+        await rm(dir, { recursive: true, force: true });
+      });
+      const ops = new Operations(db, () => new Registry([provider]));
+      const call = (name: any, args: object) =>
+        ops.call("alice", name, args) as Promise<any>;
+      const { task } = await call("task_create", { goal: "Film it", key: "k" });
+      const { lease } = await call("device_acquire", {
+        task,
+        key: "book",
+        os,
+        kind: os === "ios" ? "simulator" : "emulator",
+        capabilities: ["screen"],
+        minutes: 1,
+      });
+      assert.equal(db.get("alice", task).leases[0].replay, "recording");
+      const released = await call("device_release", { task, lease });
+      // Losing the video never keeps a paid device running.
+      assert.equal(released.state, "released");
+      assert.deepEqual(verbs, ["start", "stop", "delete"]);
+      const l = db.get("alice", task).leases[0];
+      assert.equal(l.replay, lost ? "none" : "ready");
+      if (lost) continue;
+      assert.deepEqual(
+        db.replayBytes("alice", l.replayId!, 0, video.length),
+        video,
+      );
+      assert.equal(db.replay("bob", l.replayId!), undefined);
+      assert.throws(
+        () => db.replayBytes("bob", l.replayId!, 0, 10),
+        /NOT_FOUND/,
+      );
+    }
+  }
 });

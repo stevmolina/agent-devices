@@ -1230,6 +1230,7 @@ export class Operations {
     } catch {
       // Only used to price the finished lease.
     }
+    const filmed = !!adapter.replay && (adapter.replays?.(target) ?? true);
     const l: Lease = {
       id: randomUUID(),
       fingerprint,
@@ -1260,7 +1261,7 @@ export class Operations {
       ...(rate ? { rate } : {}),
       ...decisionOf({ decision: decision ?? undefined }),
       ...(open ? { open } : {}),
-      ...(adapter.replay ? { replay: "recording" as const } : {}),
+      ...(filmed ? { replay: "recording" as const } : {}),
     };
     if (recovery) l.recovery = recovery;
     t.leases.push(l);
@@ -1337,7 +1338,7 @@ export class Operations {
       ready(l);
       l.startedAt = Date.now();
       // A linked computer sends its video later.
-      l.replay = adapter.replay || provider === "host" ? "recording" : "none";
+      l.replay = filmed || provider === "host" ? "recording" : "none";
       observe(true);
       this.health.worked(this.healthScope(t.owner, adapter));
       if ("ifRevision" in input) {
